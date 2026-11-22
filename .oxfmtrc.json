@@ -1,4 +1,4 @@
 {
   "$schema": "./node_modules/oxfmt/configuration_schema.json",
-  "ignorePatterns": ["verification/**", ".turbo/**"]
+  "ignorePatterns": ["verification/**", ".turbo/**", "apps/web/src/routeTree.gen.ts"]
 }
