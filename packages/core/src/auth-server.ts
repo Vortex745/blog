@@ -76,6 +76,13 @@ function buildAuth() {
     rateLimit: { enabled: false },
     advanced: {
       defaultCookieAttributes: { sameSite: "strict" },
+      // Without a baseURL, better-auth falls back to isProduction for the
+      // __Secure- cookie prefix (cookies/index.mjs), which browsers reject
+      // over plain HTTP — production serves http://www.zijin.online today.
+      // Pin to non-secure, matching the old JWT cookie behavior (Secure only
+      // mattered when the request already was HTTPS). Flip this to true (or
+      // set an https baseURL) when TLS lands on the site.
+      useSecureCookies: false,
     },
     // The public origin as the browser sees it. Behind the nginx proxy the
     // app itself only ever sees http + Host, so the forwarded protocol

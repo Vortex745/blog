@@ -71,7 +71,7 @@ pnpm preview
 
 ### 后台
 
-- 登录认证：Better Auth username 登录，HttpOnly 会话 Cookie（SameSite=Strict，生产环境带 Secure）
+- 登录认证：Better Auth username 登录，HttpOnly 会话 Cookie（SameSite=Strict）
 - 首页管理：Hero 文案与展示内容编辑
 - 文章管理：Markdown 编辑器 + LLM 润色
 - 项目管理：封面图上传（ImgBB 图床）
@@ -117,7 +117,7 @@ GITHUB_TOKEN="optional-github-token"
 
 ## 后台认证配置
 
-后台登录由 Better Auth 承担：username + 密码登录，会话是 HttpOnly Cookie（SameSite=Strict，24 小时），生产环境自动加 `Secure`。没有注册入口，只有一个管理员。
+后台登录由 Better Auth 承担：username + 密码登录，会话是 HttpOnly Cookie（SameSite=Strict，24 小时），当前 HTTP 部署下不带 `Secure` 前缀（`useSecureCookies: false`）；站点上 TLS 后把它改回 `true`，否则 `__Secure-` Cookie 会被浏览器拒收。没有注册入口，只有一个管理员。
 
 后台必须在 `.env` 中显式设置 `ADMIN_SECRET`（Better Auth 会话签名密钥），缺失或留空时后台认证直接报错拒绝工作（登录接口与服务日志会给出待添加的 `.env` 行）。生成随机密钥：
 
