@@ -65,9 +65,8 @@ export async function requestLlmChat(options: {
   }
 
   const slowMs = options.slowMs ?? 8000;
-  const slowTimer = options.onSlow && slowMs > 0
-    ? window.setTimeout(options.onSlow, slowMs)
-    : undefined;
+  const slowTimer =
+    options.onSlow && slowMs > 0 ? window.setTimeout(options.onSlow, slowMs) : undefined;
 
   try {
     const response = await fetch("/api/llm", {
@@ -91,7 +90,6 @@ export async function requestLlmChat(options: {
     const content = typeof result.content === "string" ? result.content.trim() : null;
     if (content === null) throw new Error("LLM API 返回内容为空");
     return content;
-
   } finally {
     if (slowTimer) window.clearTimeout(slowTimer);
   }

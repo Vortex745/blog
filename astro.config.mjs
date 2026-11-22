@@ -14,12 +14,12 @@ export default defineConfig({
   vite: {
     server: {
       watch: {
-        ignored: ["**/.env"]
-      }
+        ignored: ["**/.env"],
+      },
     },
     plugins: [tailwindcss()],
     optimizeDeps: {
-      include: ["react", "react-dom", "react-dom/client", "react/jsx-runtime"]
+      include: ["react", "react-dom", "react-dom/client", "react/jsx-runtime"],
     },
     build: {
       cssMinify: true,

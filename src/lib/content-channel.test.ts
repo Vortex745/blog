@@ -1,4 +1,4 @@
-import test from "node:test";
+import { test } from "vitest";
 import assert from "node:assert/strict";
 
 import { CONTENT_CHANGED_EVENT, CONTENT_STORAGE_KEYS } from "./content-channel";

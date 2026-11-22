@@ -1,4 +1,3 @@
-import { COVER_IMAGE_PLACEHOLDER } from "./placeholder-images";
 import { escapeHtml, stripMarkdown } from "./markdown";
 
 export type AdminArticle = {
@@ -40,7 +39,7 @@ export function formatDate(value: unknown, style: "short" | "long" | "iso" = "sh
   const validDate = Number.isNaN(date.getTime()) ? new Date() : date;
   if (style === "iso") {
     return `${validDate.getFullYear()}-${String(validDate.getMonth() + 1).padStart(2, "0")}-${String(
-      validDate.getDate()
+      validDate.getDate(),
     ).padStart(2, "0")}`;
   }
   return validDate.toLocaleDateString("zh-CN", {
@@ -49,8 +48,6 @@ export function formatDate(value: unknown, style: "short" | "long" | "iso" = "sh
     day: "numeric",
   });
 }
-
-
 
 export function localItemKey(item: { id?: string; title?: string }, index: number): string {
   const raw = String(item.id || item.title || index).trim() || String(index);
@@ -61,7 +58,9 @@ export function localArticleHref(article: AdminArticle, index: number): string {
   return `/articles/local-${localItemKey(article, index)}`;
 }
 
-export function localSlugToken(slug: string | undefined): { decoded: string; encoded: string } | null {
+export function localSlugToken(
+  slug: string | undefined,
+): { decoded: string; encoded: string } | null {
   if (!slug?.startsWith("local-")) return null;
   const encoded = slug.slice("local-".length);
   try {
@@ -74,7 +73,7 @@ export function localSlugToken(slug: string | undefined): { decoded: string; enc
 export function itemMatchesSlug(
   item: { id?: string; title?: string },
   index: number,
-  token: { decoded: string; encoded: string }
+  token: { decoded: string; encoded: string },
 ): boolean {
   return [item.id, item.title, String(index)].some((candidate) => {
     const key = String(candidate || "").trim();

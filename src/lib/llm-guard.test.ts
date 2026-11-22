@@ -1,4 +1,4 @@
-import test from "node:test";
+import { test } from "vitest";
 import assert from "node:assert/strict";
 
 import { createSessionToken } from "./auth";
@@ -51,7 +51,9 @@ test("POST /api/llm-models rejects unauthenticated requests", async () => {
 });
 
 test("GET /api/validate-image-url rejects unauthenticated requests", async () => {
-  const request = new Request("https://example.com/api/validate-image-url?url=https://example.com/a.png");
+  const request = new Request(
+    "https://example.com/api/validate-image-url?url=https://example.com/a.png",
+  );
 
   const response = await validateImageUrlGet(context(request));
   assert.equal(response.status, 401);

@@ -1,4 +1,4 @@
-import test from "node:test";
+import { test } from "vitest";
 import assert from "node:assert/strict";
 
 import { uniqueByContentKey } from "./content-merge";
@@ -14,11 +14,18 @@ test("uniqueByContentKey drops candidates colliding by id or title", () => {
     { id: "fresh-2", title: "全新文章" }, // 保留
   ];
 
-  const kept = uniqueByContentKey(candidates, (item) => ({ id: item.id, title: item.title }), taken);
+  const kept = uniqueByContentKey(
+    candidates,
+    (item) => ({ id: item.id, title: item.title }),
+    taken,
+  );
   assert.deepEqual(kept, [{ id: "fresh-2", title: "全新文章" }]);
 });
 
 test("uniqueByContentKey keeps everything when no keys are taken", () => {
-  const candidates = [{ id: "a", title: "A" }, { id: "b", title: "B" }];
+  const candidates = [
+    { id: "a", title: "A" },
+    { id: "b", title: "B" },
+  ];
   assert.equal(uniqueByContentKey(candidates, (item) => item, []).length, 2);
 });

@@ -1,10 +1,7 @@
 import { readFileSync, writeFileSync, existsSync } from "fs";
 import { join } from "path";
 
-export const SENSITIVE_KEYS = [
-  "AI_GATEWAY_API_KEY",
-  "LLM_API_KEY",
-];
+export const SENSITIVE_KEYS = ["AI_GATEWAY_API_KEY", "LLM_API_KEY"];
 
 export const CONFIGURABLE_KEYS = [
   "AI_GATEWAY_API_KEY",
@@ -43,11 +40,7 @@ export function readEnvFile(filePath?: string): Map<string, string> {
     const key = trimmed.slice(0, eqIndex).trim();
     let value = trimmed.slice(eqIndex + 1).trim();
 
-    if (
-      value.startsWith('"') &&
-      value.endsWith('"') &&
-      value.length >= 2
-    ) {
+    if (value.startsWith('"') && value.endsWith('"') && value.length >= 2) {
       value = value.slice(1, -1);
     }
 
@@ -57,10 +50,7 @@ export function readEnvFile(filePath?: string): Map<string, string> {
   return map;
 }
 
-export function writeEnvFile(
-  updates: Record<string, string>,
-  filePath?: string
-): void {
+export function writeEnvFile(updates: Record<string, string>, filePath?: string): void {
   const resolved = resolveFilePath(filePath);
   const existingKeys = new Set<string>();
   let lines: string[] = [];
@@ -105,9 +95,7 @@ export function writeEnvFile(
   }
 }
 
-export function maskSensitiveValues(
-  values: Record<string, string>
-): Record<string, string> {
+export function maskSensitiveValues(values: Record<string, string>): Record<string, string> {
   const result: Record<string, string> = {};
 
   for (const [key, value] of Object.entries(values)) {

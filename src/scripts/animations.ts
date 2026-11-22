@@ -82,7 +82,7 @@ function animateFadeUp(el: Element) {
       duration: DURATION.standard,
       ease: EASE.out,
       delay,
-    }
+    },
   );
 }
 
@@ -105,7 +105,7 @@ function animateStagger(container: Element) {
       ease: EASE.out,
       stagger: STAGGER.standard,
       delay: getDelay(container),
-    }
+    },
   );
 }
 
@@ -126,7 +126,7 @@ function animateScaleIn(el: Element) {
       duration: DURATION.standard,
       ease: EASE.out,
       delay,
-    }
+    },
   );
 }
 
@@ -176,7 +176,7 @@ function initScrollAnimations() {
   if (prefersReducedMotion()) return;
 
   const animated = document.querySelectorAll(
-    "[data-animate='fade-up'], [data-animate='scale-in'], [data-animate='counter'], [data-animate='stagger']"
+    "[data-animate='fade-up'], [data-animate='scale-in'], [data-animate='counter'], [data-animate='stagger']",
   );
   if (animated.length === 0) return;
 
@@ -195,7 +195,7 @@ function initScrollAnimations() {
         observer?.unobserve(el);
       });
     },
-    { threshold: 0.1, rootMargin: "0px 0px -40px 0px" }
+    { threshold: 0.1, rootMargin: "0px 0px -40px 0px" },
   );
 
   animated.forEach((el) => observer!.observe(el));
@@ -301,7 +301,7 @@ export function initDockPill() {
   // 判断当前 DOM 状态，是否已经激活了对应的链接
   const alreadyActive = activeLink?.classList.contains("is-active");
 
-  links.forEach(l => l.classList.toggle("is-active", l === activeLink));
+  links.forEach((l) => l.classList.toggle("is-active", l === activeLink));
 
   const isFirstLoad = !navEl.hasAttribute("data-pill-init");
   navEl.setAttribute("data-pill-init", "true");

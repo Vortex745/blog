@@ -9,11 +9,11 @@
  */
 
 const EMBEDDING_PATTERNS = [
-  "embed",          // text-embedding-*, *-embedding-*, embedding-*
+  "embed", // text-embedding-*, *-embedding-*, embedding-*
   "text-similarity",
-  "bge-",           // BAAI/bge-m3, Pro/BAAI/bge-m3, bge-large-zh
-  "/gte-",          // Alibaba-NLP/gte-Qwen2-7B (避免匹配 "budget" 等不相关词)
-  "/e5-",           // intfloat/e5-mistral-7b (路径分隔符前缀，精确匹配)
+  "bge-", // BAAI/bge-m3, Pro/BAAI/bge-m3, bge-large-zh
+  "/gte-", // Alibaba-NLP/gte-Qwen2-7B (避免匹配 "budget" 等不相关词)
+  "/e5-", // intfloat/e5-mistral-7b (路径分隔符前缀，精确匹配)
 ];
 
 const RERANK_PATTERN = "rerank";

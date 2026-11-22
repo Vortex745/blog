@@ -41,7 +41,7 @@ export const LENS_DEFAULTS = {
   // Turns the lens off without destroying it.
   enabled: true,
   // The custom property the filter goes in.
-  property: '--glass-lens',
+  property: "--glass-lens",
 };
 
 // A circular corner's exponent (CSS corner-shape: round).
@@ -55,12 +55,12 @@ const LENS_MIN_PX = 32;
 // tiles are built once it has been still this long.
 const SETTLE_MS = 140;
 
-const SVG = 'http://www.w3.org/2000/svg';
+const SVG = "http://www.w3.org/2000/svg";
 
 // Only Chromium draws url() in backdrop-filter. Firefox parses it and draws
 // nothing; Safari (and every browser on iOS) draws none of it either.
 export function isLensSupported() {
-  if (typeof CSS === 'undefined' || !CSS.supports?.('backdrop-filter', 'url(#a)')) return false;
+  if (typeof CSS === "undefined" || !CSS.supports?.("backdrop-filter", "url(#a)")) return false;
   const ua = navigator.userAgent;
   return /Chrome\//.test(ua) && !/Firefox\//.test(ua);
 }
@@ -68,8 +68,8 @@ export function isLensSupported() {
 // The superellipse exponent of a computed CSS corner-shape. round is a
 // circle and squircle is superellipse(2); anything else reads as round.
 export function cornerExponent(shape) {
-  const value = String(shape || '').trim();
-  if (value === 'squircle') return 4;
+  const value = String(shape || "").trim();
+  if (value === "squircle") return 4;
   const match = /^superellipse\(\s*([^)\s]+)\s*\)$/.exec(value);
   const k = match ? Number(match[1]) : Number.NaN;
   return Number.isFinite(k) && k >= 0 ? 2 ** k : ROUND_CORNER;
@@ -132,10 +132,23 @@ function bendNearCorner(x, y, radius, bezel, corner, power) {
 
 // Inward offset at a point: unit direction times strength (1 at the rim's
 // outer edge, 0 in the flat middle).
-export function rimDisplacement(x, y, width, height, { bezel, radius, corner = ROUND_CORNER, power = LENS_DEFAULTS.power }) {
+export function rimDisplacement(
+  x,
+  y,
+  width,
+  height,
+  { bezel, radius, corner = ROUND_CORNER, power = LENS_DEFAULTS.power },
+) {
   const rim = Math.min(bezel, height / 2, width / 2);
   const r = Math.max(0, Math.min(radius, width / 2, height / 2));
-  const [inwardX, inwardY] = bendNearCorner(Math.min(x, width - x), Math.min(y, height - y), r, rim, corner, power);
+  const [inwardX, inwardY] = bendNearCorner(
+    Math.min(x, width - x),
+    Math.min(y, height - y),
+    r,
+    rim,
+    corner,
+    power,
+  );
   if (inwardX === 0 && inwardY === 0) return [0, 0];
   return [x < width / 2 ? inwardX : -inwardX, y < height / 2 ? inwardY : -inwardY];
 }
@@ -199,22 +212,24 @@ function lensTiles(radius, bezel, corner, power) {
   const { size, tiles } = tilePixels(radius, bezel, corner, power);
   // Encoded with toBlob, which compresses off the main thread, and kept as
   // object URLs for as long as the page lives (a rim's tiles are small).
-  entry = Promise.all(tiles.map((tile) => {
-    const canvas = document.createElement('canvas');
-    canvas.width = tile.width;
-    canvas.height = tile.height;
-    const context = canvas.getContext('2d');
-    const image = context.createImageData(tile.width, tile.height);
-    image.data.set(tile.data);
-    context.putImageData(image, 0, 0);
-    return new Promise((resolve) => canvas.toBlob(resolve, 'image/png')).then(async (blob) => {
-      const url = blob ? URL.createObjectURL(blob) : canvas.toDataURL('image/png');
-      const decoded = new Image();
-      decoded.src = url;
-      await decoded.decode().catch(() => {});
-      return url;
-    });
-  })).then((urls) => ({ size, urls }));
+  entry = Promise.all(
+    tiles.map((tile) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = tile.width;
+      canvas.height = tile.height;
+      const context = canvas.getContext("2d");
+      const image = context.createImageData(tile.width, tile.height);
+      image.data.set(tile.data);
+      context.putImageData(image, 0, 0);
+      return new Promise((resolve) => canvas.toBlob(resolve, "image/png")).then(async (blob) => {
+        const url = blob ? URL.createObjectURL(blob) : canvas.toDataURL("image/png");
+        const decoded = new Image();
+        decoded.src = url;
+        await decoded.decode().catch(() => {});
+        return url;
+      });
+    }),
+  ).then((urls) => ({ size, urls }));
   tileCache.set(key, entry);
   while (tileCache.size > TILE_CACHE_MAX) tileCache.delete(tileCache.keys().next().value);
   return entry;
@@ -239,36 +254,66 @@ let filterCount = 0;
 // whose images are reloading drops its blur.
 function buildFilter(width, height, tiles, split) {
   const id = `liquid-glass-lens-${++filterCount}`;
-  const host = node('svg', {
-    'aria-hidden': 'true', width: 0, height: 0,
-    style: 'position:absolute;width:0;height:0;overflow:hidden;pointer-events:none',
+  const host = node("svg", {
+    "aria-hidden": "true",
+    width: 0,
+    height: 0,
+    style: "position:absolute;width:0;height:0;overflow:hidden;pointer-events:none",
   });
-  const filter = node('filter', {
-    id, filterUnits: 'userSpaceOnUse', 'color-interpolation-filters': 'sRGB', x: 0, y: 0, width, height,
-  }, host);
-  node('feFlood', { 'flood-color': 'rgb(128,128,128)', result: 'flat' }, filter);
+  const filter = node(
+    "filter",
+    {
+      id,
+      filterUnits: "userSpaceOnUse",
+      "color-interpolation-filters": "sRGB",
+      x: 0,
+      y: 0,
+      width,
+      height,
+    },
+    host,
+  );
+  node("feFlood", { "flood-color": "rgb(128,128,128)", result: "flat" }, filter);
   const rects = lensLayout(width, height, tiles.size);
-  const pieces = rects.map(([x, y, w, h], index) => node('feImage', {
-    href: tiles.urls[index], preserveAspectRatio: 'none', x, y, width: w, height: h, result: `t${index}`,
-  }, filter));
-  const merge = node('feMerge', { result: 'map' }, filter);
-  node('feMergeNode', { in: 'flat' }, merge);
-  rects.forEach((_, index) => node('feMergeNode', { in: `t${index}` }, merge));
+  const pieces = rects.map(([x, y, w, h], index) =>
+    node(
+      "feImage",
+      {
+        href: tiles.urls[index],
+        preserveAspectRatio: "none",
+        x,
+        y,
+        width: w,
+        height: h,
+        result: `t${index}`,
+      },
+      filter,
+    ),
+  );
+  const merge = node("feMerge", { result: "map" }, filter);
+  node("feMergeNode", { in: "flat" }, merge);
+  rects.forEach((_, index) => node("feMergeNode", { in: `t${index}` }, merge));
   const passes = [];
   const pass = () => {
     passes.push({
-      el: node('feDisplacementMap', { in: 'SourceGraphic', in2: 'map', xChannelSelector: 'R', yChannelSelector: 'G', scale: 0 }, filter),
+      el: node(
+        "feDisplacementMap",
+        { in: "SourceGraphic", in2: "map", xChannelSelector: "R", yChannelSelector: "G", scale: 0 },
+        filter,
+      ),
     });
   };
   if (split) {
-    ['r', 'g', 'b'].forEach((name, channel) => {
+    ["r", "g", "b"].forEach((name, channel) => {
       pass();
       // Keeps this channel and alpha: a 1 on the 4x5 matrix's diagonal.
-      const keep = Array.from({ length: 20 }, (_, cell) => Number(cell === channel * 6 || cell === 18)).join(' ');
-      node('feColorMatrix', { type: 'matrix', values: keep, result: name }, filter);
+      const keep = Array.from({ length: 20 }, (_, cell) =>
+        Number(cell === channel * 6 || cell === 18),
+      ).join(" ");
+      node("feColorMatrix", { type: "matrix", values: keep, result: name }, filter);
     });
-    node('feBlend', { in: 'r', in2: 'g', mode: 'screen' }, filter);
-    node('feBlend', { in2: 'b', mode: 'screen' }, filter);
+    node("feBlend", { in: "r", in2: "g", mode: "screen" }, filter);
+    node("feBlend", { in2: "b", mode: "screen" }, filter);
   } else {
     pass();
   }
@@ -277,14 +322,14 @@ function buildFilter(width, height, tiles, split) {
 }
 
 function placeFilter(lens, width, height) {
-  lens.filter.setAttribute('width', width);
-  lens.filter.setAttribute('height', height);
+  lens.filter.setAttribute("width", width);
+  lens.filter.setAttribute("height", height);
   lensLayout(width, height, lens.tiles.size).forEach(([x, y, w, h], index) => {
     const piece = lens.pieces[index];
-    piece.setAttribute('x', x);
-    piece.setAttribute('y', y);
-    piece.setAttribute('width', w);
-    piece.setAttribute('height', h);
+    piece.setAttribute("x", x);
+    piece.setAttribute("y", y);
+    piece.setAttribute("width", w);
+    piece.setAttribute("height", h);
   });
 }
 
@@ -334,7 +379,7 @@ export function liquidGlass(el, options = {}) {
     const split = lens.passes.length > 1;
     lens.passes.forEach((p, channel) => {
       const share = split ? 1 + (1 - channel) * opts.dispersion : 1;
-      p.el.setAttribute('scale', (scale * share).toFixed(1));
+      p.el.setAttribute("scale", (scale * share).toFixed(1));
     });
   }
 
@@ -349,7 +394,7 @@ export function liquidGlass(el, options = {}) {
     const style = getComputedStyle(el);
     const cssRadius = Number.parseFloat(style.borderTopLeftRadius) || 0;
     const radius = Math.round(Math.min(opts.radius ?? cssRadius, width / 2, height / 2));
-    const corner = opts.corner ?? cornerExponent(style.getPropertyValue('corner-top-left-shape'));
+    const corner = opts.corner ?? cornerExponent(style.getPropertyValue("corner-top-left-shape"));
     const bezel = Math.round(Math.max(4, Math.min(opts.rim, Math.min(width, height) / 3.5)));
     const split = opts.dispersion > 0;
     const key = `${radius}:${bezel}:${corner.toFixed(3)}:${opts.power.toFixed(3)}:${split}`;
@@ -386,7 +431,8 @@ export function liquidGlass(el, options = {}) {
     current = { key, lens, width, height };
     el.style.setProperty(opts.property, `url(#${lens.id})`);
     // Let the new filter draw before the old one goes.
-    if (previous) requestAnimationFrame(() => requestAnimationFrame(() => previous.lens.host.remove()));
+    if (previous)
+      requestAnimationFrame(() => requestAnimationFrame(() => previous.lens.host.remove()));
   }
 
   function schedule() {

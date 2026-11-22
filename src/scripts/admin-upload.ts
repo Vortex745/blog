@@ -33,7 +33,7 @@ export type ImageFileCheck =
 export function uploadImageWithProgress(
   endpoint: string,
   file: File,
-  onProgress: (percent: number) => void
+  onProgress: (percent: number) => void,
 ): Promise<UploadedImage> {
   return new Promise((resolve, reject) => {
     const formData = new FormData();
@@ -70,7 +70,7 @@ export function uploadImageWithProgress(
  */
 export function validateImageFile(
   file: File,
-  maxSizeBytes: number = COVER_IMAGE_MAX_SIZE
+  maxSizeBytes: number = COVER_IMAGE_MAX_SIZE,
 ): ImageFileCheck {
   const sizeMb = (file.size / 1024 / 1024).toFixed(1);
   const maxSizeMb = String(Math.round(maxSizeBytes / 1024 / 1024));

@@ -1,4 +1,4 @@
-import test from "node:test";
+import { onTestFinished, test } from "vitest";
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
 
@@ -25,7 +25,7 @@ function sseChunk(delta: unknown, finishReason: string | null = null) {
 
 const REPLY = "你好！这里是管理代理验证回复。";
 
-test("POST /api/llm forwards through the pi runtime and returns the completion", async (t) => {
+test("POST /api/llm forwards through the pi runtime and returns the completion", async () => {
   const requests: Array<{ path: string; authorization: string | undefined; body: string }> = [];
   const server: Server = createServer((req, res) => {
     let body = "";
@@ -42,7 +42,9 @@ test("POST /api/llm forwards through the pi runtime and returns the completion",
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const port = (server.address() as { port: number }).port;
 
-  t.after(() => server.close());
+  onTestFinished(() => {
+    server.close();
+  });
 
   const token = await createSessionToken();
   const request = new Request("https://example.com/api/llm", {
@@ -66,7 +68,10 @@ test("POST /api/llm forwards through the pi runtime and returns the completion",
   const chat = requests.find((entry) => entry.path.endsWith("/chat/completions"));
   assert.ok(chat, "expected a chat/completions request");
   assert.equal(chat.authorization, "Bearer body-key");
-  const payload = JSON.parse(chat.body) as { model: string; messages: Array<{ role: string; content: string }> };
+  const payload = JSON.parse(chat.body) as {
+    model: string;
+    messages: Array<{ role: string; content: string }>;
+  };
   assert.equal(payload.model, "test-model");
   assert.deepEqual(
     payload.messages.map((message) => message.role),

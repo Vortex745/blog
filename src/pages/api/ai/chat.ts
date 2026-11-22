@@ -2,7 +2,11 @@ import type { APIRoute } from "astro";
 import { jsonResponse, readString } from "../../../lib/api-utils";
 import { SlidingWindowRateLimiter, getClientKeyFromRequest } from "../../../lib/rate-limit";
 import { readServerEnv } from "../../../lib/env";
-import { readContentArticles, readContentProjects, hasAnyContent } from "../../../lib/content-store";
+import {
+  readContentArticles,
+  readContentProjects,
+  hasAnyContent,
+} from "../../../lib/content-store";
 import { uniqueByContentKey } from "../../../lib/content-merge";
 import { retrieveSiteContext, type RetrievalItem } from "../../../lib/agent-retrieval";
 
@@ -12,7 +16,10 @@ const MAX_MESSAGE_LENGTH = 4000;
 // 访客聊天限流：每客户端 IP 每分钟最多 10 次，单例供全部请求共享。
 const chatLimiter = new SlidingWindowRateLimiter({ windowMs: 60_000, max: 10 });
 
-async function gatherRetrievalContent(): Promise<{ articles: RetrievalItem[]; projects: RetrievalItem[] }> {
+async function gatherRetrievalContent(): Promise<{
+  articles: RetrievalItem[];
+  projects: RetrievalItem[];
+}> {
   function cleanSlug(id: string) {
     return id.replace(/\.mdx?$/, "");
   }

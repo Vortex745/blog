@@ -1,4 +1,4 @@
-import test from "node:test";
+import { test } from "vitest";
 import assert from "node:assert/strict";
 
 import { createContentModule } from "./content-module";
@@ -34,8 +34,7 @@ function stubBrowser() {
     },
   } as unknown as Window & typeof globalThis;
   globalThis.document = {
-    getElementById: (id: string) =>
-      scripts.has(id) ? { textContent: scripts.get(id)! } : null,
+    getElementById: (id: string) => (scripts.has(id) ? { textContent: scripts.get(id)! } : null),
   } as unknown as Document;
   globalThis.fetch = (async (url: string | URL, init?: RequestInit) => {
     requests.push({ url: String(url), init: init ?? {} });
@@ -74,7 +73,10 @@ function stubBrowser() {
   };
 }
 
-function makeModule(browser: ReturnType<typeof stubBrowser>, overrides: Record<string, unknown> = {}) {
+function makeModule(
+  browser: ReturnType<typeof stubBrowser>,
+  overrides: Record<string, unknown> = {},
+) {
   const hydrated: Item[][] = [];
   const serverPersisted: Item[][] = [];
   const errors: string[] = [];
@@ -129,7 +131,10 @@ test("save treats a 200 response carrying an error body as a failure", async () 
 test("save puts the admin token and re-persists the server-normalized value on success", async () => {
   const browser = stubBrowser();
   try {
-    browser.respondWith({ ok: true, body: { ok: true, articles: [{ id: "a1", updatedAt: "now" }] } });
+    browser.respondWith({
+      ok: true,
+      body: { ok: true, articles: [{ id: "a1", updatedAt: "now" }] },
+    });
     browser.store.set("admin-token", "secret-token");
     const { store, hydrated, serverPersisted } = makeModule(browser);
 
@@ -141,7 +146,9 @@ test("save puts the admin token and re-persists the server-normalized value on s
     assert.equal(browser.requests[0].init.method, "PUT");
     const headers = browser.requests[0].init.headers as Record<string, string>;
     assert.equal(headers["x-admin-token"], "secret-token");
-    assert.deepEqual(JSON.parse(browser.requests[0].init.body as string), { articles: [{ id: "a1" }] });
+    assert.deepEqual(JSON.parse(browser.requests[0].init.body as string), {
+      articles: [{ id: "a1" }],
+    });
     // 保存流程只走 onServerPersist（变量刷新），不触发渲染型 onHydrate
     assert.equal(hydrated.length, 0);
     assert.deepEqual(serverPersisted, [[{ id: "a1", updatedAt: "now" }]]);
@@ -194,11 +201,14 @@ test("readInitial parses the SSR payload three-state", () => {
       readFailed: true,
     });
 
-    browser.scripts.set("initial-articles-data", JSON.stringify({
-      articles: [{ id: "a1" }],
-      storageConfigured: true,
-      readFailed: false,
-    }));
+    browser.scripts.set(
+      "initial-articles-data",
+      JSON.stringify({
+        articles: [{ id: "a1" }],
+        storageConfigured: true,
+        readFailed: false,
+      }),
+    );
     assert.deepEqual(store.readInitial(), {
       value: [{ id: "a1" }],
       storageConfigured: true,
@@ -206,11 +216,14 @@ test("readInitial parses the SSR payload three-state", () => {
     });
 
     // 非数组 payload 按缺失处理
-    browser.scripts.set("initial-articles-data", JSON.stringify({
-      articles: { unexpected: true },
-      storageConfigured: true,
-      readFailed: false,
-    }));
+    browser.scripts.set(
+      "initial-articles-data",
+      JSON.stringify({
+        articles: { unexpected: true },
+        storageConfigured: true,
+        readFailed: false,
+      }),
+    );
     assert.deepEqual(store.readInitial(), {
       value: null,
       storageConfigured: true,
@@ -297,7 +310,10 @@ test("hydrateFromCloud swallows fetch errors", async () => {
 
 type AboutPayload = { name: string; bio: string };
 
-function makeObjectModule(browser: ReturnType<typeof stubBrowser>, overrides: Record<string, unknown> = {}) {
+function makeObjectModule(
+  browser: ReturnType<typeof stubBrowser>,
+  overrides: Record<string, unknown> = {},
+) {
   const hydrated: AboutPayload[] = [];
   const serverPersisted: AboutPayload[] = [];
   const errors: string[] = [];
@@ -318,7 +334,10 @@ function makeObjectModule(browser: ReturnType<typeof stubBrowser>, overrides: Re
 test("object mode hydrates a non-empty plain object payload from sqlite storage", async () => {
   const browser = stubBrowser();
   try {
-    browser.respondWith({ ok: true, body: { about: { name: "陈", bio: "简介" }, storage: "sqlite" } });
+    browser.respondWith({
+      ok: true,
+      body: { about: { name: "陈", bio: "简介" }, storage: "sqlite" },
+    });
     const { store, hydrated } = makeObjectModule(browser);
 
     await store.hydrateFromCloud();
@@ -365,11 +384,14 @@ test("object mode readInitial accepts a non-empty object and rejects empty or no
   try {
     const { store } = makeObjectModule(browser);
 
-    browser.scripts.set("initial-about-data", JSON.stringify({
-      about: { name: "陈", bio: "简介" },
-      storageConfigured: true,
-      readFailed: false,
-    }));
+    browser.scripts.set(
+      "initial-about-data",
+      JSON.stringify({
+        about: { name: "陈", bio: "简介" },
+        storageConfigured: true,
+        readFailed: false,
+      }),
+    );
     assert.deepEqual(store.readInitial(), {
       value: { name: "陈", bio: "简介" },
       storageConfigured: true,
@@ -377,19 +399,25 @@ test("object mode readInitial accepts a non-empty object and rejects empty or no
     });
 
     // 空对象按缺失处理
-    browser.scripts.set("initial-about-data", JSON.stringify({
-      about: {},
-      storageConfigured: true,
-      readFailed: false,
-    }));
+    browser.scripts.set(
+      "initial-about-data",
+      JSON.stringify({
+        about: {},
+        storageConfigured: true,
+        readFailed: false,
+      }),
+    );
     assert.equal(store.readInitial().value, null);
 
     // 数组 payload 在 object 模式下同样按缺失处理
-    browser.scripts.set("initial-about-data", JSON.stringify({
-      about: [{ name: "陈" }],
-      storageConfigured: true,
-      readFailed: false,
-    }));
+    browser.scripts.set(
+      "initial-about-data",
+      JSON.stringify({
+        about: [{ name: "陈" }],
+        storageConfigured: true,
+        readFailed: false,
+      }),
+    );
     assert.equal(store.readInitial().value, null);
   } finally {
     browser.restore();
@@ -399,7 +427,10 @@ test("object mode readInitial accepts a non-empty object and rejects empty or no
 test("object mode save re-persists the server-normalized object on success", async () => {
   const browser = stubBrowser();
   try {
-    browser.respondWith({ ok: true, body: { ok: true, about: { name: "陈", bio: "归一化", updatedAt: "now" } } });
+    browser.respondWith({
+      ok: true,
+      body: { ok: true, about: { name: "陈", bio: "归一化", updatedAt: "now" } },
+    });
     browser.store.set("admin-token", "secret-token");
     const { store, serverPersisted, hydrated } = makeObjectModule(browser);
 
@@ -408,11 +439,17 @@ test("object mode save re-persists the server-normalized object on success", asy
     assert.equal(result, true);
     const headers = browser.requests[0].init.headers as Record<string, string>;
     assert.equal(headers["x-admin-token"], "secret-token");
-    assert.deepEqual(JSON.parse(browser.requests[0].init.body as string), { about: { name: "陈", bio: "简介" } });
+    assert.deepEqual(JSON.parse(browser.requests[0].init.body as string), {
+      about: { name: "陈", bio: "简介" },
+    });
     // 保存流程只走 onServerPersist（变量刷新），不触发渲染型 onHydrate
     assert.equal(hydrated.length, 0);
     assert.deepEqual(serverPersisted, [{ name: "陈", bio: "归一化", updatedAt: "now" }]);
-    assert.deepEqual(JSON.parse(browser.writes.at(-1)![1]), { name: "陈", bio: "归一化", updatedAt: "now" });
+    assert.deepEqual(JSON.parse(browser.writes.at(-1)![1]), {
+      name: "陈",
+      bio: "归一化",
+      updatedAt: "now",
+    });
   } finally {
     browser.restore();
   }

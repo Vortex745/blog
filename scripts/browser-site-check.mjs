@@ -12,14 +12,13 @@
  */
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
-import { mkdirSync, mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { mkdirSync } from "node:fs";
+import { resolve } from "node:path";
 import { chromium } from "playwright";
 
-const PORT = 4601;
+// 4601 fell into this machine's Hyper-V excluded range (4511-4610); 4620 sits in the open 4611-4710 band.
+const PORT = 4620;
 const BRIDGE_TOKEN = "site-check-bridge-token";
-const uploadDir = mkdtempSync(join(tmpdir(), "site-check-uploads-"));
 
 function sseEvent(payload) {
   return `data: ${JSON.stringify(payload)}\n\n`;
@@ -95,19 +94,44 @@ async function seedContent() {
 
   const put = async (path, body) => {
     const response = await api(path, { method: "PUT", headers: auth, body: JSON.stringify(body) });
-    if (!response.ok) throw new Error(`seed ${path} failed: ${response.status} ${await response.text()}`);
+    if (!response.ok)
+      throw new Error(`seed ${path} failed: ${response.status} ${await response.text()}`);
     return response.json();
   };
 
   await put("/api/articles", [
-    { id: "grape", title: "葡萄种植指南", description: "从零开始的葡萄种植笔记", content: "葡萄喜欢阳光充足的环境，种植时要注意修剪和浇水。" },
-    { id: "coffee", title: "咖啡冲煮入门", description: "手冲咖啡第一课", content: "手冲咖啡需要现磨咖啡豆，水温控制在九十度左右。" },
+    {
+      id: "grape",
+      title: "葡萄种植指南",
+      description: "从零开始的葡萄种植笔记",
+      content: "葡萄喜欢阳光充足的环境，种植时要注意修剪和浇水。",
+    },
+    {
+      id: "coffee",
+      title: "咖啡冲煮入门",
+      description: "手冲咖啡第一课",
+      content: "手冲咖啡需要现磨咖啡豆，水温控制在九十度左右。",
+    },
   ]);
   await put("/api/projects", [
-    { id: "pi-cli", title: "PI 终端助手", description: "命令行里的 AI 助手", category: "工具", tech: "Node" },
+    {
+      id: "pi-cli",
+      title: "PI 终端助手",
+      description: "命令行里的 AI 助手",
+      category: "工具",
+      tech: "Node",
+    },
   ]);
-  await put("/api/about", { about: { name: "巡检站长", bio: "这是一段用于全站巡检的关于页介绍。" } });
-  await put("/api/home", { home: { heroTitle: "全站巡检种子标题 XYZ42", quoteText: "巡检引言 ABC99", quoteAuthor: "Prove It" } });
+  await put("/api/about", {
+    about: { name: "巡检站长", bio: "这是一段用于全站巡检的关于页介绍。" },
+  });
+  await put("/api/home", {
+    home: {
+      heroTitle: "全站巡检种子标题 XYZ42",
+      quoteText: "巡检引言 ABC99",
+      quoteAuthor: "Prove It",
+    },
+  });
 
   const form = new FormData();
   const png = Buffer.from(
@@ -144,9 +168,7 @@ const consoleErrors = [];
 const pageErrors = [];
 // Console noise we deliberately tolerate, each tied to a known cause:
 // - the intentional 404 visit: browsers log the document's own 404 status.
-const CONSOLE_TOLERATED_PREFIXES = [
-  `${base}/definitely-not-a-page`,
-];
+const CONSOLE_TOLERATED_PREFIXES = [`${base}/definitely-not-a-page`];
 function consoleErrorTolerated(text) {
   return CONSOLE_TOLERATED_PREFIXES.some((prefix) => text.startsWith(prefix));
 }
@@ -158,14 +180,21 @@ page.on("pageerror", (error) => pageErrors.push(`${page.url()} :: ${String(error
 async function visit(path, label, expectStatus = 200) {
   const response = await page.goto(`${base}${path}`, { waitUntil: "networkidle" });
   const statusOk = response ? response.status() === expectStatus : false;
-  check(`${label}（${path}）HTTP ${expectStatus}`, statusOk, response ? `实际 ${response.status()}` : "无响应");
+  check(
+    `${label}（${path}）HTTP ${expectStatus}`,
+    statusOk,
+    response ? `实际 ${response.status()}` : "无响应",
+  );
   await page.screenshot({ path: `screenshots/site-${label}.png` });
   return response;
 }
 
 async function expectText(label, text) {
   try {
-    await page.getByText(text, { exact: false }).first().waitFor({ state: "visible", timeout: 8000 });
+    await page
+      .getByText(text, { exact: false })
+      .first()
+      .waitFor({ state: "visible", timeout: 8000 });
     check(`${label}：页面出现「${text}」`, true);
   } catch {
     check(`${label}：页面出现「${text}」`, false, "超时未出现");
@@ -184,7 +213,10 @@ async function checkGlasswork() {
   await page.waitForTimeout(700);
   const dark = await page.locator(".editorial-nav-inner.glass").evaluate((el) => {
     const style = getComputedStyle(el);
-    return { tint: style.getPropertyValue("--m-tint").trim(), ink: style.getPropertyValue("--ink").trim() };
+    return {
+      tint: style.getPropertyValue("--m-tint").trim(),
+      ink: style.getPropertyValue("--ink").trim(),
+    };
   });
   check(
     "Glasswork：深色主题切换玻璃与文字",
@@ -195,13 +227,21 @@ async function checkGlasswork() {
   await page.evaluate(() => document.documentElement.classList.remove("dark"));
 
   const cdp = await page.context().newCDPSession(page);
-  await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-transparency", value: "reduce" }] });
+  await cdp.send("Emulation.setEmulatedMedia", {
+    features: [{ name: "prefers-reduced-transparency", value: "reduce" }],
+  });
   await page.waitForFunction(() => {
     const result = document.querySelector(".result-item.glass");
-    return result && getComputedStyle(result).backdropFilter === "none" && !result.style.getPropertyValue("--glass-lens");
+    return (
+      result &&
+      getComputedStyle(result).backdropFilter === "none" &&
+      !result.style.getPropertyValue("--glass-lens")
+    );
   });
   check("Glasswork：减少透明度时使用实色并移除折射", true);
-  await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-transparency", value: "no-preference" }] });
+  await cdp.send("Emulation.setEmulatedMedia", {
+    features: [{ name: "prefers-reduced-transparency", value: "no-preference" }],
+  });
   await cdp.detach();
 }
 
@@ -246,7 +286,9 @@ try {
   const searchApi = await (await api("/api/search?q=%E8%91%A1%E8%90%84")).json();
   check(
     "/api/search 返回种子文章",
-    searchApi.ok && Array.isArray(searchApi.items) && searchApi.items.some((item) => item.title.includes("葡萄种植指南")),
+    searchApi.ok &&
+      Array.isArray(searchApi.items) &&
+      searchApi.items.some((item) => item.title.includes("葡萄种植指南")),
     `items: ${searchApi.items?.length ?? 0}`,
   );
 
@@ -259,7 +301,9 @@ try {
   const sitemap = await (await api("/sitemap-0.xml")).text();
   check(
     "/sitemap-0.xml 含后台文章且不暴露后台路由",
-    sitemap.includes("/articles/local-grape") && sitemap.includes("/projects/local-pi-cli") && !sitemap.includes("/admin/"),
+    sitemap.includes("/articles/local-grape") &&
+      sitemap.includes("/projects/local-pi-cli") &&
+      !sitemap.includes("/admin/"),
   );
 
   // Admin: login through the real form, then open the article admin.
@@ -284,7 +328,9 @@ try {
   check("Glasswork：后台 toast 使用玻璃材质", true);
   await page.click("#btn-cancel");
   await page.locator(".admin-list-card-actions .btn-delete").first().click();
-  await page.locator("#admin-confirm-dialog.is-open .admin-dialog-panel.glass").waitFor({ state: "visible" });
+  await page
+    .locator("#admin-confirm-dialog.is-open .admin-dialog-panel.glass")
+    .waitFor({ state: "visible" });
   await page.waitForFunction(() => {
     const panel = document.querySelector("#admin-confirm-dialog .admin-dialog-panel.glass");
     return panel && getComputedStyle(panel).backdropFilter.includes("url(");
@@ -300,19 +346,20 @@ try {
   await page.locator("#agent-chat-panel.is-open").waitFor({ state: "visible", timeout: 5000 });
   await page.fill("#agent-chat-input", "这个博客讲什么？");
   await page.click("#agent-chat-send");
-  await page.getByText("这是巡检流式回复。", { exact: false }).first().waitFor({ state: "visible", timeout: 15000 });
+  await page
+    .getByText("这是巡检流式回复。", { exact: false })
+    .first()
+    .waitFor({ state: "visible", timeout: 15000 });
   await page.screenshot({ path: "screenshots/site-聊天流式回复.png" });
   check("AI 助手流式回复渲染", true);
 
   check("无页面未捕获异常", pageErrors.length === 0, pageErrors.join(" | "));
   const blocking = consoleErrors.filter((error) => !consoleErrorTolerated(error));
-  check(
-    "无控制台错误",
-    blocking.length === 0,
-    blocking.slice(0, 5).join(" | "),
-  );
+  check("无控制台错误", blocking.length === 0, blocking.slice(0, 5).join(" | "));
   if (consoleErrors.length > blocking.length) {
-    console.log(`  （豁免 ${consoleErrors.length - blocking.length} 条已知环境噪音：404 页文档状态）`);
+    console.log(
+      `  （豁免 ${consoleErrors.length - blocking.length} 条已知环境噪音：404 页文档状态）`,
+    );
   }
 } catch (error) {
   failures.push(`流程中断: ${error.message}`);

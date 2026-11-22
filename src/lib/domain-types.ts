@@ -131,9 +131,10 @@ export function normalizeDomainArticle(article: any, index: number): DomainArtic
 
   const parsedDate = article.date ? new Date(String(article.date)) : new Date();
   const date = Number.isNaN(parsedDate.getTime()) ? new Date() : parsedDate;
-  
+
   const parsedUpdated = article.updatedAt ? new Date(String(article.updatedAt)) : undefined;
-  const updatedAt = parsedUpdated && !Number.isNaN(parsedUpdated.getTime()) ? parsedUpdated : undefined;
+  const updatedAt =
+    parsedUpdated && !Number.isNaN(parsedUpdated.getTime()) ? parsedUpdated : undefined;
 
   return {
     id,
@@ -164,9 +165,10 @@ export function normalizeDomainProject(project: any, index: number): DomainProje
 
   const parsedDate = project.date ? new Date(String(project.date)) : new Date();
   const date = Number.isNaN(parsedDate.getTime()) ? new Date() : parsedDate;
-  
+
   const parsedUpdated = project.updatedAt ? new Date(String(project.updatedAt)) : undefined;
-  const updatedAt = parsedUpdated && !Number.isNaN(parsedUpdated.getTime()) ? parsedUpdated : undefined;
+  const updatedAt =
+    parsedUpdated && !Number.isNaN(parsedUpdated.getTime()) ? parsedUpdated : undefined;
 
   return {
     id,
@@ -188,7 +190,8 @@ export function normalizeDomainProject(project: any, index: number): DomainProje
 
 export function normalizeDomainAbout(about: any, profileFallback: any): DomainAbout {
   const parsedUpdated = about.updatedAt ? new Date(String(about.updatedAt)) : undefined;
-  const updatedAt = parsedUpdated && !Number.isNaN(parsedUpdated.getTime()) ? parsedUpdated : undefined;
+  const updatedAt =
+    parsedUpdated && !Number.isNaN(parsedUpdated.getTime()) ? parsedUpdated : undefined;
 
   return {
     name: String(about.name ?? profileFallback.name ?? "").trim(),
@@ -209,9 +212,10 @@ export function normalizeDomainGallery(gallery: any, index: number): DomainGalle
 
   const parsedDate = gallery.date ? new Date(String(gallery.date)) : new Date();
   const date = Number.isNaN(parsedDate.getTime()) ? new Date() : parsedDate;
-  
+
   const parsedUpdated = gallery.updatedAt ? new Date(String(gallery.updatedAt)) : undefined;
-  const updatedAt = parsedUpdated && !Number.isNaN(parsedUpdated.getTime()) ? parsedUpdated : undefined;
+  const updatedAt =
+    parsedUpdated && !Number.isNaN(parsedUpdated.getTime()) ? parsedUpdated : undefined;
 
   return {
     id: String(gallery.id || title || index).trim() || String(index),
@@ -227,7 +231,8 @@ export function normalizeDomainGallery(gallery: any, index: number): DomainGalle
 
 export function normalizeDomainHome(home: any): DomainHome {
   const parsedUpdated = home.updatedAt ? new Date(String(home.updatedAt)) : undefined;
-  const updatedAt = parsedUpdated && !Number.isNaN(parsedUpdated.getTime()) ? parsedUpdated : undefined;
+  const updatedAt =
+    parsedUpdated && !Number.isNaN(parsedUpdated.getTime()) ? parsedUpdated : undefined;
 
   return {
     generatedDate: String(home.generatedDate ?? home.generated_date ?? "").trim(),

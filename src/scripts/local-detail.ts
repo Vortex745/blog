@@ -70,7 +70,7 @@ function renderToc(toc: TocItem[]): string {
   return toc
     .map(
       (item) =>
-        `<a href="#${escapeHtml(item.id)}" class="article-toc-link ${item.depth >= 3 ? "is-depth-3" : ""}">${escapeHtml(item.text)}</a>`
+        `<a href="#${escapeHtml(item.id)}" class="article-toc-link ${item.depth >= 3 ? "is-depth-3" : ""}">${escapeHtml(item.text)}</a>`,
     )
     .join("");
 }
@@ -78,7 +78,11 @@ function renderToc(toc: TocItem[]): string {
 function showMissing(root: HTMLElement, type: "文章" | "项目"): void {
   root.classList.add("is-missing");
   setText(root, "[data-local-title]", `未找到这篇${type}`);
-  setText(root, "[data-local-desc]", `这条${type}可能已在后台删除，或当前浏览器没有对应的本地数据。`);
+  setText(
+    root,
+    "[data-local-desc]",
+    `这条${type}可能已在后台删除，或当前浏览器没有对应的本地数据。`,
+  );
   setHtml(root, "[data-local-tags]", "");
   setHtml(root, "[data-local-body]", `<p>返回列表后重新选择一条${type}。</p>`);
   setHtml(root, "[data-local-toc]", `<p class="article-toc-empty">暂无目录。</p>`);
@@ -130,7 +134,7 @@ async function hydrateLocalArticleDetail(): Promise<void> {
   setHtml(
     root,
     "[data-local-toc]",
-    renderToc(renderedContent.toc.filter((item) => item.depth > 1 && item.depth < 4))
+    renderToc(renderedContent.toc.filter((item) => item.depth > 1 && item.depth < 4)),
   );
 
   const image = root.querySelector<HTMLImageElement>("[data-local-cover]");
@@ -177,7 +181,7 @@ export function initLocalProjectDetail(): void {
   setHtml(
     root,
     "[data-local-body]",
-    renderMarkdown(description, { emptyHtml: "<p>暂无项目说明。</p>" })
+    renderMarkdown(description, { emptyHtml: "<p>暂无项目说明。</p>" }),
   );
 
   const image = root.querySelector<HTMLImageElement>("[data-local-cover]");

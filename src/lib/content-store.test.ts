@@ -1,7 +1,11 @@
-import test from "node:test";
+import { test } from "vitest";
 import assert from "node:assert/strict";
-import { readContentArticles, writeContentArticles, readContentAbout, writeContentAbout } from "./content-store";
-import type { DomainArticle } from "./domain-types";
+import {
+  readContentArticles,
+  writeContentArticles,
+  readContentAbout,
+  writeContentAbout,
+} from "./content-store";
 
 const testArticles: unknown[] = [
   {
@@ -95,7 +99,11 @@ test("writeContentArticles replaces existing articles (UPSERT behavior)", async 
   assert.equal(result[0].title, "Third Article", "a3 should be first by date");
   assert.equal(result[1].title, "Updated First", "a1 should be updated");
   // a2 should be gone
-  assert.equal(result.find((a) => a.id === "a2"), undefined, "a2 should be removed");
+  assert.equal(
+    result.find((a) => a.id === "a2"),
+    undefined,
+    "a2 should be removed",
+  );
 });
 
 test("writeContentAbout replaces existing about (single-row UPSERT)", async () => {

@@ -14,11 +14,16 @@ import {
   normalizeDomainAbout,
   normalizeDomainGallery,
   normalizeDomainHome,
-  splitTags,
 } from "./domain-types";
 
 // Re-export domain types for convenience of callers
-export type { DomainArticle as ContentArticle, DomainProject as ContentProject, DomainAbout as ContentAbout, DomainGallery as ContentGallery, DomainHome as ContentHome };
+export type {
+  DomainArticle as ContentArticle,
+  DomainProject as ContentProject,
+  DomainAbout as ContentAbout,
+  DomainGallery as ContentGallery,
+  DomainHome as ContentHome,
+};
 
 export type ContentStoreOptions = {
   db?: BlogDatabase;
@@ -88,19 +93,24 @@ export function storageConfigured(): boolean {
 
 export function hasAnyContent(options?: ContentStoreOptions): boolean {
   return withDatabase(options, (db) => {
-    const row = db.prepare(`
+    const row = db
+      .prepare(`
       select
         (select count(*) from admin_articles) +
         (select count(*) from admin_projects) +
         (select count(*) from admin_about) +
         (select count(*) from admin_home) +
         (select count(*) from admin_gallery) as total
-    `).get() as { total: number } | undefined;
+    `)
+      .get() as { total: number } | undefined;
     return (row?.total ?? 0) > 0;
   });
 }
 
-function withDatabase<T>(options: ContentStoreOptions | undefined, run: (db: BlogDatabase) => T): T {
+function withDatabase<T>(
+  options: ContentStoreOptions | undefined,
+  run: (db: BlogDatabase) => T,
+): T {
   if (options?.db) return run(options.db);
 
   const db = getSharedDatabase({ dbPath: options?.dbPath });
@@ -110,7 +120,9 @@ function withDatabase<T>(options: ContentStoreOptions | undefined, run: (db: Blo
 export function normalizeArticles(value: unknown): DomainArticle[] {
   const list = Array.isArray(value)
     ? value
-    : value && typeof value === "object" && Array.isArray((value as { articles?: unknown }).articles)
+    : value &&
+        typeof value === "object" &&
+        Array.isArray((value as { articles?: unknown }).articles)
       ? (value as { articles: unknown[] }).articles
       : [];
 
@@ -122,7 +134,9 @@ export function normalizeArticles(value: unknown): DomainArticle[] {
 export function normalizeProjects(value: unknown): DomainProject[] {
   const list = Array.isArray(value)
     ? value
-    : value && typeof value === "object" && Array.isArray((value as { projects?: unknown }).projects)
+    : value &&
+        typeof value === "object" &&
+        Array.isArray((value as { projects?: unknown }).projects)
       ? (value as { projects: unknown[] }).projects
       : [];
 
@@ -152,45 +166,54 @@ export function normalizeGallery(value: unknown): DomainGallery[] {
 }
 
 function rowToArticle(row: ArticleRow, index: number): DomainArticle | null {
-  return normalizeDomainArticle({
-    id: row.id,
-    title: row.title,
-    content: row.content,
-    description: row.description,
-    coverImage: row.cover_image,
-    tags: row.tags,
-    date: row.date,
-    updatedAt: row.updated_at,
-  }, index);
+  return normalizeDomainArticle(
+    {
+      id: row.id,
+      title: row.title,
+      content: row.content,
+      description: row.description,
+      coverImage: row.cover_image,
+      tags: row.tags,
+      date: row.date,
+      updatedAt: row.updated_at,
+    },
+    index,
+  );
 }
 
 function rowToProject(row: ProjectRow, index: number): DomainProject | null {
-  return normalizeDomainProject({
-    id: row.id,
-    title: row.title,
-    category: row.category,
-    tech: row.tech,
-    url: row.url,
-    description: row.description,
-    coverImage: row.image_data,
-    imageData: row.image_data,
-    tags: row.tags,
-    date: row.date,
-    updatedAt: row.updated_at,
-  }, index);
+  return normalizeDomainProject(
+    {
+      id: row.id,
+      title: row.title,
+      category: row.category,
+      tech: row.tech,
+      url: row.url,
+      description: row.description,
+      coverImage: row.image_data,
+      imageData: row.image_data,
+      tags: row.tags,
+      date: row.date,
+      updatedAt: row.updated_at,
+    },
+    index,
+  );
 }
 
 function rowToAbout(row: AboutRow): DomainAbout {
-  return normalizeDomainAbout({
-    name: row.name,
-    role: row.role,
-    avatar: row.avatar,
-    bio: row.bio,
-    description: row.description,
-    philosophy: row.philosophy,
-    skills: row.skills,
-    updatedAt: row.updated_at,
-  }, profile);
+  return normalizeDomainAbout(
+    {
+      name: row.name,
+      role: row.role,
+      avatar: row.avatar,
+      bio: row.bio,
+      description: row.description,
+      philosophy: row.philosophy,
+      skills: row.skills,
+      updatedAt: row.updated_at,
+    },
+    profile,
+  );
 }
 
 function rowToHome(row: HomeRow): DomainHome {
@@ -206,29 +229,37 @@ function rowToHome(row: HomeRow): DomainHome {
 }
 
 function rowToGallery(row: GalleryRow, index: number): DomainGallery | null {
-  return normalizeDomainGallery({
-    id: row.id,
-    title: row.title,
-    imageData: row.image_data,
-    description: row.description,
-    category: row.category,
-    tags: row.tags,
-    date: row.date,
-    updatedAt: row.updated_at,
-  }, index);
+  return normalizeDomainGallery(
+    {
+      id: row.id,
+      title: row.title,
+      imageData: row.image_data,
+      description: row.description,
+      category: row.category,
+      tags: row.tags,
+      date: row.date,
+      updatedAt: row.updated_at,
+    },
+    index,
+  );
 }
 
 export async function readContentArticles(options?: ContentStoreOptions): Promise<DomainArticle[]> {
   return withDatabase(options, (db) =>
     db
-      .prepare("select id, title, content, description, cover_image, tags, date, updated_at from admin_articles order by date desc, id desc")
+      .prepare(
+        "select id, title, content, description, cover_image, tags, date, updated_at from admin_articles order by date desc, id desc",
+      )
       .all()
       .map((row, index) => rowToArticle(row as ArticleRow, index))
       .filter((a): a is DomainArticle => Boolean(a)),
   );
 }
 
-export async function writeContentArticles(articles: unknown, options?: ContentStoreOptions): Promise<DomainArticle[]> {
+export async function writeContentArticles(
+  articles: unknown,
+  options?: ContentStoreOptions,
+): Promise<DomainArticle[]> {
   const normalized = normalizeArticles(articles);
 
   withDatabase(options, (db) => {
@@ -268,14 +299,19 @@ export async function writeContentArticles(articles: unknown, options?: ContentS
 export async function readContentProjects(options?: ContentStoreOptions): Promise<DomainProject[]> {
   return withDatabase(options, (db) =>
     db
-      .prepare("select id, title, category, tech, url, description, image_data, tags, date, updated_at from admin_projects order by date desc, id desc")
+      .prepare(
+        "select id, title, category, tech, url, description, image_data, tags, date, updated_at from admin_projects order by date desc, id desc",
+      )
       .all()
       .map((row, index) => rowToProject(row as ProjectRow, index))
       .filter((p): p is DomainProject => Boolean(p)),
   );
 }
 
-export async function writeContentProjects(projects: unknown, options?: ContentStoreOptions): Promise<DomainProject[]> {
+export async function writeContentProjects(
+  projects: unknown,
+  options?: ContentStoreOptions,
+): Promise<DomainProject[]> {
   const normalized = normalizeProjects(projects);
 
   withDatabase(options, (db) => {
@@ -315,12 +351,19 @@ export async function writeContentProjects(projects: unknown, options?: ContentS
 
 export async function readContentAbout(options?: ContentStoreOptions): Promise<DomainAbout> {
   return withDatabase(options, (db) => {
-    const row = db.prepare("select name, role, avatar, bio, description, philosophy, skills, updated_at from admin_about limit 1").get();
+    const row = db
+      .prepare(
+        "select name, role, avatar, bio, description, philosophy, skills, updated_at from admin_about limit 1",
+      )
+      .get();
     return row ? rowToAbout(row as AboutRow) : normalizeAbout({});
   });
 }
 
-export async function writeContentAbout(about: unknown, options?: ContentStoreOptions): Promise<DomainAbout> {
+export async function writeContentAbout(
+  about: unknown,
+  options?: ContentStoreOptions,
+): Promise<DomainAbout> {
   const normalized = normalizeAbout(about);
 
   withDatabase(options, (db) => {
@@ -345,14 +388,19 @@ export async function writeContentAbout(about: unknown, options?: ContentStoreOp
 export async function readContentGallery(options?: ContentStoreOptions): Promise<DomainGallery[]> {
   return withDatabase(options, (db) =>
     db
-      .prepare("select id, title, image_data, description, category, tags, date, updated_at from admin_gallery order by date desc, id desc")
+      .prepare(
+        "select id, title, image_data, description, category, tags, date, updated_at from admin_gallery order by date desc, id desc",
+      )
       .all()
       .map((row, index) => rowToGallery(row as GalleryRow, index))
       .filter((g): g is DomainGallery => Boolean(g)),
   );
 }
 
-export async function writeContentGallery(gallery: unknown, options?: ContentStoreOptions): Promise<DomainGallery[]> {
+export async function writeContentGallery(
+  gallery: unknown,
+  options?: ContentStoreOptions,
+): Promise<DomainGallery[]> {
   const normalized = normalizeGallery(gallery);
 
   withDatabase(options, (db) => {
@@ -390,12 +438,19 @@ export async function writeContentGallery(gallery: unknown, options?: ContentSto
 
 export async function readContentHome(options?: ContentStoreOptions): Promise<DomainHome> {
   return withDatabase(options, (db) => {
-    const row = db.prepare("select generated_date, guidance, hero_title, hero_lead, quote_text, quote_author, updated_at from admin_home limit 1").get();
+    const row = db
+      .prepare(
+        "select generated_date, guidance, hero_title, hero_lead, quote_text, quote_author, updated_at from admin_home limit 1",
+      )
+      .get();
     return row ? rowToHome(row as HomeRow) : normalizeHome({});
   });
 }
 
-export async function writeContentHome(home: unknown, options?: ContentStoreOptions): Promise<DomainHome> {
+export async function writeContentHome(
+  home: unknown,
+  options?: ContentStoreOptions,
+): Promise<DomainHome> {
   const normalized = normalizeHome(home);
 
   withDatabase(options, (db) => {

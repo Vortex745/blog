@@ -3,7 +3,11 @@ import { buildOpenAiCompatibleEndpoint } from "../../lib/llm-endpoint";
 import { jsonResponse, readString } from "../../lib/api-utils";
 import { readServerEnv } from "../../lib/env";
 import { denyAdminWrite } from "../../lib/auth";
-import { createOpenAiCompatibleRuntime, piResponseText, toPiSimpleMessages } from "../../lib/pi/runtime";
+import {
+  createOpenAiCompatibleRuntime,
+  piResponseText,
+  toPiSimpleMessages,
+} from "../../lib/pi/runtime";
 
 type LlmMessage = {
   role: "system" | "user" | "assistant";
@@ -11,15 +15,18 @@ type LlmMessage = {
 };
 
 function isMessageList(value: unknown): value is LlmMessage[] {
-  return Array.isArray(value) && value.every((item) => {
-    if (!item || typeof item !== "object") return false;
-    const message = item as Partial<LlmMessage>;
-    return (
-      (message.role === "system" || message.role === "user" || message.role === "assistant") &&
-      typeof message.content === "string" &&
-      message.content.trim().length > 0
-    );
-  });
+  return (
+    Array.isArray(value) &&
+    value.every((item) => {
+      if (!item || typeof item !== "object") return false;
+      const message = item as Partial<LlmMessage>;
+      return (
+        (message.role === "system" || message.role === "user" || message.role === "assistant") &&
+        typeof message.content === "string" &&
+        message.content.trim().length > 0
+      );
+    })
+  );
 }
 
 export const POST: APIRoute = async ({ request }) => {
@@ -35,7 +42,10 @@ export const POST: APIRoute = async ({ request }) => {
     return jsonResponse({ ok: false, message: "请求内容不是有效的 JSON" }, 400);
   }
 
-  const baseUrlRaw = (readString(payload.baseUrl) || readServerEnv("LLM_BASE_URL") || "").replace(/\/+$/, "");
+  const baseUrlRaw = (readString(payload.baseUrl) || readServerEnv("LLM_BASE_URL") || "").replace(
+    /\/+$/,
+    "",
+  );
   const model = readString(payload.model) || readServerEnv("LLM_MODEL") || "";
   const messages = payload.messages;
   const temperature = typeof payload.temperature === "number" ? payload.temperature : 0.7;

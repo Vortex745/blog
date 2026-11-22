@@ -1,4 +1,4 @@
-import test from "node:test";
+import { test } from "vitest";
 import assert from "node:assert/strict";
 
 import {
@@ -117,7 +117,9 @@ test("pickLocalGalleryImages purges legacy backflow copies even when their sqlit
 
 test("the download overlay key is registered in content-channel and does not collide with module keys", () => {
   assert.equal(GALLERY_DOWNLOADS_STORAGE_KEY, "admin-gallery-downloads");
-  assert.ok(!(Object.values(CONTENT_STORAGE_KEYS) as string[]).includes(GALLERY_DOWNLOADS_STORAGE_KEY));
+  assert.ok(
+    !(Object.values(CONTENT_STORAGE_KEYS) as string[]).includes(GALLERY_DOWNLOADS_STORAGE_KEY),
+  );
 });
 
 test("loadGalleryDownloadOverlay parses a valid counts map and rejects malformed payloads", () => {
@@ -128,18 +130,29 @@ test("loadGalleryDownloadOverlay parses a valid counts map and rejects malformed
   assert.deepEqual(loadGalleryDownloadOverlay(storageOf("not json")), {});
   assert.deepEqual(loadGalleryDownloadOverlay(storageOf("[1,2]")), {});
   assert.deepEqual(loadGalleryDownloadOverlay(storageOf("42")), {});
-  assert.deepEqual(loadGalleryDownloadOverlay(storageOf('{"sq-1":2,"bad":"x","neg":-1,"frac":1.5}')), {
-    "sq-1": 2,
-    frac: 1.5,
-  });
+  assert.deepEqual(
+    loadGalleryDownloadOverlay(storageOf('{"sq-1":2,"bad":"x","neg":-1,"frac":1.5}')),
+    {
+      "sq-1": 2,
+      frac: 1.5,
+    },
+  );
 });
 
 test("applyDownloadOverlay adds this browser's counts on top of existing downloadCount fields", () => {
-  const sqliteEntry = { id: "sq-1", url: "data:image/webp;base64,QUJD", downloadCount: 7, source: "sqlite" };
+  const sqliteEntry = {
+    id: "sq-1",
+    url: "data:image/webp;base64,QUJD",
+    downloadCount: 7,
+    source: "sqlite",
+  };
   const localEntry = { id: "loc-1", url: "/uploads/cat.jpg", downloadCount: 2, source: "local" };
   const untouched = { id: "loc-2", url: "/uploads/dog.jpg", downloadCount: 5, source: "local" };
 
-  const applied = applyDownloadOverlay([sqliteEntry, localEntry, untouched], { "sq-1": 1, "loc-1": 3 });
+  const applied = applyDownloadOverlay([sqliteEntry, localEntry, untouched], {
+    "sq-1": 1,
+    "loc-1": 3,
+  });
 
   assert.deepEqual(applied, [
     { id: "sq-1", url: "data:image/webp;base64,QUJD", downloadCount: 8, source: "sqlite" },

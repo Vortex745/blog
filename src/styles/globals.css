@@ -7,27 +7,111 @@
 @custom-variant dark (&:is(.dark *));
 
 /* Glasswork liquid glass material. Component radii and layout stay untouched. */
-@property --m-tint { syntax: '<color>'; inherits: true; initial-value: #ffffff; }
-@property --m-k { syntax: '<number>'; inherits: true; initial-value: 1; }
-@property --m-thin { syntax: '<number>'; inherits: true; initial-value: 0.06; }
-@property --m-dense { syntax: '<number>'; inherits: true; initial-value: 0.22; }
-@property --m-blur { syntax: '<number>'; inherits: true; initial-value: 2; }
-@property --m-sat { syntax: '<number>'; inherits: true; initial-value: 1.8; }
-@property --m-bri { syntax: '<number>'; inherits: true; initial-value: 1.06; }
-@property --m-con { syntax: '<number>'; inherits: true; initial-value: 1; }
-@property --m-catch { syntax: '<number>'; inherits: true; initial-value: 1; }
-@property --m-bevel { syntax: '<number>'; inherits: true; initial-value: 1; }
-@property --m-shadow { syntax: '<number>'; inherits: true; initial-value: 1; }
-@property --density { syntax: '<number>'; inherits: true; initial-value: 0.35; }
-@property --keep { syntax: '<number>'; inherits: true; initial-value: 1; }
-@property --floor { syntax: '<number>'; inherits: true; initial-value: 0; }
-@property --ink { syntax: '<color>'; inherits: true; initial-value: rgba(0, 0, 0, 0.86); }
-@property --ink-2 { syntax: '<color>'; inherits: true; initial-value: rgba(60, 60, 67, 0.7); }
-@property --ink-solid { syntax: '<color>'; inherits: true; initial-value: #000000; }
-@property --ink-a { syntax: '<number>'; inherits: true; initial-value: 0.86; }
-@property --well { syntax: '<color>'; inherits: true; initial-value: rgba(0, 0, 0, 0.15); }
-@property --row-hover { syntax: '<color>'; inherits: true; initial-value: rgba(0, 0, 0, 0.045); }
-@property --row-active { syntax: '<color>'; inherits: true; initial-value: rgba(0, 0, 0, 0.09); }
+@property --m-tint {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #ffffff;
+}
+@property --m-k {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 1;
+}
+@property --m-thin {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0.06;
+}
+@property --m-dense {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0.22;
+}
+@property --m-blur {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 2;
+}
+@property --m-sat {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 1.8;
+}
+@property --m-bri {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 1.06;
+}
+@property --m-con {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 1;
+}
+@property --m-catch {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 1;
+}
+@property --m-bevel {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 1;
+}
+@property --m-shadow {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 1;
+}
+@property --density {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0.35;
+}
+@property --keep {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 1;
+}
+@property --floor {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+@property --ink {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: rgba(0, 0, 0, 0.86);
+}
+@property --ink-2 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: rgba(60, 60, 67, 0.7);
+}
+@property --ink-solid {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #000000;
+}
+@property --ink-a {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0.86;
+}
+@property --well {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: rgba(0, 0, 0, 0.15);
+}
+@property --row-hover {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: rgba(0, 0, 0, 0.045);
+}
+@property --row-active {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: rgba(0, 0, 0, 0.09);
+}
 
 .glass {
   --u: 1px;
@@ -52,23 +136,32 @@
   --glass-accent: #0059b5;
   --glass-project-accent: #9b3f00;
   --veil-k: min(1, var(--m-k));
-  --tint-a: min(0.95, max(var(--floor), calc((var(--m-thin) + (var(--m-dense) - var(--m-thin)) * var(--density)) * var(--m-k))));
-  --filter:
-    blur(calc(var(--m-blur) * var(--u)))
-    saturate(var(--m-sat))
+  --tint-a: min(
+    0.95,
+    max(
+      var(--floor),
+      calc((var(--m-thin) + (var(--m-dense) - var(--m-thin)) * var(--density)) * var(--m-k))
+    )
+  );
+  --filter: blur(calc(var(--m-blur) * var(--u))) saturate(var(--m-sat))
     contrast(calc(1 + (var(--m-con) - 1) * var(--veil-k)))
-    brightness(calc(1 + (var(--m-bri) - 1) * var(--veil-k)))
-    saturate(var(--keep));
+    brightness(calc(1 + (var(--m-bri) - 1) * var(--veil-k))) saturate(var(--keep));
   --glass-shadow:
-    inset calc(1.5 * var(--u)) calc(1.5 * var(--u)) var(--u) calc(-1 * var(--u)) rgb(255 255 255 / calc(1 * var(--m-catch))),
-    inset calc(-1.5 * var(--u)) calc(-1.5 * var(--u)) var(--u) calc(-1 * var(--u)) rgb(255 255 255 / calc(0.6 * var(--m-catch))),
+    inset calc(1.5 * var(--u)) calc(1.5 * var(--u)) var(--u) calc(-1 * var(--u))
+      rgb(255 255 255 / calc(1 * var(--m-catch))),
+    inset calc(-1.5 * var(--u)) calc(-1.5 * var(--u)) var(--u) calc(-1 * var(--u))
+      rgb(255 255 255 / calc(0.6 * var(--m-catch))),
     inset 0 0 0 calc(0.5 * var(--u)) rgb(255 255 255 / calc(0.3 * var(--m-catch))),
     0 0 0 calc(0.5 * var(--u)) rgb(0 0 0 / calc(0.12 * var(--m-shadow))),
     0 calc(4 * var(--u)) calc(16 * var(--u)) rgb(0 0 0 / calc(0.1 * var(--m-shadow))),
-    inset 0 calc(6 * var(--u)) calc(8 * var(--u)) calc(-6 * var(--u)) rgb(255 255 255 / calc(0.5 * var(--veil-k) * var(--m-bevel))),
-    inset calc(4 * var(--u)) 0 calc(8 * var(--u)) calc(-6 * var(--u)) rgb(255 255 255 / calc(0.22 * var(--veil-k) * var(--m-bevel))),
-    inset calc(-4 * var(--u)) 0 calc(8 * var(--u)) calc(-6 * var(--u)) rgb(255 255 255 / calc(0.12 * var(--veil-k) * var(--m-bevel))),
-    inset 0 calc(-6 * var(--u)) calc(8 * var(--u)) calc(-6 * var(--u)) rgb(0 0 0 / calc(0.06 * var(--veil-k) * var(--m-bevel)));
+    inset 0 calc(6 * var(--u)) calc(8 * var(--u)) calc(-6 * var(--u))
+      rgb(255 255 255 / calc(0.5 * var(--veil-k) * var(--m-bevel))),
+    inset calc(4 * var(--u)) 0 calc(8 * var(--u)) calc(-6 * var(--u))
+      rgb(255 255 255 / calc(0.22 * var(--veil-k) * var(--m-bevel))),
+    inset calc(-4 * var(--u)) 0 calc(8 * var(--u)) calc(-6 * var(--u))
+      rgb(255 255 255 / calc(0.12 * var(--veil-k) * var(--m-bevel))),
+    inset 0 calc(-6 * var(--u)) calc(8 * var(--u)) calc(-6 * var(--u))
+      rgb(0 0 0 / calc(0.06 * var(--veil-k) * var(--m-bevel)));
   color: var(--ink);
   background: color-mix(in srgb, var(--m-tint) calc(var(--tint-a) * 100%), transparent);
   -webkit-backdrop-filter: var(--filter) var(--glass-lens,);
@@ -93,25 +186,38 @@
   --glass-accent: #d2e7ff;
   --glass-project-accent: #ffe1c4;
   --glass-shadow:
-    inset var(--u) var(--u) calc(0.5 * var(--u)) calc(-0.5 * var(--u)) rgb(255 255 255 / calc(0.46 * var(--m-catch))),
-    inset calc(-1 * var(--u)) calc(-1 * var(--u)) calc(0.5 * var(--u)) calc(-0.5 * var(--u)) rgb(255 255 255 / calc(0.18 * var(--m-catch))),
+    inset var(--u) var(--u) calc(0.5 * var(--u)) calc(-0.5 * var(--u))
+      rgb(255 255 255 / calc(0.46 * var(--m-catch))),
+    inset calc(-1 * var(--u)) calc(-1 * var(--u)) calc(0.5 * var(--u)) calc(-0.5 * var(--u))
+      rgb(255 255 255 / calc(0.18 * var(--m-catch))),
     inset 0 0 0 calc(0.5 * var(--u)) rgb(255 255 255 / calc(0.06 * var(--m-catch))),
     0 0 0 calc(0.5 * var(--u)) rgb(0 0 0 / calc(0.28 * var(--m-shadow))),
     0 calc(4 * var(--u)) calc(14 * var(--u)) rgb(0 0 0 / calc(0.22 * var(--m-shadow))),
-    inset 0 calc(6 * var(--u)) calc(8 * var(--u)) calc(-6 * var(--u)) rgb(255 255 255 / calc(0.18 * var(--veil-k) * var(--m-bevel))),
-    inset calc(4 * var(--u)) 0 calc(8 * var(--u)) calc(-6 * var(--u)) rgb(255 255 255 / calc(0.07 * var(--veil-k) * var(--m-bevel))),
-    inset calc(-4 * var(--u)) 0 calc(8 * var(--u)) calc(-6 * var(--u)) rgb(255 255 255 / calc(0.04 * var(--veil-k) * var(--m-bevel))),
-    inset 0 calc(-6 * var(--u)) calc(8 * var(--u)) calc(-6 * var(--u)) rgb(0 0 0 / calc(0.08 * var(--veil-k) * var(--m-bevel)));
+    inset 0 calc(6 * var(--u)) calc(8 * var(--u)) calc(-6 * var(--u))
+      rgb(255 255 255 / calc(0.18 * var(--veil-k) * var(--m-bevel))),
+    inset calc(4 * var(--u)) 0 calc(8 * var(--u)) calc(-6 * var(--u))
+      rgb(255 255 255 / calc(0.07 * var(--veil-k) * var(--m-bevel))),
+    inset calc(-4 * var(--u)) 0 calc(8 * var(--u)) calc(-6 * var(--u))
+      rgb(255 255 255 / calc(0.04 * var(--veil-k) * var(--m-bevel))),
+    inset 0 calc(-6 * var(--u)) calc(8 * var(--u)) calc(-6 * var(--u))
+      rgb(0 0 0 / calc(0.08 * var(--veil-k) * var(--m-bevel)));
 }
 
 .dark .glass:not([data-kind="dark"]) {
   --floor: 0.72;
 }
 
-.glass .ink-2 { color: var(--ink-2); }
+.glass .ink-2 {
+  color: var(--ink-2);
+}
 .glass svg.ink,
-.glass .ink svg { color: var(--ink-solid); opacity: var(--ink-a); }
-[data-engine="webkit"] .glass { corner-shape: round; }
+.glass .ink svg {
+  color: var(--ink-solid);
+  opacity: var(--ink-a);
+}
+[data-engine="webkit"] .glass {
+  corner-shape: round;
+}
 
 @media (prefers-reduced-transparency: reduce) {
   .glass {
@@ -134,9 +240,13 @@
 
 /* Fonts */
 :root {
-  --font-display: "Inter", "SF Pro Display", "SF Pro Icons", "Helvetica Neue", Helvetica, Arial, sans-serif;
-  --font-body: "Inter", "SF Pro Text", "SF Pro Icons", "Helvetica Neue", Helvetica, Arial, sans-serif;
-  --font-editor: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", sans-serif;
+  --font-display:
+    "Inter", "SF Pro Display", "SF Pro Icons", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --font-body:
+    "Inter", "SF Pro Text", "SF Pro Icons", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --font-editor:
+    system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", "PingFang SC",
+    "Hiragino Sans GB", "Noto Sans CJK SC", sans-serif;
   --font-mono: "Geist Mono", "SF Mono", "Fira Code", monospace;
   --font-heading: var(--font-display);
   --font-sans: var(--font-body);
@@ -284,8 +394,8 @@
   pointer-events: none;
   transition:
     transform var(--panel-close-dur) var(--panel-ease),
-    opacity   var(--panel-close-dur) var(--panel-ease),
-    filter    var(--panel-close-dur) var(--panel-ease);
+    opacity var(--panel-close-dur) var(--panel-ease),
+    filter var(--panel-close-dur) var(--panel-ease);
   will-change: transform, opacity, filter;
 }
 .t-panel-slide[data-open="true"] {
@@ -295,12 +405,14 @@
   pointer-events: auto;
   transition:
     transform var(--panel-open-dur) var(--panel-ease),
-    opacity   var(--panel-open-dur) var(--panel-ease),
-    filter    var(--panel-open-dur) var(--panel-ease);
+    opacity var(--panel-open-dur) var(--panel-ease),
+    filter var(--panel-open-dur) var(--panel-ease);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .t-panel-slide { transition: none !important; }
+  .t-panel-slide {
+    transition: none !important;
+  }
 }
 
 .t-icon-swap {
@@ -310,8 +422,8 @@
 .t-icon-swap .t-icon {
   grid-area: 1 / 1;
   transition:
-    opacity   var(--icon-swap-dur) var(--icon-swap-ease),
-    filter    var(--icon-swap-dur) var(--icon-swap-ease),
+    opacity var(--icon-swap-dur) var(--icon-swap-ease),
+    filter var(--icon-swap-dur) var(--icon-swap-ease),
     transform var(--icon-swap-dur) var(--icon-swap-ease);
   will-change: opacity, filter, transform;
 }
@@ -329,7 +441,9 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .t-icon-swap .t-icon { transition: none !important; }
+  .t-icon-swap .t-icon {
+    transition: none !important;
+  }
 }
 
 /* Text states swap */
@@ -340,8 +454,8 @@
   opacity: 1;
   transition:
     transform var(--text-swap-dur) var(--text-swap-ease),
-    filter    var(--text-swap-dur) var(--text-swap-ease),
-    opacity   var(--text-swap-dur) var(--text-swap-ease);
+    filter var(--text-swap-dur) var(--text-swap-ease),
+    opacity var(--text-swap-dur) var(--text-swap-ease);
   will-change: transform, filter, opacity;
 }
 .t-text-swap.is-exit {
@@ -357,7 +471,9 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .t-text-swap { transition: none !important; }
+  .t-text-swap {
+    transition: none !important;
+  }
 }
 
 /* Shimmer text (transitions-dev style) */
@@ -391,7 +507,9 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .t-shimmer-text { animation: none !important; }
+  .t-shimmer-text {
+    animation: none !important;
+  }
 }
 
 /* Matrix dot loader (transitions.dev) */
@@ -415,14 +533,25 @@
   animation-delay: calc(var(--d, 0) * 1ms);
 }
 /* Hole positions (rounded variants) render nothing. */
-.t-matrix i.is-gap { visibility: hidden; animation: none; }
+.t-matrix i.is-gap {
+  visibility: hidden;
+  animation: none;
+}
 @keyframes t-matrix-pulse {
-  0%, 45%, 100% { background-color: var(--matrix-base); }
-  15%           { background-color: var(--matrix-active); }
+  0%,
+  45%,
+  100% {
+    background-color: var(--matrix-base);
+  }
+  15% {
+    background-color: var(--matrix-active);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .t-matrix i { animation: none !important; }
+  .t-matrix i {
+    animation: none !important;
+  }
 }
 
 /* Streaming text (transitions.dev) */
@@ -446,7 +575,11 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .t-stream-w { transition: none !important; filter: none !important; opacity: 1 !important; }
+  .t-stream-w {
+    transition: none !important;
+    filter: none !important;
+    opacity: 1 !important;
+  }
 }
 
 /* Dark mode overrides */
@@ -849,7 +982,7 @@ body {
 /* Typography utility classes */
 .display-hero {
   font-family: var(--font-display);
-  font-size: 2rem;          /* 32px mobile */
+  font-size: 2rem; /* 32px mobile */
   font-weight: 600;
   line-height: 1.1;
   letter-spacing: -0.28px;
@@ -857,34 +990,34 @@ body {
 
 @media (width >= 640px) {
   .display-hero {
-    font-size: 2.5rem;      /* 40px tablet */
+    font-size: 2.5rem; /* 40px tablet */
   }
 }
 
 @media (width >= 1024px) {
   .display-hero {
-    font-size: 3.5rem;      /* 56px desktop */
+    font-size: 3.5rem; /* 56px desktop */
     line-height: 1.07;
   }
 }
 
 .section-heading {
   font-family: var(--font-display);
-  font-size: 1.75rem;       /* 28px mobile */
+  font-size: 1.75rem; /* 28px mobile */
   font-weight: 600;
   line-height: 1.15;
 }
 
 @media (width >= 640px) {
   .section-heading {
-    font-size: 2.5rem;      /* 40px desktop */
+    font-size: 2.5rem; /* 40px desktop */
     line-height: 1.1;
   }
 }
 
 .tile-heading {
   font-family: var(--font-display);
-  font-size: 1.5rem;        /* 24px mobile */
+  font-size: 1.5rem; /* 24px mobile */
   font-weight: 400;
   line-height: 1.2;
   letter-spacing: 0.196px;
@@ -892,14 +1025,14 @@ body {
 
 @media (width >= 640px) {
   .tile-heading {
-    font-size: 1.75rem;     /* 28px desktop */
+    font-size: 1.75rem; /* 28px desktop */
     line-height: 1.14;
   }
 }
 
 .card-title {
   font-family: var(--font-display);
-  font-size: 1.31rem;     /* 21px */
+  font-size: 1.31rem; /* 21px */
   font-weight: 700;
   line-height: 1.19;
   letter-spacing: 0.231px;
@@ -907,7 +1040,7 @@ body {
 
 .sub-heading {
   font-family: var(--font-display);
-  font-size: 1.1rem;       /* ~18px mobile */
+  font-size: 1.1rem; /* ~18px mobile */
   font-weight: 400;
   line-height: 1.3;
   letter-spacing: 0.231px;
@@ -915,14 +1048,14 @@ body {
 
 @media (width >= 640px) {
   .sub-heading {
-    font-size: 1.31rem;    /* 21px desktop */
+    font-size: 1.31rem; /* 21px desktop */
     line-height: 1.19;
   }
 }
 
 .body-text {
   font-family: var(--font-body);
-  font-size: 1.06rem;     /* 17px */
+  font-size: 1.06rem; /* 17px */
   font-weight: 400;
   line-height: 1.47;
   letter-spacing: -0.374px;
@@ -930,7 +1063,7 @@ body {
 
 .body-emphasis {
   font-family: var(--font-body);
-  font-size: 1.06rem;     /* 17px */
+  font-size: 1.06rem; /* 17px */
   font-weight: 600;
   line-height: 1.24;
   letter-spacing: -0.374px;
@@ -938,7 +1071,7 @@ body {
 
 .link-text {
   font-family: var(--font-body);
-  font-size: 0.88rem;     /* 14px */
+  font-size: 0.88rem; /* 14px */
   font-weight: 400;
   line-height: 1.43;
   letter-spacing: -0.224px;
@@ -946,7 +1079,7 @@ body {
 
 .caption-text {
   font-family: var(--font-body);
-  font-size: 0.88rem;     /* 14px */
+  font-size: 0.88rem; /* 14px */
   font-weight: 400;
   line-height: 1.29;
   letter-spacing: -0.224px;
@@ -954,7 +1087,7 @@ body {
 
 .micro-text {
   font-family: var(--font-body);
-  font-size: 0.75rem;     /* 12px */
+  font-size: 0.75rem; /* 12px */
   font-weight: 400;
   line-height: 1.33;
   letter-spacing: -0.12px;
@@ -969,7 +1102,7 @@ body {
   border-radius: 980px;
   padding: 0.25rem 0.75rem;
   font-family: var(--font-body);
-  font-size: 0.88rem;     /* 14px */
+  font-size: 0.88rem; /* 14px */
   color: var(--color-link-blue);
   text-decoration: none;
   transform: translateY(0) scale(1);
@@ -1326,8 +1459,7 @@ body {
     max-width: min(
       1160px,
       calc(
-        100vw - var(--article-toc-width) - var(--article-toc-right) -
-          var(--article-toc-gap) - 40px
+        100vw - var(--article-toc-width) - var(--article-toc-right) - var(--article-toc-gap) - 40px
       )
     );
     margin-left: max(
@@ -1442,9 +1574,9 @@ body {
   --animate-toast-success-even: toast-success-even 0.32s cubic-bezier(0.5, 1, 0.89, 1);
   --animate-toast-error-odd: toast-error-odd 0.28s cubic-bezier(0.5, 1, 0.89, 1);
   --animate-toast-error-even: toast-error-even 0.28s cubic-bezier(0.5, 1, 0.89, 1);
-  --font-heading: 'Inter', sans-serif;
-  --font-mono: 'Geist Mono', monospace;
-  --font-sans: 'Inter', sans-serif;
+  --font-heading: "Inter", sans-serif;
+  --font-mono: "Geist Mono", monospace;
+  --font-sans: "Inter", sans-serif;
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
   --color-sidebar-primary: var(--sidebar-primary);
@@ -1494,78 +1626,81 @@ body {
   --radius-3xl: calc(var(--radius) * 2.2);
   --radius-4xl: calc(var(--radius) * 2.6);
   @keyframes skeleton {
-  to {
-    background-position: -200% 0;
+    to {
+      background-position: -200% 0;
     }
   }
   @keyframes caret-blink {
-  0%, 70%, to {
-    opacity: 1;
+    0%,
+    70%,
+    to {
+      opacity: 1;
     }
-  20%, 50% {
-    opacity: 0;
+    20%,
+    50% {
+      opacity: 0;
     }
   }
   @keyframes toast-success-odd {
-  0% {
-    scale: 1;
+    0% {
+      scale: 1;
     }
-  30% {
-    scale: 1.025;
+    30% {
+      scale: 1.025;
     }
-  60% {
-    scale: 0.99;
+    60% {
+      scale: 0.99;
     }
-  100% {
-    scale: 1;
+    100% {
+      scale: 1;
     }
   }
   @keyframes toast-error-odd {
-  0% {
-    translate: 0 0;
+    0% {
+      translate: 0 0;
     }
-  25% {
-    translate: -3px 0;
+    25% {
+      translate: -3px 0;
     }
-  50% {
-    translate: 3px 0;
+    50% {
+      translate: 3px 0;
     }
-  75% {
-    translate: -3px 0;
+    75% {
+      translate: -3px 0;
     }
-  100% {
-    translate: 0 0;
+    100% {
+      translate: 0 0;
     }
   }
   @keyframes toast-success-even {
-  0% {
-    scale: 1;
+    0% {
+      scale: 1;
     }
-  30% {
-    scale: 1.025;
+    30% {
+      scale: 1.025;
     }
-  60% {
-    scale: 0.99;
+    60% {
+      scale: 0.99;
     }
-  100% {
-    scale: 1;
+    100% {
+      scale: 1;
     }
   }
   @keyframes toast-error-even {
-  0% {
-    translate: 0 0;
+    0% {
+      translate: 0 0;
     }
-  25% {
-    translate: -3px 0;
+    25% {
+      translate: -3px 0;
     }
-  50% {
-    translate: 3px 0;
+    50% {
+      translate: 3px 0;
     }
-  75% {
-    translate: -3px 0;
+    75% {
+      translate: -3px 0;
     }
-  100% {
-    translate: 0 0;
+    100% {
+      translate: 0 0;
     }
   }
 }
@@ -1621,7 +1756,10 @@ body {
   body {
     @apply bg-background text-foreground;
   }
-  code, kbd, samp, pre {
+  code,
+  kbd,
+  samp,
+  pre {
     font-family: var(--font-mono);
   }
   html {
@@ -2159,7 +2297,10 @@ body {
   border: 1px solid rgba(193, 198, 214, 0.35);
   border-radius: 12px;
   background: #fafbfc;
-  transition: background-color 0.15s cubic-bezier(0.23, 1, 0.32, 1), border-color 0.15s cubic-bezier(0.23, 1, 0.32, 1), transform 0.12s cubic-bezier(0.23, 1, 0.32, 1);
+  transition:
+    background-color 0.15s cubic-bezier(0.23, 1, 0.32, 1),
+    border-color 0.15s cubic-bezier(0.23, 1, 0.32, 1),
+    transform 0.12s cubic-bezier(0.23, 1, 0.32, 1);
   transform: scale(1);
 }
 .admin-list-card:hover {
@@ -2255,7 +2396,11 @@ body {
   box-shadow: 0 1px 2px rgba(24, 28, 35, 0.04);
   color: #717785;
   cursor: pointer;
-  transition: background-color 0.15s cubic-bezier(0.23, 1, 0.32, 1), color 0.15s cubic-bezier(0.23, 1, 0.32, 1), transform 0.12s cubic-bezier(0.23, 1, 0.32, 1), box-shadow 0.15s cubic-bezier(0.23, 1, 0.32, 1);
+  transition:
+    background-color 0.15s cubic-bezier(0.23, 1, 0.32, 1),
+    color 0.15s cubic-bezier(0.23, 1, 0.32, 1),
+    transform 0.12s cubic-bezier(0.23, 1, 0.32, 1),
+    box-shadow 0.15s cubic-bezier(0.23, 1, 0.32, 1);
 }
 .admin-list-card-actions .btn-icon svg {
   width: 20px;
@@ -2332,9 +2477,9 @@ body {
 }
 
 /* ---- GSAP Performance Optimization ---- */
-[data-animate='hero-item'],
-[data-animate='fade-up'],
-[data-animate='scale-in'],
+[data-animate="hero-item"],
+[data-animate="fade-up"],
+[data-animate="scale-in"],
 .admin-page-title,
 .admin-page-desc,
 .toolbar,

@@ -43,7 +43,7 @@ function hideOverlay(): void {
   gsap.set(overlay, { opacity: 0, visibility: "hidden", pointerEvents: "none" });
 }
 
-export function playHeroOpening(options: PlayHeroOpeningOptions): () => void {
+export function playHeroOpening(_options: PlayHeroOpeningOptions): () => void {
   if (!shouldPlayHeroOpening()) {
     hideOverlay();
     revealHeroItems();
@@ -99,7 +99,7 @@ export function playHeroOpening(options: PlayHeroOpeningOptions): () => void {
         stagger: 0.06,
         ease: "power2.out",
       },
-      "-=0.75"
+      "-=0.75",
     );
   }
 

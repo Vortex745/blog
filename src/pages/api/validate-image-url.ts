@@ -3,7 +3,15 @@ import { jsonResponse } from "../../lib/api-utils";
 import { denyAdminWrite } from "../../lib/auth";
 
 const ALLOWED_PROTOCOLS = new Set(["http:", "https:"]);
-const ALLOWED_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif", "image/avif", "image/bmp", "image/tiff"]);
+const ALLOWED_TYPES = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/gif",
+  "image/avif",
+  "image/bmp",
+  "image/tiff",
+]);
 
 export const GET: APIRoute = async ({ request }) => {
   // Admin-only helper: performs server-side HEAD requests to arbitrary URLs.
@@ -30,7 +38,10 @@ export const GET: APIRoute = async ({ request }) => {
     clearTimeout(timeout);
 
     if (!response.ok) {
-      return jsonResponse({ ok: false, message: `图片链接不可访问（HTTP ${response.status}）` }, 400);
+      return jsonResponse(
+        { ok: false, message: `图片链接不可访问（HTTP ${response.status}）` },
+        400,
+      );
     }
 
     const contentType = response.headers.get("content-type")?.split(";")[0].toLowerCase() || "";
@@ -48,7 +59,13 @@ export const GET: APIRoute = async ({ request }) => {
     });
   } catch (error) {
     return jsonResponse(
-      { ok: false, message: error instanceof Error && error.name === "AbortError" ? "链接验证超时" : "图片链接验证失败" },
+      {
+        ok: false,
+        message:
+          error instanceof Error && error.name === "AbortError"
+            ? "链接验证超时"
+            : "图片链接验证失败",
+      },
       400,
     );
   }

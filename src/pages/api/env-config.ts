@@ -1,10 +1,15 @@
 import type { APIRoute } from "astro";
 import { jsonResponse } from "../../lib/api-utils";
 import { hasAdminWriteAccess } from "../../lib/auth";
-import { readEnvFile, writeEnvFile, maskSensitiveValues, CONFIGURABLE_KEYS } from "../../lib/env-writer";
+import {
+  readEnvFile,
+  writeEnvFile,
+  maskSensitiveValues,
+  CONFIGURABLE_KEYS,
+} from "../../lib/env-writer";
 
 export const GET: APIRoute = async ({ request }) => {
-  if (!await hasAdminWriteAccess(request)) {
+  if (!(await hasAdminWriteAccess(request))) {
     return jsonResponse({ ok: false, message: "未授权" }, 401);
   }
 
@@ -18,7 +23,7 @@ export const GET: APIRoute = async ({ request }) => {
 };
 
 export const POST: APIRoute = async ({ request }) => {
-  if (!await hasAdminWriteAccess(request)) {
+  if (!(await hasAdminWriteAccess(request))) {
     return jsonResponse({ ok: false, message: "未授权" }, 401);
   }
 

@@ -101,7 +101,11 @@ export function getSharedDatabase(options: OpenBlogDatabaseOptions = {}): BlogDa
 
 export function closeSharedDatabases(): void {
   for (const db of sharedDbCache.values()) {
-    try { db.close(); } catch { /* ignore */ }
+    try {
+      db.close();
+    } catch {
+      /* ignore */
+    }
   }
   sharedDbCache.clear();
 }

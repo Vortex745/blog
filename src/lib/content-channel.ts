@@ -27,6 +27,6 @@ export function dispatchContentChanged(module: ContentModule): void {
   window.dispatchEvent(
     new CustomEvent<ContentChangedDetail>(CONTENT_CHANGED_EVENT, {
       detail: { module },
-    })
+    }),
   );
 }

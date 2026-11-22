@@ -81,7 +81,10 @@ export const POST: APIRoute = async ({ request }) => {
 
     if (!response.ok) {
       return jsonResponse(
-        { ok: false, message: readErrorMessage(data, text || `获取模型失败 (HTTP ${response.status})`) },
+        {
+          ok: false,
+          message: readErrorMessage(data, text || `获取模型失败 (HTTP ${response.status})`),
+        },
         502,
       );
     }

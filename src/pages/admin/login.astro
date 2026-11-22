@@ -244,12 +244,12 @@ import "../../styles/globals.css";
               window.location.replace(redirect);
             } else {
               errorEl?.classList.add("is-visible");
-              passwordEl && (passwordEl.value = "");
+              if (passwordEl) passwordEl.value = "";
               passwordEl?.focus();
             }
           } catch {
             errorEl?.classList.add("is-visible");
-            passwordEl && (passwordEl.value = "");
+            if (passwordEl) passwordEl.value = "";
             passwordEl?.focus();
           }
         });

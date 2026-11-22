@@ -45,7 +45,7 @@ export class SlidingWindowRateLimiter {
   /** Record one attempt for `key` and decide whether it is allowed. */
   check(key: string, now: number = Date.now()): RateLimitResult {
     const fresh = (this.buckets.get(key) ?? []).filter(
-      (timestamp) => now - timestamp < this.windowMs
+      (timestamp) => now - timestamp < this.windowMs,
     );
     fresh.push(now);
 
@@ -84,9 +84,7 @@ export class SlidingWindowRateLimiter {
     this.lastSweptAt = now;
 
     for (const [key, timestamps] of this.buckets) {
-      const fresh = timestamps.filter(
-        (timestamp) => now - timestamp < this.windowMs
-      );
+      const fresh = timestamps.filter((timestamp) => now - timestamp < this.windowMs);
       if (fresh.length === 0) {
         this.buckets.delete(key);
       } else {

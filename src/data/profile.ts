@@ -6,10 +6,6 @@ export const profile = {
   avatar: ABOUT_AVATAR_PLACEHOLDER,
   bio: "",
   description: "",
-  philosophy: [
-    "",
-  ],
-  skills: [
-    "",
-  ],
+  philosophy: [""],
+  skills: [""],
 } as const;

@@ -18,7 +18,7 @@ const EASE = {
   out: "power2.out",
   outStrong: "power3.out",
   nav: "power4.out",
-  // Jelly: back.out gives a single controlled overshoot (Q弹), 
+  // Jelly: back.out gives a single controlled overshoot (Q弹),
   // elastic.out(1,0.4) oscillates too many times → 卡顿感
   jellyMove: "back.out(2.0)",
   jellyScale: "back.out(1.7)",
@@ -118,12 +118,12 @@ function animateNavPill(
   pill: HTMLElement,
   fromY: number,
   toY: number,
-  duration = DURATION.navPill
+  _duration = DURATION.navPill,
 ): gsap.core.Timeline {
   // Read current Y so we don't jump if interrupted mid-animation
   const currentY = (gsap.getProperty(pill, "y") as number) || fromY;
   const travel = Math.abs(toY - currentY);
-  
+
   // Subtle squash & stretch — exaggerating too much reads as "glitchy"
   const stretch = Math.min(1.08, 1 + travel / 1200);
   const squash = Math.max(0.96, 1 - (stretch - 1) * 0.5);
@@ -152,13 +152,13 @@ function animateNavPill(
     tl.to(
       pill,
       { scaleY: stretch, scaleX: squash, duration: jellyDuration * 0.3, ease: EASE.out },
-      0
+      0,
     );
     // Phase 3: Settle back with a soft overshoot on the scale
     tl.to(
       pill,
       { scaleY: 1, scaleX: 1, duration: jellyDuration * 0.7, ease: EASE.jellyScale },
-      jellyDuration * 0.3
+      jellyDuration * 0.3,
     );
   }
 
@@ -188,11 +188,19 @@ function isSameOriginAdminHref(link: HTMLAnchorElement): boolean {
  */
 function animatePageHeader(container: Element) {
   if (prefersReducedMotion()) return;
-  const items = Array.from(container.querySelectorAll<HTMLElement>(".admin-page-title, .admin-page-desc"));
+  const items = Array.from(
+    container.querySelectorAll<HTMLElement>(".admin-page-title, .admin-page-desc"),
+  );
   if (items.length === 0) return;
 
   // Set initial state immediately (before paint) so there's no flash of visible content
-  gsap.set(items, { opacity: 0, y: 15, scale: 0.95, overwrite: true, willChange: "transform, opacity" });
+  gsap.set(items, {
+    opacity: 0,
+    y: 15,
+    scale: 0.95,
+    overwrite: true,
+    willChange: "transform, opacity",
+  });
   requestAnimationFrame(() => {
     gsap.to(items, {
       opacity: 1,
@@ -202,7 +210,7 @@ function animatePageHeader(container: Element) {
       ease: "back.out(1.5)",
       stagger: STAGGER.tight,
       overwrite: "auto",
-      onComplete: () => gsap.set(items, { clearProps: "willChange" })
+      onComplete: () => gsap.set(items, { clearProps: "willChange" }),
     });
   });
 }
@@ -213,12 +221,20 @@ function animatePageHeader(container: Element) {
  */
 function animateStaggerCards(container: Element) {
   if (prefersReducedMotion()) return;
-  const cards = Array.from(container.querySelectorAll<HTMLElement>(
-    ".admin-card, .form-section, .project-card, .article-card, .gallery-card"
-  ));
+  const cards = Array.from(
+    container.querySelectorAll<HTMLElement>(
+      ".admin-card, .form-section, .project-card, .article-card, .gallery-card",
+    ),
+  );
   if (cards.length === 0) return;
 
-  gsap.set(cards, { opacity: 0, y: 15, scale: 0.95, overwrite: true, willChange: "transform, opacity" });
+  gsap.set(cards, {
+    opacity: 0,
+    y: 15,
+    scale: 0.95,
+    overwrite: true,
+    willChange: "transform, opacity",
+  });
   requestAnimationFrame(() => {
     gsap.to(cards, {
       opacity: 1,
@@ -228,7 +244,7 @@ function animateStaggerCards(container: Element) {
       ease: "back.out(1.5)",
       stagger: STAGGER.standard,
       overwrite: "auto",
-      onComplete: () => gsap.set(cards, { clearProps: "willChange" })
+      onComplete: () => gsap.set(cards, { clearProps: "willChange" }),
     });
   });
 }
@@ -246,7 +262,7 @@ function animateToolbar(container: Element) {
       duration: DURATION.standard,
       ease: EASE.out,
       overwrite: "auto",
-      onComplete: () => gsap.set(toolbar, { clearProps: "willChange" })
+      onComplete: () => gsap.set(toolbar, { clearProps: "willChange" }),
     });
   });
 }
@@ -266,14 +282,25 @@ export function animateModalOpen(modal: HTMLElement) {
 
   modal.style.display = "flex";
   if (backdrop) {
-    gsap.fromTo(backdrop, { opacity: 0 }, { opacity: 1, duration: DURATION.modal, ease: EASE.out, overwrite: true });
+    gsap.fromTo(
+      backdrop,
+      { opacity: 0 },
+      { opacity: 1, duration: DURATION.modal, ease: EASE.out, overwrite: true },
+    );
   }
   if (panel) {
     // scale(0.95) not scale(0) — Emil: nothing in real world appears from nothing
     gsap.fromTo(
       panel,
       { opacity: 0, scale: 0.95, y: 16 },
-      { opacity: 1, scale: 1, y: 0, duration: DURATION.modal, ease: EASE.outStrong, overwrite: true }
+      {
+        opacity: 1,
+        scale: 1,
+        y: 0,
+        duration: DURATION.modal,
+        ease: EASE.outStrong,
+        overwrite: true,
+      },
     );
   }
 }
@@ -325,7 +352,7 @@ export function animateSlideIn(el: HTMLElement, from: "left" | "right" = "right"
   gsap.fromTo(
     el,
     { opacity: 0, x: xStart },
-    { opacity: 1, x: 0, duration: DURATION.standard, ease: EASE.outStrong }
+    { opacity: 1, x: 0, duration: DURATION.standard, ease: EASE.outStrong },
   );
 }
 
@@ -352,7 +379,7 @@ export function animateListItemEnter(el: HTMLElement) {
   gsap.fromTo(
     el,
     { opacity: 0, y: 12, scale: 0.98 },
-    { opacity: 1, y: 0, scale: 1, duration: DURATION.standard, ease: EASE.out }
+    { opacity: 1, y: 0, scale: 1, duration: DURATION.standard, ease: EASE.out },
   );
 }
 
@@ -409,9 +436,9 @@ function initNavPillAndListeners(): void {
   const allLinks = Array.from(document.querySelectorAll<HTMLAnchorElement>(".admin-nav-link"));
   if (allLinks.length > 0) {
     const currentPath = window.location.pathname;
-    let matchIndex = allLinks.findIndex(l => new URL(l.href).pathname === currentPath);
+    let matchIndex = allLinks.findIndex((l) => new URL(l.href).pathname === currentPath);
     if (matchIndex === -1 && currentPath === "/admin") matchIndex = 0;
-    
+
     allLinks.forEach((item, index) => {
       item.classList.toggle("is-active", index === matchIndex);
     });
@@ -448,7 +475,7 @@ function initNavPillAndListeners(): void {
         duration: DURATION.fast,
         ease: EASE.outStrong,
         overwrite: true,
-      }
+      },
     );
   } else {
     // Swap — pill should already be in position, just ensure visible
@@ -457,34 +484,38 @@ function initNavPillAndListeners(): void {
   lastActiveNavIndex = current;
 
   // Click listener with AbortController for clean teardown
-  nav.addEventListener("click", (event) => {
-    const link = (event.target as HTMLElement).closest<HTMLAnchorElement>(".admin-nav-link");
-    if (!link) return;
+  nav.addEventListener(
+    "click",
+    (event) => {
+      const link = (event.target as HTMLElement).closest<HTMLAnchorElement>(".admin-nav-link");
+      if (!link) return;
 
-    const index = links.indexOf(link);
-    const activeIndex = links.findIndex((item) => item.classList.contains("is-active"));
-    const fromIndex = activeIndex === -1 ? current : activeIndex;
-    if (
-      index === -1 ||
-      index === fromIndex ||
-      !isPlainLeftClick(event as MouseEvent) ||
-      !isSameOriginAdminHref(link)
-    ) {
-      return;
-    }
+      const index = links.indexOf(link);
+      const activeIndex = links.findIndex((item) => item.classList.contains("is-active"));
+      const fromIndex = activeIndex === -1 ? current : activeIndex;
+      if (
+        index === -1 ||
+        index === fromIndex ||
+        !isPlainLeftClick(event as MouseEvent) ||
+        !isSameOriginAdminHref(link)
+      ) {
+        return;
+      }
 
-    pendingNavTo = index;
-    lastActiveNavIndex = index;
-    links.forEach((item, itemIndex) => {
-      item.classList.toggle("is-active", itemIndex === index);
-    });
+      pendingNavTo = index;
+      lastActiveNavIndex = index;
+      links.forEach((item, itemIndex) => {
+        item.classList.toggle("is-active", itemIndex === index);
+      });
 
-    if (reducedMotion) {
-      gsap.set(pill, { y: getY(index), opacity: 1, scale: 1 });
-    } else {
-      animateNavPill(pill, getY(fromIndex), getY(index), DURATION.navPill);
-    }
-  }, { signal: navAbortController.signal });
+      if (reducedMotion) {
+        gsap.set(pill, { y: getY(index), opacity: 1, scale: 1 });
+      } else {
+        animateNavPill(pill, getY(fromIndex), getY(index), DURATION.navPill);
+      }
+    },
+    { signal: navAbortController.signal },
+  );
 
   // Re-sync pill after web fonts load to prevent layout shift misalignment
   if (typeof document.fonts !== "undefined") {
@@ -538,7 +569,7 @@ if (typeof document !== "undefined") {
             ease: EASE.out,
             stagger: STAGGER.tight,
             overwrite: "auto",
-            onComplete: resolve
+            onComplete: resolve,
           });
         });
       }

@@ -1,11 +1,7 @@
-import test from "node:test";
+import { test } from "vitest";
 import assert from "node:assert/strict";
 
-import {
-  AI_GATEWAY_BASE_URL,
-  resolvePiChatEndpoint,
-  toPiSimpleMessages,
-} from "./runtime";
+import { AI_GATEWAY_BASE_URL, resolvePiChatEndpoint, toPiSimpleMessages } from "./runtime";
 import { extractJsonObject } from "./json";
 import type { AssistantAiConfig } from "../ai/config";
 
@@ -30,7 +26,11 @@ test("resolvePiChatEndpoint routes the AI Gateway through its OpenAI-compatible 
 test("resolvePiChatEndpoint falls back to the admin LLM_* settings without a gateway key", () => {
   const endpoint = resolvePiChatEndpoint(
     makeConfig({
-      llmFallback: { baseUrl: "https://api.deepseek.com/v1", apiKey: "sk-test", model: "deepseek-chat" },
+      llmFallback: {
+        baseUrl: "https://api.deepseek.com/v1",
+        apiKey: "sk-test",
+        model: "deepseek-chat",
+      },
     }),
   );
   assert.deepEqual(endpoint, {
@@ -50,7 +50,10 @@ test("toPiSimpleMessages preserves the admin proxy message order and roles", () 
     { role: "user", content: "u" },
     { role: "assistant", content: "a" },
   ]);
-  assert.deepEqual(mapped.map((message) => message.role), ["system", "user", "assistant"]);
+  assert.deepEqual(
+    mapped.map((message) => message.role),
+    ["system", "user", "assistant"],
+  );
 });
 
 test("extractJsonObject pulls JSON out of fenced or prose-wrapped output", () => {

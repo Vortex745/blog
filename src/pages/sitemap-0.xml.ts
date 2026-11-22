@@ -26,9 +26,11 @@ function cleanSlug(id: string): string {
 }
 
 function escapeXml(value: string): string {
-  return value.replace(/[&<>"']/g, (char) => (
-    { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" }[char] as string
-  ));
+  return value.replace(
+    /[&<>"']/g,
+    (char) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[char] as string,
+  );
 }
 
 function siteUrl(site: URL | undefined, path: string): string {
@@ -70,7 +72,10 @@ export const GET: APIRoute = async ({ site }) => {
     staticArticleKeys,
   )) {
     entries.push({
-      loc: siteUrl(site, `/articles/local-${encodeURIComponent(String(article.id || article.title || ""))}`),
+      loc: siteUrl(
+        site,
+        `/articles/local-${encodeURIComponent(String(article.id || article.title || ""))}`,
+      ),
       lastmod: (article.updatedAt ?? article.date).toISOString(),
     });
   }
@@ -87,7 +92,10 @@ export const GET: APIRoute = async ({ site }) => {
     staticProjectKeys,
   )) {
     entries.push({
-      loc: siteUrl(site, `/projects/local-${encodeURIComponent(String(project.id || project.title || ""))}`),
+      loc: siteUrl(
+        site,
+        `/projects/local-${encodeURIComponent(String(project.id || project.title || ""))}`,
+      ),
       lastmod: (project.updatedAt ?? project.date).toISOString(),
     });
   }
@@ -97,8 +105,9 @@ export const GET: APIRoute = async ({ site }) => {
   const body = [
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
-    ...entries.map((entry) =>
-      `<url><loc>${escapeXml(entry.loc)}</loc>${entry.lastmod ? `<lastmod>${entry.lastmod}</lastmod>` : ""}</url>`,
+    ...entries.map(
+      (entry) =>
+        `<url><loc>${escapeXml(entry.loc)}</loc>${entry.lastmod ? `<lastmod>${entry.lastmod}</lastmod>` : ""}</url>`,
     ),
     "</urlset>",
   ].join("");

@@ -25,11 +25,11 @@ jobs:
         with:
           persist-credentials: false
 
-      # Dockerfile `test` stage: npm ci + npm test + tsc on Linux with native
-      # SQLite binaries. Untagged: the image is never consumed, only its exit
-      # code — skipping the export saves ~29s on dependency-change builds and
-      # stops per-SHA test images accumulating on the runner disk.
-      - name: Run application tests and typecheck in Linux
+      # Dockerfile `test` stage: npm ci + vitest + oxlint + oxfmt + tsrs on Linux
+      # with native SQLite binaries. Untagged: the image is never consumed, only
+      # its exit code — skipping the export saves ~29s on dependency-change
+      # builds and stops per-SHA test images accumulating on the runner disk.
+      - name: Run tests, lint, format check and typecheck in Linux
         run: docker build --target test .
 
       # Dockerfile `runtime` stage: astro build, prune to production deps, then load

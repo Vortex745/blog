@@ -66,7 +66,7 @@ function parseMarkdownLine(line: string): MarkdownLine {
     };
   }
 
-  if (/^```/.test(line.trim()) || /^ {4}/.test(line)) {
+  if (line.trim().startsWith("```") || /^ {4}/.test(line)) {
     return {
       kind: "code",
       prefix: "",
@@ -161,7 +161,11 @@ function getTextOffsetWithinLine(line: HTMLElement, node: Node, offset: number):
   return clamp(textOffset, 0, getLineText(line).length);
 }
 
-function domPointToMarkdownOffset(state: LiveEditorState, node: Node, offset: number): number | null {
+function domPointToMarkdownOffset(
+  state: LiveEditorState,
+  node: Node,
+  offset: number,
+): number | null {
   const line = findLineForNode(state.editor, node);
   if (!line) return null;
 
@@ -203,7 +207,10 @@ function setSourceSelection(source: HTMLTextAreaElement, start: number, end = st
   source.setSelectionRange(clamp(start, 0, max), clamp(end, 0, max));
 }
 
-function findDomPointForTextOffset(line: HTMLElement, offset: number): { node: Node; offset: number } {
+function findDomPointForTextOffset(
+  line: HTMLElement,
+  offset: number,
+): { node: Node; offset: number } {
   const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
   let remaining = offset;
   let textNode = walker.nextNode();
@@ -220,7 +227,10 @@ function findDomPointForTextOffset(line: HTMLElement, offset: number): { node: N
   return { node: line, offset: line.childNodes.length };
 }
 
-function markdownOffsetToDomPoint(editor: HTMLElement, markdownOffset: number): { node: Node; offset: number } {
+function markdownOffsetToDomPoint(
+  editor: HTMLElement,
+  markdownOffset: number,
+): { node: Node; offset: number } {
   const lines = getLiveLines(editor);
   if (lines.length === 0) return { node: editor, offset: 0 };
 
@@ -259,7 +269,11 @@ function setEditorSelection(state: LiveEditorState, start: number, end = start):
   state.editor.focus({ preventScroll: true });
 }
 
-function renderLiveEditor(state: LiveEditorState, selection?: MarkdownSelection, shouldFocus = false): void {
+function renderLiveEditor(
+  state: LiveEditorState,
+  selection?: MarkdownSelection,
+  shouldFocus = false,
+): void {
   state.isRendering = true;
   state.editor.replaceChildren(...parseMarkdownLines(state.source.value).map(createLiveLine));
   state.editor.classList.toggle("is-empty", state.source.value.trim().length === 0);
@@ -295,7 +309,9 @@ function insertMarkdownAtSelection(state: LiveEditorState, markdown: string): vo
   const liveSelection = getEditorSelection(state);
   const selection = liveSelection ?? getSourceSelection(state.source);
   const nextValue =
-    state.source.value.slice(0, selection.start) + markdown + state.source.value.slice(selection.end);
+    state.source.value.slice(0, selection.start) +
+    markdown +
+    state.source.value.slice(selection.end);
   const nextCaret = selection.start + markdown.length;
 
   state.source.value = nextValue;
@@ -323,7 +339,8 @@ function maybeRemoveBlockPrefix(state: LiveEditorState, event: KeyboardEvent): v
   if (textOffset !== 0 || selection.start !== lineStart + prefix.length) return;
 
   event.preventDefault();
-  const nextValue = state.source.value.slice(0, lineStart) + state.source.value.slice(lineStart + prefix.length);
+  const nextValue =
+    state.source.value.slice(0, lineStart) + state.source.value.slice(lineStart + prefix.length);
   state.source.value = nextValue;
   setSourceSelection(state.source, lineStart);
   notifySourceInput(state);
@@ -332,7 +349,11 @@ function maybeRemoveBlockPrefix(state: LiveEditorState, event: KeyboardEvent): v
 
 function handleSourceChanged(state: LiveEditorState): void {
   if (!state.isSyncingFromEditor) {
-    renderLiveEditor(state, getSourceSelection(state.source), document.activeElement === state.source);
+    renderLiveEditor(
+      state,
+      getSourceSelection(state.source),
+      document.activeElement === state.source,
+    );
   }
 }
 
@@ -347,7 +368,10 @@ function setupLiveEditor(source: HTMLTextAreaElement): LiveEditorState {
   editor.dataset.placeholder = source.getAttribute("placeholder") || "";
   editor.setAttribute("role", "textbox");
   editor.setAttribute("aria-multiline", "true");
-  editor.setAttribute("aria-label", source.getAttribute("aria-label") || source.name || "Markdown editor");
+  editor.setAttribute(
+    "aria-label",
+    source.getAttribute("aria-label") || source.name || "Markdown editor",
+  );
   editor.spellcheck = true;
 
   source.classList.add("markdown-source-hidden");
@@ -459,11 +483,16 @@ export function initMarkdownRenderers(scope: ParentNode = document): void {
     selectionSyncReady = true;
     document.addEventListener("selectionchange", () => {
       const activeSource = Array.from(
-        document.querySelectorAll<HTMLTextAreaElement>("textarea[data-markdown-source]")
+        document.querySelectorAll<HTMLTextAreaElement>("textarea[data-markdown-source]"),
       ).find((source) => {
         const state = stateBySource.get(source);
         const selection = window.getSelection();
-        return Boolean(state && selection?.rangeCount && selection.anchorNode && state.editor.contains(selection.anchorNode));
+        return Boolean(
+          state &&
+          selection?.rangeCount &&
+          selection.anchorNode &&
+          state.editor.contains(selection.anchorNode),
+        );
       });
 
       if (!activeSource) return;

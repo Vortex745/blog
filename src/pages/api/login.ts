@@ -53,7 +53,7 @@ export const POST: APIRoute = async ({ request, url }) => {
           {
             status: 429,
             headers: { "content-type": "application/json; charset=utf-8" },
-          }
+          },
         );
       }
 

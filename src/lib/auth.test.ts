@@ -1,4 +1,4 @@
-import test from "node:test";
+import { test } from "vitest";
 import assert from "node:assert/strict";
 
 import {
@@ -100,7 +100,7 @@ test("missing ADMIN_PASSWORD raises a guided error instead of a default password
         assert.match(error.message, /\.env/);
         assert.match(error.message, /ADMIN_PASSWORD=/);
         return true;
-      }
+      },
     );
   });
 });
@@ -115,7 +115,7 @@ test("missing ADMIN_SECRET raises a guided error with a paste-ready .env line", 
         assert.match(error.message, /ADMIN_SECRET=/);
         assert.match(error.message, /randomBytes/);
         return true;
-      }
+      },
     );
   });
 });

@@ -53,7 +53,7 @@ export function pickLocalGalleryImages(images: GalleryImageSource[]): GalleryIma
  */
 export function mergeGalleryImages(
   sqliteImages: GalleryImageSource[],
-  localImages: GalleryImageSource[]
+  localImages: GalleryImageSource[],
 ): GalleryImageSource[] {
   const sqliteIds = new Set(sqliteImages.map((img) => img?.id || img?.url));
   const localOnly = localImages.filter((img) => !sqliteIds.has(img?.id || img?.url));
@@ -103,22 +103,27 @@ export function loadGalleryDownloadOverlay(storage: StorageLike): GalleryDownloa
 }
 
 /** 持久化下载计数 overlay。只写 overlay key,绝不触碰图库列表本身。 */
-export function saveGalleryDownloadOverlay(storage: StorageLike, overlay: GalleryDownloadOverlay): void {
+export function saveGalleryDownloadOverlay(
+  storage: StorageLike,
+  overlay: GalleryDownloadOverlay,
+): void {
   storage.setItem(GALLERY_DOWNLOADS_STORAGE_KEY, JSON.stringify(overlay));
 }
 
 /** 本机一次下载:+1,返回新表(不就地修改)。空 id 忽略。 */
-export function bumpDownloadOverlay(overlay: GalleryDownloadOverlay, id: string): GalleryDownloadOverlay {
+export function bumpDownloadOverlay(
+  overlay: GalleryDownloadOverlay,
+  id: string,
+): GalleryDownloadOverlay {
   const key = String(id || "");
   if (!key) return overlay;
   return { ...overlay, [key]: Number(overlay[key] || 0) + 1 };
 }
 
 /** 渲染前把本机计数叠加到条目上:downloadCount = 原值(服务端/本地既有) + 本机 overlay。 */
-export function applyDownloadOverlay<T extends { id?: string; url?: string; downloadCount?: number }>(
-  images: T[],
-  overlay: GalleryDownloadOverlay
-): T[] {
+export function applyDownloadOverlay<
+  T extends { id?: string; url?: string; downloadCount?: number },
+>(images: T[], overlay: GalleryDownloadOverlay): T[] {
   return images.map((img) => {
     const key = String(img?.id || img?.url || "");
     const extra = key ? overlay[key] : undefined;

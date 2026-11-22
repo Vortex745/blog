@@ -1,8 +1,6 @@
-import type { APIRoute } from "astro";
 import { readServerEnv } from "../../../lib/env";
 import { writeFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 
 // ── Local Storage Configuration ───────────────────────────────────────
 // UPLOAD_DIR env var overrides the default path (useful for Docker/custom mounts)

@@ -20,7 +20,7 @@ export const GET: APIRoute = async ({ url }) => {
   const githubToken = readServerEnv("GITHUB_TOKEN");
   const authHeaders: Record<string, string> = {
     "User-Agent": "changye-blog",
-    "Accept": "application/vnd.github+json",
+    Accept: "application/vnd.github+json",
   };
   if (githubToken) {
     authHeaders["Authorization"] = `Bearer ${githubToken}`;
@@ -32,10 +32,7 @@ export const GET: APIRoute = async ({ url }) => {
     });
 
     if (!res.ok) {
-      return jsonResponse(
-        { ok: false, message: `GitHub API 返回 ${res.status}` },
-        res.status,
-      );
+      return jsonResponse({ ok: false, message: `GitHub API 返回 ${res.status}` }, res.status);
     }
 
     const data = await res.json();
@@ -44,10 +41,9 @@ export const GET: APIRoute = async ({ url }) => {
     let readmeSummary: string | null = null;
     let readmeCleaned: string | null = null;
     try {
-      const readmeRes = await fetch(
-        `https://api.github.com/repos/${owner}/${repo}/readme`,
-        { headers: { ...authHeaders, "Accept": "application/vnd.github.raw" } },
-      );
+      const readmeRes = await fetch(`https://api.github.com/repos/${owner}/${repo}/readme`, {
+        headers: { ...authHeaders, Accept: "application/vnd.github.raw" },
+      });
       if (readmeRes.ok) {
         const content = await readmeRes.text();
         readmeSummary = extractReadmeSummary(content);

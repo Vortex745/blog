@@ -33,7 +33,7 @@ function getAdminPassword() {
         "ADMIN_PASSWORD 未设置:后台登录密码不再提供默认值。",
         "请在项目根目录的 .env 文件中添加一行并重启服务,例如:",
         "ADMIN_PASSWORD=<请替换为你的强密码>",
-      ].join("\n")
+      ].join("\n"),
     );
   }
   return password;
@@ -45,10 +45,10 @@ function getAuthSecret() {
     throw new AuthConfigError(
       [
         "ADMIN_SECRET 未设置:会话签名密钥不再从 ADMIN_PASSWORD 派生。",
-        '先生成一个随机密钥:node -e "console.log(crypto.randomBytes(48).toString(\'base64url\'))"',
+        "先生成一个随机密钥:node -e \"console.log(crypto.randomBytes(48).toString('base64url'))\"",
         "然后在项目根目录的 .env 文件中添加一行并重启服务,例如:",
         "ADMIN_SECRET=<把上面命令输出的随机串粘贴到这里>",
-      ].join("\n")
+      ].join("\n"),
     );
   }
   return secret;
@@ -68,10 +68,7 @@ function safeEqual(left: string, right: string): boolean {
 
 export function verifyCredentials(username: string, password: string): boolean {
   if (!username || !password) return false;
-  return (
-    safeEqual(username, getAdminUsername()) &&
-    safeEqual(password, getAdminPassword())
-  );
+  return safeEqual(username, getAdminUsername()) && safeEqual(password, getAdminPassword());
 }
 
 export async function createSessionToken(options: CreateSessionTokenOptions = {}): Promise<string> {
@@ -119,12 +116,12 @@ export async function denyAdminWrite(request: Request): Promise<Response | null>
 
 export async function getAdminTokenFromRequest(request: Request): Promise<string | null> {
   const headerToken = request.headers.get("x-admin-token");
-  if (headerToken && await isValidToken(headerToken)) return headerToken;
+  if (headerToken && (await isValidToken(headerToken))) return headerToken;
 
   const cookie = request.headers.get("cookie") || "";
   const match = cookie.match(/(?:^|;\s*)admin-token=([^;]+)(?:;|$)/);
   const cookieToken = match ? decodeURIComponent(match[1]) : "";
-  if (cookieToken && await isValidToken(cookieToken)) return cookieToken;
+  if (cookieToken && (await isValidToken(cookieToken))) return cookieToken;
 
   return null;
 }

@@ -7,7 +7,9 @@ let started = false;
 
 function markWebKit() {
   const ua = navigator.userAgent;
-  const iOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const iOS =
+    /iPad|iPhone|iPod/.test(ua) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
   const safari = /^((?!chrome|chromium|android).)*safari/i.test(ua);
   if (iOS || safari) document.documentElement.dataset.engine = "webkit";
 }

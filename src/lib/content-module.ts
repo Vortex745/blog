@@ -58,7 +58,16 @@ export function createContentModule<T>(config: {
    */
   onServerPersist?: (value: T) => void;
 }): ContentModuleStore<T> {
-  const { endpoint, storageKey, module, payloadKey, payloadShape = "array", onHydrate, onSyncError, onServerPersist } = config;
+  const {
+    endpoint,
+    storageKey,
+    module,
+    payloadKey,
+    payloadShape = "array",
+    onHydrate,
+    onSyncError,
+    onServerPersist,
+  } = config;
   let current: T | null = null;
 
   function cache(value: T): void {
@@ -73,7 +82,9 @@ export function createContentModule<T>(config: {
       const parsed = JSON.parse(source);
       return {
         // payload 形状防护：形状漂移值（缺字段 / 非配置形状）按缺失处理，页面回退空表
-        value: payloadIsValid(payloadShape, parsed?.[payloadKey]) ? (parsed[payloadKey] as T) : null,
+        value: payloadIsValid(payloadShape, parsed?.[payloadKey])
+          ? (parsed[payloadKey] as T)
+          : null,
         storageConfigured: parsed?.storageConfigured === true,
         readFailed: parsed?.readFailed === true,
       };

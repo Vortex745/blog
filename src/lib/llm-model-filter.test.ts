@@ -1,16 +1,11 @@
-import test from "node:test";
+import { test } from "vitest";
 import assert from "node:assert/strict";
 
 import { filterModelsByType } from "./llm-model-filter.js";
 
 // ── Slice 1: LLM 过滤（基准，原逻辑正确）─────────────────────────────────────
 test("filterModelsByType llm: excludes embed and rerank models", () => {
-  const ids = [
-    "gpt-4o",
-    "gpt-4o-mini",
-    "text-embedding-3-small",
-    "BAAI/bge-reranker-v2-m3",
-  ];
+  const ids = ["gpt-4o", "gpt-4o-mini", "text-embedding-3-small", "BAAI/bge-reranker-v2-m3"];
   const result = filterModelsByType(ids, "llm");
   assert.deepEqual(result, ["gpt-4o", "gpt-4o-mini"]);
 });

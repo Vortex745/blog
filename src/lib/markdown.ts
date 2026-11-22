@@ -71,7 +71,7 @@ export function extractReadmeSummary(markdown: string): string | null {
 
     if (/^[-*_]{3,}$/.test(line)) continue;
     if (/^!\[.*\]\(.*\)$/.test(line)) continue;
-    if (/^\[!\[/.test(line)) continue;
+    if (line.startsWith("[![")) continue;
 
     if (!foundTitle && headingRe.test(line)) {
       parts.push(line.replace(headingRe, "**") + "**");
@@ -127,7 +127,7 @@ export function cleanReadmeContent(markdown: string): string | null {
   text = text.replace(/^\[!\[/gm, "");
   text = text.replace(/\n{3,}/g, "\n\n");
   text = text.trim();
-  
+
   return text.length > 50 ? text.slice(0, 4000) : null;
 }
 
@@ -149,7 +149,9 @@ function renderInline(value: string): string {
     .replace(/\[([^\]]+)]\(([^)]+)\)/g, (_match, label, url) => {
       const safe = safeUrl(url);
       if (!safe) return escapeHtml(label);
-      return stash(`<a href="${escapeHtml(safe)}" target="_blank" rel="noreferrer">${escapeHtml(label)}</a>`);
+      return stash(
+        `<a href="${escapeHtml(safe)}" target="_blank" rel="noreferrer">${escapeHtml(label)}</a>`,
+      );
     });
 
   text = escapeHtml(text)
@@ -183,7 +185,7 @@ function renderParagraph(lines: string[]): string {
 
 export function renderMarkdownDocument(
   markdown: string,
-  options: RenderMarkdownOptions = {}
+  options: RenderMarkdownOptions = {},
 ): { html: string; toc: MarkdownTocItem[] } {
   const source = markdown.replace(/\r\n/g, "\n").trim();
   const emptyHtml = options.emptyHtml ?? '<p class="markdown-preview-empty">暂无预览内容。</p>';
@@ -237,7 +239,9 @@ export function renderMarkdownDocument(
     if (image) {
       const url = safeUrl(image[2], true);
       if (url) {
-        html.push(`<figure><img src="${escapeHtml(url)}" alt="${escapeHtml(image[1])}" loading="lazy" /></figure>`);
+        html.push(
+          `<figure><img src="${escapeHtml(url)}" alt="${escapeHtml(image[1])}" loading="lazy" /></figure>`,
+        );
       }
       index += 1;
       continue;
@@ -256,7 +260,7 @@ export function renderMarkdownDocument(
           .map((cell) => `<th>${renderInline(cell)}</th>`)
           .join("")}</tr></thead><tbody>${rows
           .map((row) => `<tr>${row.map((cell) => `<td>${renderInline(cell)}</td>`).join("")}</tr>`)
-          .join("")}</tbody></table></div>`
+          .join("")}</tbody></table></div>`,
       );
       continue;
     }
@@ -302,7 +306,11 @@ export function renderMarkdownDocument(
       !/^>\s?/.test(lines[index].trim()) &&
       !/^[-*+]\s+/.test(lines[index].trim()) &&
       !/^\d+\.\s+/.test(lines[index].trim()) &&
-      !(index + 1 < lines.length && lines[index].trim().includes("|") && isTableDivider(lines[index + 1]))
+      !(
+        index + 1 < lines.length &&
+        lines[index].trim().includes("|") &&
+        isTableDivider(lines[index + 1])
+      )
     ) {
       paragraph.push(lines[index]);
       index += 1;
@@ -316,6 +324,9 @@ export function renderMarkdownDocument(
   };
 }
 
-export function renderMarkdown(markdown: string, options: Omit<RenderMarkdownOptions, "includeToc"> = {}): string {
+export function renderMarkdown(
+  markdown: string,
+  options: Omit<RenderMarkdownOptions, "includeToc"> = {},
+): string {
   return renderMarkdownDocument(markdown, options).html;
 }

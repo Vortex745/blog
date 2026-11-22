@@ -1,4 +1,4 @@
-import test from "node:test";
+import { test } from "vitest";
 import assert from "node:assert/strict";
 
 import {
@@ -57,7 +57,10 @@ test("validateImageFile enforces the 32MB cover/content limit from the articles 
 test("validateImageFile enforces the 5MB avatar limit from the about page", () => {
   assert.equal(AVATAR_IMAGE_MAX_SIZE, 5 * 1024 * 1024);
 
-  const overLimit = validateImageFile(fileOf("image/png", AVATAR_IMAGE_MAX_SIZE + 1), AVATAR_IMAGE_MAX_SIZE);
+  const overLimit = validateImageFile(
+    fileOf("image/png", AVATAR_IMAGE_MAX_SIZE + 1),
+    AVATAR_IMAGE_MAX_SIZE,
+  );
   assert.equal(overLimit.valid, false);
   if (!overLimit.valid) {
     assert.equal(overLimit.reason, "size");

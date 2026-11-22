@@ -48,7 +48,7 @@ function loadHistory(): ChatMessage[] {
         typeof item === "object" &&
         item !== null &&
         ((item as ChatMessage).role === "user" || (item as ChatMessage).role === "assistant") &&
-        typeof (item as ChatMessage).content === "string"
+        typeof (item as ChatMessage).content === "string",
     );
     // 空的助手消息是中断留下的占位，恢复时丢弃
     return valid
@@ -268,7 +268,17 @@ function initAgentChat() {
 
   root.dataset.agentChatBound = "1";
   panel.hidden = false;
-  els = { root, panel, fab, list, error, form, input, send, sendSwap: send.querySelector<HTMLElement>(".t-icon-swap") };
+  els = {
+    root,
+    panel,
+    fab,
+    list,
+    error,
+    form,
+    input,
+    send,
+    sendSwap: send.querySelector<HTMLElement>(".t-icon-swap"),
+  };
 
   messages = loadHistory();
   renderAll();

@@ -22,7 +22,7 @@ export function showElementStatus(
   element: HTMLElement | null,
   text: string,
   type: string,
-  options: ShowStatusOptions = {}
+  options: ShowStatusOptions = {},
 ): void {
   if (!element) return;
   const baseClass = options.className ?? DEFAULT_STATUS_CLASS;
