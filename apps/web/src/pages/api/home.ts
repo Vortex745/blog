@@ -1,5 +1,6 @@
 import type { APIRoute } from "astro";
 import { storageConfigured, normalizeHome, readContentHome, writeContentHome } from "@blog/core";
+import { homePutSchema } from "@blog/core";
 import { hasAdminWriteAccess } from "@blog/core";
 import { jsonResponse } from "@blog/core";
 
@@ -37,9 +38,12 @@ export const PUT: APIRoute = async ({ request }) => {
 
   try {
     const body = await request.json();
-    const home = await writeContentHome((body as { home?: unknown }).home ?? body);
+    const parsed = homePutSchema.safeParse(body);
+    if (!parsed.success) {
+      return jsonResponse({ ok: false, message: "首页内容格式无效" }, 400);
+    }
 
-    return jsonResponse({ ok: true, home });
+    return jsonResponse({ ok: true, home: await writeContentHome(parsed.data) });
   } catch (error) {
     return jsonResponse(
       {

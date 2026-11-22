@@ -1,5 +1,6 @@
 import type { APIRoute } from "astro";
 import { storageConfigured, readContentGallery, writeContentGallery } from "@blog/core";
+import { galleryPutSchema } from "@blog/core";
 import { hasAdminWriteAccess } from "@blog/core";
 import { jsonResponse } from "@blog/core";
 
@@ -37,11 +38,12 @@ export const PUT: APIRoute = async ({ request }) => {
 
   try {
     const body = await request.json();
-    const gallery = await writeContentGallery(
-      Array.isArray(body) ? body : (body as { gallery?: unknown }).gallery,
-    );
+    const parsed = galleryPutSchema.safeParse(body);
+    if (!parsed.success) {
+      return jsonResponse({ ok: false, message: "图库数据格式无效" }, 400);
+    }
 
-    return jsonResponse({ ok: true, gallery });
+    return jsonResponse({ ok: true, gallery: await writeContentGallery(parsed.data) });
   } catch (error) {
     return jsonResponse(
       {

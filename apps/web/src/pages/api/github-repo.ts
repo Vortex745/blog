@@ -1,21 +1,28 @@
 import type { APIRoute } from "astro";
 import { jsonResponse } from "@blog/core";
+import { githubRepoQuerySchema } from "@blog/core";
 import { readServerEnv } from "@blog/core";
 import { cleanReadmeContent, extractReadmeSummary } from "@blog/core";
 
-const REPO_PARAM_RE = /^[a-zA-Z0-9._-]+$/;
-
 export const GET: APIRoute = async ({ url }) => {
-  const owner = url.searchParams.get("owner") ?? "";
-  const repo = url.searchParams.get("repo") ?? "";
+  const parsed = githubRepoQuerySchema.safeParse({
+    owner: url.searchParams.get("owner") ?? "",
+    repo: url.searchParams.get("repo") ?? "",
+  });
 
-  if (!owner || !REPO_PARAM_RE.test(owner)) {
-    return jsonResponse({ ok: false, message: "缺少或无效的 owner 参数" }, 400);
+  if (!parsed.success) {
+    // owner 的检查在前（与既有校验顺序一致）。
+    const repoFailed = parsed.error.issues.some((issue) => issue.path[0] === "repo");
+    return jsonResponse(
+      {
+        ok: false,
+        message: repoFailed ? "缺少或无效的 repo 参数" : "缺少或无效的 owner 参数",
+      },
+      400,
+    );
   }
 
-  if (!repo || !REPO_PARAM_RE.test(repo)) {
-    return jsonResponse({ ok: false, message: "缺少或无效的 repo 参数" }, 400);
-  }
+  const { owner, repo } = parsed.data;
 
   const githubToken = readServerEnv("GITHUB_TOKEN");
   const authHeaders: Record<string, string> = {

@@ -1,29 +1,10 @@
 import type { APIRoute } from "astro";
 import { buildOpenAiCompatibleEndpoint } from "@blog/core";
-import { jsonResponse, readString } from "@blog/core";
+import { jsonResponse } from "@blog/core";
+import { llmChatSchema, llmMessagesSchema } from "@blog/core";
 import { readServerEnv } from "@blog/core";
 import { denyAdminWrite } from "@blog/core";
 import { createOpenAiCompatibleRuntime, piResponseText, toPiSimpleMessages } from "@blog/core";
-
-type LlmMessage = {
-  role: "system" | "user" | "assistant";
-  content: string;
-};
-
-function isMessageList(value: unknown): value is LlmMessage[] {
-  return (
-    Array.isArray(value) &&
-    value.every((item) => {
-      if (!item || typeof item !== "object") return false;
-      const message = item as Partial<LlmMessage>;
-      return (
-        (message.role === "system" || message.role === "user" || message.role === "assistant") &&
-        typeof message.content === "string" &&
-        message.content.trim().length > 0
-      );
-    })
-  );
-}
 
 export const POST: APIRoute = async ({ request }) => {
   // Admin-only proxy: forwards caller-supplied baseUrl/apiKey to an LLM API,
@@ -31,23 +12,27 @@ export const POST: APIRoute = async ({ request }) => {
   const denied = await denyAdminWrite(request);
   if (denied) return denied;
 
-  let payload: Record<string, unknown>;
+  let payload: unknown;
   try {
     payload = await request.json();
   } catch {
     return jsonResponse({ ok: false, message: "请求内容不是有效的 JSON" }, 400);
   }
 
-  const baseUrlRaw = (readString(payload.baseUrl) || readServerEnv("LLM_BASE_URL") || "").replace(
+  const parsed = llmChatSchema.safeParse(payload);
+  if (!parsed.success) {
+    return jsonResponse({ ok: false, message: "请求内容无效" }, 400);
+  }
+
+  const baseUrlRaw = (parsed.data.baseUrl || readServerEnv("LLM_BASE_URL") || "").replace(
     /\/+$/,
     "",
   );
-  const model = readString(payload.model) || readServerEnv("LLM_MODEL") || "";
-  const messages = payload.messages;
-  const temperature = typeof payload.temperature === "number" ? payload.temperature : 0.7;
-  const maxTokens = typeof payload.maxTokens === "number" ? payload.maxTokens : undefined;
+  const model = parsed.data.model || readServerEnv("LLM_MODEL") || "";
+  const temperature = parsed.data.temperature ?? 0.7;
+  const maxTokens = parsed.data.maxTokens;
 
-  const apiKey = readString(payload.apiKey) || readServerEnv("LLM_API_KEY");
+  const apiKey = parsed.data.apiKey || readServerEnv("LLM_API_KEY");
   if (!baseUrlRaw || !model) {
     return jsonResponse({ ok: false, message: "LLM API 设置不完整" }, 400);
   }
@@ -56,7 +41,9 @@ export const POST: APIRoute = async ({ request }) => {
     return jsonResponse({ ok: false, message: "未提供 API Key 且服务端未配置" }, 500);
   }
 
-  if (!isMessageList(messages)) {
+  // messages 在既定位置校验（保持既有错误优先级），替代手写的 isMessageList。
+  const messages = llmMessagesSchema.safeParse(parsed.data.messages);
+  if (!messages.success) {
     return jsonResponse({ ok: false, message: "缺少有效的对话内容" }, 400);
   }
 
@@ -71,7 +58,7 @@ export const POST: APIRoute = async ({ request }) => {
   try {
     const message = await runtime.models.complete(
       runtime.model,
-      { messages: toPiSimpleMessages(messages) },
+      { messages: toPiSimpleMessages(messages.data) },
       { temperature, maxTokens },
     );
 

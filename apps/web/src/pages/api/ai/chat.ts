@@ -1,13 +1,11 @@
 import type { APIRoute } from "astro";
-import { jsonResponse, readString } from "@blog/core";
+import { jsonResponse } from "@blog/core";
+import { aiChatSchema } from "@blog/core";
 import { SlidingWindowRateLimiter, getClientKeyFromRequest } from "@blog/core";
 import { readServerEnv } from "@blog/core";
 import { readContentArticles, readContentProjects, hasAnyContent } from "@blog/core";
 import { uniqueByContentKey } from "@blog/core";
 import { retrieveSiteContext, type RetrievalItem } from "@blog/core";
-
-const SESSION_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const MAX_MESSAGE_LENGTH = 4000;
 
 // 访客聊天限流：每客户端 IP 每分钟最多 10 次，单例供全部请求共享。
 const chatLimiter = new SlidingWindowRateLimiter({ windowMs: 60_000, max: 10 });
@@ -110,22 +108,27 @@ export const POST: APIRoute = async ({ request }) => {
     });
   }
 
-  let payload: Record<string, unknown>;
+  let payload: unknown;
   try {
     payload = await request.json();
   } catch {
     return jsonResponse({ ok: false, message: "请求内容不是有效的 JSON" }, 400);
   }
 
-  const sessionId = readString(payload.sessionId);
-  if (!SESSION_ID_PATTERN.test(sessionId)) {
-    return jsonResponse({ ok: false, message: "会话标识不合法" }, 400);
+  const parsed = aiChatSchema.safeParse(payload);
+  if (!parsed.success) {
+    // 会话标识的检查在前（与既有校验顺序一致）。
+    const messageFailed = !parsed.error.issues.some((issue) => issue.path[0] === "sessionId");
+    return jsonResponse(
+      {
+        ok: false,
+        message: messageFailed ? "消息内容不能为空，且不超过 4000 字" : "会话标识不合法",
+      },
+      400,
+    );
   }
 
-  const message = readString(payload.message);
-  if (!message || message.length > MAX_MESSAGE_LENGTH) {
-    return jsonResponse({ ok: false, message: "消息内容不能为空，且不超过 4000 字" }, 400);
-  }
+  const { sessionId, message } = parsed.data;
 
   const retrieval = retrieveSiteContext(await gatherRetrievalContent(), message, 6);
   const composed = `${retrieval}\n\n[用户问题]\n${message}`;

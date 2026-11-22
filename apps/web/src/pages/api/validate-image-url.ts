@@ -1,8 +1,8 @@
 import type { APIRoute } from "astro";
 import { jsonResponse } from "@blog/core";
+import { imageUrlSyntaxSchema, imageUrlProtocolSchema } from "@blog/core";
 import { denyAdminWrite } from "@blog/core";
 
-const ALLOWED_PROTOCOLS = new Set(["http:", "https:"]);
 const ALLOWED_TYPES = new Set([
   "image/jpeg",
   "image/png",
@@ -18,18 +18,19 @@ export const GET: APIRoute = async ({ request }) => {
   const denied = await denyAdminWrite(request);
   if (denied) return denied;
 
-  const url = new URL(request.url).searchParams.get("url")?.trim() || "";
+  const url = new URL(request.url).searchParams.get("url") ?? "";
 
-  let imageUrl: URL;
-  try {
-    imageUrl = new URL(url);
-  } catch {
+  const syntax = imageUrlSyntaxSchema.safeParse(url);
+  if (!syntax.success) {
     return jsonResponse({ ok: false, message: "请输入有效的图片 URL" }, 400);
   }
 
-  if (!ALLOWED_PROTOCOLS.has(imageUrl.protocol)) {
+  const withProtocol = imageUrlProtocolSchema.safeParse(url);
+  if (!withProtocol.success) {
     return jsonResponse({ ok: false, message: "URL 必须以 http:// 或 https:// 开头" }, 400);
   }
+
+  const imageUrl = new URL(withProtocol.data);
 
   try {
     const controller = new AbortController();

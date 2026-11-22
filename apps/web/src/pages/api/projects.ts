@@ -1,5 +1,6 @@
 import type { APIRoute } from "astro";
 import { storageConfigured, readContentProjects, writeContentProjects } from "@blog/core";
+import { projectsPutSchema } from "@blog/core";
 import { hasAdminWriteAccess } from "@blog/core";
 import { jsonResponse } from "@blog/core";
 
@@ -37,11 +38,12 @@ export const PUT: APIRoute = async ({ request }) => {
 
   try {
     const body = await request.json();
-    const projects = await writeContentProjects(
-      Array.isArray(body) ? body : (body as { projects?: unknown }).projects,
-    );
+    const parsed = projectsPutSchema.safeParse(body);
+    if (!parsed.success) {
+      return jsonResponse({ ok: false, message: "项目数据格式无效" }, 400);
+    }
 
-    return jsonResponse({ ok: true, projects });
+    return jsonResponse({ ok: true, projects: await writeContentProjects(parsed.data) });
   } catch (error) {
     return jsonResponse(
       {

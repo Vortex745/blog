@@ -1,5 +1,8 @@
+import { desc, notInArray, sql } from "drizzle-orm";
+import { drizzle, type BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import type { BlogDatabase } from "./db/sqlite";
 import { getSharedDatabase, sqliteStorageConfigured } from "./db/sqlite";
+import * as tables from "./db/schema";
 import { profile } from "./data/profile";
 import type {
   DomainArticle,
@@ -30,62 +33,26 @@ export type ContentStoreOptions = {
   dbPath?: string;
 };
 
-type ArticleRow = {
-  id: string;
-  title: string;
-  content: string;
-  description: string;
-  cover_image: string;
-  tags: string;
-  date: string;
-  updated_at: string | null;
-};
+type ArticleRow = typeof tables.adminArticles.$inferSelect;
+type ProjectRow = typeof tables.adminProjects.$inferSelect;
+type AboutRow = typeof tables.adminAbout.$inferSelect;
+type HomeRow = typeof tables.adminHome.$inferSelect;
+type GalleryRow = typeof tables.adminGallery.$inferSelect;
 
-type ProjectRow = {
-  id: string;
-  title: string;
-  category: string;
-  tech: string;
-  url: string;
-  description: string;
-  image_data: string;
-  tags: string;
-  date: string;
-  updated_at: string | null;
-};
+export type DrizzleContentDatabase = BetterSQLite3Database<typeof tables>;
 
-type AboutRow = {
-  name: string;
-  role: string;
-  avatar: string;
-  bio: string;
-  description: string;
-  philosophy: string;
-  skills: string;
-  updated_at: string | null;
-};
+// One drizzle wrapper per underlying better-sqlite3 connection: drizzle() is a
+// thin handle, but transactions and shared statements benefit from reusing it.
+const drizzleCache = new WeakMap<BlogDatabase, DrizzleContentDatabase>();
 
-type HomeRow = {
-  id: string;
-  generated_date: string;
-  guidance: string;
-  hero_title: string;
-  hero_lead: string;
-  quote_text: string;
-  quote_author: string;
-  updated_at: string | null;
-};
-
-type GalleryRow = {
-  id: string;
-  title: string;
-  image_data: string;
-  description: string;
-  category: string;
-  tags: string;
-  date: string;
-  updated_at: string | null;
-};
+function asDrizzle(db: BlogDatabase): DrizzleContentDatabase {
+  let wrapped = drizzleCache.get(db);
+  if (!wrapped) {
+    wrapped = drizzle(db);
+    drizzleCache.set(db, wrapped);
+  }
+  return wrapped;
+}
 
 export function storageConfigured(): boolean {
   return sqliteStorageConfigured();
@@ -93,28 +60,26 @@ export function storageConfigured(): boolean {
 
 export function hasAnyContent(options?: ContentStoreOptions): boolean {
   return withDatabase(options, (db) => {
-    const row = db
-      .prepare(`
-      select
-        (select count(*) from admin_articles) +
-        (select count(*) from admin_projects) +
-        (select count(*) from admin_about) +
-        (select count(*) from admin_home) +
-        (select count(*) from admin_gallery) as total
-    `)
-      .get() as { total: number } | undefined;
+    const row = db.get<{ total: number }>(
+      sql`select
+            (select count(*) from ${tables.adminArticles}) +
+            (select count(*) from ${tables.adminProjects}) +
+            (select count(*) from ${tables.adminAbout}) +
+            (select count(*) from ${tables.adminHome}) +
+            (select count(*) from ${tables.adminGallery}) as total`,
+    );
     return (row?.total ?? 0) > 0;
   });
 }
 
 function withDatabase<T>(
   options: ContentStoreOptions | undefined,
-  run: (db: BlogDatabase) => T,
+  run: (db: DrizzleContentDatabase) => T,
 ): T {
-  if (options?.db) return run(options.db);
+  if (options?.db) return run(asDrizzle(options.db));
 
   const db = getSharedDatabase({ dbPath: options?.dbPath });
-  return run(db);
+  return run(asDrizzle(db));
 }
 
 export function normalizeArticles(value: unknown): DomainArticle[] {
@@ -247,13 +212,26 @@ function rowToGallery(row: GalleryRow, index: number): DomainGallery | null {
 export async function readContentArticles(options?: ContentStoreOptions): Promise<DomainArticle[]> {
   return withDatabase(options, (db) =>
     db
-      .prepare(
-        "select id, title, content, description, cover_image, tags, date, updated_at from admin_articles order by date desc, id desc",
-      )
+      .select()
+      .from(tables.adminArticles)
+      .orderBy(desc(tables.adminArticles.date), desc(tables.adminArticles.id))
       .all()
-      .map((row, index) => rowToArticle(row as ArticleRow, index))
+      .map((row, index) => rowToArticle(row, index))
       .filter((a): a is DomainArticle => Boolean(a)),
   );
+}
+
+function articleRowValues(item: DomainArticle) {
+  return {
+    id: item.id,
+    title: item.title,
+    content: item.content,
+    description: item.description,
+    cover_image: item.coverImage,
+    tags: JSON.stringify(item.tags),
+    date: item.date.toISOString(),
+    updated_at: item.updatedAt ? item.updatedAt.toISOString() : null,
+  };
 }
 
 export async function writeContentArticles(
@@ -263,34 +241,25 @@ export async function writeContentArticles(
   const normalized = normalizeArticles(articles);
 
   withDatabase(options, (db) => {
-    const replace = db.transaction((items: DomainArticle[]) => {
-      // Delete rows no longer in the new set
-      const newIds = items.map((i) => i.id);
+    // Full-replace semantics: drop rows no longer in the new set, then
+    // insert-or-replace every item (loop kept per-row like the raw SQL it
+    // replaces, inside one transaction).
+    db.transaction((tx) => {
+      const newIds = normalized.map((i) => i.id);
       if (newIds.length > 0) {
-        const placeholders = newIds.map(() => "?").join(",");
-        db.prepare(`delete from admin_articles where id not in (${placeholders})`).run(...newIds);
+        tx.delete(tables.adminArticles).where(notInArray(tables.adminArticles.id, newIds)).run();
       } else {
-        db.prepare("delete from admin_articles").run();
+        tx.delete(tables.adminArticles).run();
       }
 
-      const upsert = db.prepare(`
-        insert or replace into admin_articles (id, title, content, description, cover_image, tags, date, updated_at)
-        values (@id, @title, @content, @description, @coverImage, @tags, @date, @updatedAt)
-      `);
-      items.forEach((item) => {
-        upsert.run({
-          id: item.id,
-          title: item.title,
-          content: item.content,
-          description: item.description,
-          coverImage: item.coverImage,
-          tags: JSON.stringify(item.tags),
-          date: item.date.toISOString(),
-          updatedAt: item.updatedAt ? item.updatedAt.toISOString() : null,
-        });
+      normalized.forEach((item) => {
+        const values = articleRowValues(item);
+        tx.insert(tables.adminArticles)
+          .values(values)
+          .onConflictDoUpdate({ target: tables.adminArticles.id, set: values })
+          .run();
       });
     });
-    replace(normalized);
   });
 
   return normalized;
@@ -299,13 +268,28 @@ export async function writeContentArticles(
 export async function readContentProjects(options?: ContentStoreOptions): Promise<DomainProject[]> {
   return withDatabase(options, (db) =>
     db
-      .prepare(
-        "select id, title, category, tech, url, description, image_data, tags, date, updated_at from admin_projects order by date desc, id desc",
-      )
+      .select()
+      .from(tables.adminProjects)
+      .orderBy(desc(tables.adminProjects.date), desc(tables.adminProjects.id))
       .all()
-      .map((row, index) => rowToProject(row as ProjectRow, index))
+      .map((row, index) => rowToProject(row, index))
       .filter((p): p is DomainProject => Boolean(p)),
   );
+}
+
+function projectRowValues(item: DomainProject) {
+  return {
+    id: item.id,
+    title: item.title,
+    category: item.category,
+    tech: item.tech,
+    url: item.url,
+    description: item.description,
+    image_data: item.imageData,
+    tags: JSON.stringify(item.tags),
+    date: item.date.toISOString(),
+    updated_at: item.updatedAt ? item.updatedAt.toISOString() : null,
+  };
 }
 
 export async function writeContentProjects(
@@ -315,35 +299,22 @@ export async function writeContentProjects(
   const normalized = normalizeProjects(projects);
 
   withDatabase(options, (db) => {
-    const replace = db.transaction((items: DomainProject[]) => {
-      const newIds = items.map((i) => i.id);
+    db.transaction((tx) => {
+      const newIds = normalized.map((i) => i.id);
       if (newIds.length > 0) {
-        const placeholders = newIds.map(() => "?").join(",");
-        db.prepare(`delete from admin_projects where id not in (${placeholders})`).run(...newIds);
+        tx.delete(tables.adminProjects).where(notInArray(tables.adminProjects.id, newIds)).run();
       } else {
-        db.prepare("delete from admin_projects").run();
+        tx.delete(tables.adminProjects).run();
       }
 
-      const upsert = db.prepare(`
-        insert or replace into admin_projects (id, title, category, tech, url, description, image_data, tags, date, updated_at)
-        values (@id, @title, @category, @tech, @url, @description, @imageData, @tags, @date, @updatedAt)
-      `);
-      items.forEach((item) => {
-        upsert.run({
-          id: item.id,
-          title: item.title,
-          category: item.category,
-          tech: item.tech,
-          url: item.url,
-          description: item.description,
-          imageData: item.imageData,
-          tags: JSON.stringify(item.tags),
-          date: item.date.toISOString(),
-          updatedAt: item.updatedAt ? item.updatedAt.toISOString() : null,
-        });
+      normalized.forEach((item) => {
+        const values = projectRowValues(item);
+        tx.insert(tables.adminProjects)
+          .values(values)
+          .onConflictDoUpdate({ target: tables.adminProjects.id, set: values })
+          .run();
       });
     });
-    replace(normalized);
   });
 
   return normalized;
@@ -351,12 +322,8 @@ export async function writeContentProjects(
 
 export async function readContentAbout(options?: ContentStoreOptions): Promise<DomainAbout> {
   return withDatabase(options, (db) => {
-    const row = db
-      .prepare(
-        "select name, role, avatar, bio, description, philosophy, skills, updated_at from admin_about limit 1",
-      )
-      .get();
-    return row ? rowToAbout(row as AboutRow) : normalizeAbout({});
+    const row = db.select().from(tables.adminAbout).limit(1).get();
+    return row ? rowToAbout(row) : normalizeAbout({});
   });
 }
 
@@ -367,10 +334,8 @@ export async function writeContentAbout(
   const normalized = normalizeAbout(about);
 
   withDatabase(options, (db) => {
-    db.prepare(`
-      insert or replace into admin_about (id, name, role, avatar, bio, description, philosophy, skills, updated_at)
-      values ('about', @name, @role, @avatar, @bio, @description, @philosophy, @skills, @updatedAt)
-    `).run({
+    const values = {
+      id: "about",
       name: normalized.name,
       role: normalized.role,
       avatar: normalized.avatar,
@@ -378,8 +343,12 @@ export async function writeContentAbout(
       description: normalized.description,
       philosophy: JSON.stringify(normalized.philosophy),
       skills: JSON.stringify(normalized.skills),
-      updatedAt: normalized.updatedAt ? normalized.updatedAt.toISOString() : null,
-    });
+      updated_at: normalized.updatedAt ? normalized.updatedAt.toISOString() : null,
+    };
+    db.insert(tables.adminAbout)
+      .values(values)
+      .onConflictDoUpdate({ target: tables.adminAbout.id, set: values })
+      .run();
   });
 
   return normalized;
@@ -388,13 +357,26 @@ export async function writeContentAbout(
 export async function readContentGallery(options?: ContentStoreOptions): Promise<DomainGallery[]> {
   return withDatabase(options, (db) =>
     db
-      .prepare(
-        "select id, title, image_data, description, category, tags, date, updated_at from admin_gallery order by date desc, id desc",
-      )
+      .select()
+      .from(tables.adminGallery)
+      .orderBy(desc(tables.adminGallery.date), desc(tables.adminGallery.id))
       .all()
-      .map((row, index) => rowToGallery(row as GalleryRow, index))
+      .map((row, index) => rowToGallery(row, index))
       .filter((g): g is DomainGallery => Boolean(g)),
   );
+}
+
+function galleryRowValues(item: DomainGallery) {
+  return {
+    id: item.id,
+    title: item.title,
+    image_data: item.imageData,
+    description: item.description,
+    category: item.category,
+    tags: JSON.stringify(item.tags),
+    date: item.date.toISOString(),
+    updated_at: item.updatedAt ? item.updatedAt.toISOString() : null,
+  };
 }
 
 export async function writeContentGallery(
@@ -404,33 +386,22 @@ export async function writeContentGallery(
   const normalized = normalizeGallery(gallery);
 
   withDatabase(options, (db) => {
-    const replace = db.transaction((items: DomainGallery[]) => {
-      const newIds = items.map((i) => i.id);
+    db.transaction((tx) => {
+      const newIds = normalized.map((i) => i.id);
       if (newIds.length > 0) {
-        const placeholders = newIds.map(() => "?").join(",");
-        db.prepare(`delete from admin_gallery where id not in (${placeholders})`).run(...newIds);
+        tx.delete(tables.adminGallery).where(notInArray(tables.adminGallery.id, newIds)).run();
       } else {
-        db.prepare("delete from admin_gallery").run();
+        tx.delete(tables.adminGallery).run();
       }
 
-      const upsert = db.prepare(`
-        insert or replace into admin_gallery (id, title, image_data, description, category, tags, date, updated_at)
-        values (@id, @title, @imageData, @description, @category, @tags, @date, @updatedAt)
-      `);
-      items.forEach((item) => {
-        upsert.run({
-          id: item.id,
-          title: item.title,
-          imageData: item.imageData,
-          description: item.description,
-          category: item.category,
-          tags: JSON.stringify(item.tags),
-          date: item.date.toISOString(),
-          updatedAt: item.updatedAt ? item.updatedAt.toISOString() : null,
-        });
+      normalized.forEach((item) => {
+        const values = galleryRowValues(item);
+        tx.insert(tables.adminGallery)
+          .values(values)
+          .onConflictDoUpdate({ target: tables.adminGallery.id, set: values })
+          .run();
       });
     });
-    replace(normalized);
   });
 
   return normalized;
@@ -438,12 +409,8 @@ export async function writeContentGallery(
 
 export async function readContentHome(options?: ContentStoreOptions): Promise<DomainHome> {
   return withDatabase(options, (db) => {
-    const row = db
-      .prepare(
-        "select generated_date, guidance, hero_title, hero_lead, quote_text, quote_author, updated_at from admin_home limit 1",
-      )
-      .get();
-    return row ? rowToHome(row as HomeRow) : normalizeHome({});
+    const row = db.select().from(tables.adminHome).limit(1).get();
+    return row ? rowToHome(row) : normalizeHome({});
   });
 }
 
@@ -454,18 +421,20 @@ export async function writeContentHome(
   const normalized = normalizeHome(home);
 
   withDatabase(options, (db) => {
-    db.prepare(`
-      insert or replace into admin_home (id, generated_date, guidance, hero_title, hero_lead, quote_text, quote_author, updated_at)
-      values ('home', @generatedDate, @guidance, @heroTitle, @heroLead, @quoteText, @quoteAuthor, @updatedAt)
-    `).run({
-      generatedDate: normalized.generatedDate,
+    const values = {
+      id: "home",
+      generated_date: normalized.generatedDate,
       guidance: normalized.guidance,
-      heroTitle: normalized.heroTitle,
-      heroLead: normalized.heroLead,
-      quoteText: normalized.quoteText,
-      quoteAuthor: normalized.quoteAuthor,
-      updatedAt: normalized.updatedAt ? normalized.updatedAt.toISOString() : null,
-    });
+      hero_title: normalized.heroTitle,
+      hero_lead: normalized.heroLead,
+      quote_text: normalized.quoteText,
+      quote_author: normalized.quoteAuthor,
+      updated_at: normalized.updatedAt ? normalized.updatedAt.toISOString() : null,
+    };
+    db.insert(tables.adminHome)
+      .values(values)
+      .onConflictDoUpdate({ target: tables.adminHome.id, set: values })
+      .run();
   });
 
   return normalized;

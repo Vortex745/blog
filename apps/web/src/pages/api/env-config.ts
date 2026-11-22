@@ -1,5 +1,6 @@
 import type { APIRoute } from "astro";
 import { jsonResponse } from "@blog/core";
+import { envConfigUpdateSchema } from "@blog/core";
 import { hasAdminWriteAccess } from "@blog/core";
 import { readEnvFile, writeEnvFile, maskSensitiveValues, CONFIGURABLE_KEYS } from "@blog/core";
 
@@ -33,13 +34,16 @@ export const POST: APIRoute = async ({ request }) => {
     return jsonResponse({ ok: false, message: "请求内容无效" }, 400);
   }
 
+  const parsed = envConfigUpdateSchema.safeParse(payload);
+  if (!parsed.success) {
+    return jsonResponse({ ok: false, message: "请求内容无效" }, 400);
+  }
+
   const updates: Record<string, string> = {};
   for (const key of CONFIGURABLE_KEYS) {
-    if (key in payload) {
-      const value = payload[key];
-      if (typeof value === "string") {
-        updates[key] = value;
-      }
+    const value = parsed.data[key];
+    if (value !== undefined) {
+      updates[key] = value;
     }
   }
 

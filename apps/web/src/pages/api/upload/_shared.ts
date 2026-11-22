@@ -1,4 +1,5 @@
 import { readServerEnv } from "@blog/core";
+import { uploadImageFilenameSchema } from "@blog/core";
 import { writeFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -79,5 +80,11 @@ export async function readImageFormData(request: Request) {
   const validationError = validateImageFile(file);
   if (validationError) return { error: validationError } as const;
 
-  return { file } as const;
+  // 非 File 字段（文件名字符串）在入口经 zod 定型；MIME/大小检查留在上面。
+  const parsedFilename = uploadImageFilenameSchema.safeParse(file.name);
+  if (!parsedFilename.success) {
+    return { error: "图片文件名无效" } as const;
+  }
+
+  return { file, filename: parsedFilename.data } as const;
 }

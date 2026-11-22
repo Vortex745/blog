@@ -1,13 +1,12 @@
 import type { APIRoute } from "astro";
 import { getCollection } from "astro:content";
 import { readContentArticles, readContentProjects, hasAnyContent } from "@blog/core";
+import { searchQuerySchema } from "@blog/core";
 import { uniqueByContentKey } from "@blog/core";
 import { jsonResponse } from "@blog/core";
 
 export const GET: APIRoute = async ({ url }) => {
-  const q = (url.searchParams.get("q") || "").trim().toLowerCase();
-  const type = url.searchParams.get("type") || "all";
-  const year = url.searchParams.get("year") || "all";
+  const { q, type, year } = searchQuerySchema.parse(Object.fromEntries(url.searchParams));
 
   const [allArticles, allProjects] = await Promise.all([
     getCollection("articles").then((a) => a.filter((x) => !x.data.draft)),
