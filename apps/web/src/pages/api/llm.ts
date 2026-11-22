@@ -3,13 +3,13 @@ import { buildOpenAiCompatibleEndpoint } from "@blog/core";
 import { jsonResponse } from "@blog/core";
 import { llmChatSchema, llmMessagesSchema } from "@blog/core";
 import { readServerEnv } from "@blog/core";
-import { denyAdminWrite } from "@blog/core";
+import { requireAdminSession } from "@blog/core";
 import { createOpenAiCompatibleRuntime, piResponseText, toPiSimpleMessages } from "@blog/core";
 
 export const POST: APIRoute = async ({ request }) => {
   // Admin-only proxy: forwards caller-supplied baseUrl/apiKey to an LLM API,
   // so it must never be reachable without an admin session.
-  const denied = await denyAdminWrite(request);
+  const denied = await requireAdminSession(request);
   if (denied) return denied;
 
   let payload: unknown;

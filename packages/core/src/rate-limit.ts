@@ -33,7 +33,8 @@ export function getClientKeyFromRequest(request: Request): string {
 
 export class SlidingWindowRateLimiter {
   private readonly windowMs: number;
-  private readonly max: number;
+  /** Maximum number of allowed checks per key within the window. */
+  readonly max: number;
   private readonly buckets = new Map<string, number[]>();
   private lastSweptAt = 0;
 
@@ -72,6 +73,12 @@ export class SlidingWindowRateLimiter {
     } else {
       this.buckets.delete(key);
     }
+  }
+
+  /** Attempts currently recorded for `key` inside the window, without recording a new one. */
+  count(key: string, now: number = Date.now()): number {
+    return (this.buckets.get(key) ?? []).filter((timestamp) => now - timestamp < this.windowMs)
+      .length;
   }
 
   /** Number of keys currently tracked (diagnostics). */

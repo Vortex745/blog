@@ -190,18 +190,15 @@ import "../../styles/globals.css";
       (function() {
         (async function checkSession() {
           try {
-            const res = await fetch("/api/login", {
-              headers: { "x-admin-token": localStorage.getItem("admin-token") || "" },
-            });
-            const data = await res.json();
-            if (data.authenticated) {
+            const res = await fetch("/api/auth/get-session");
+            const session = await res.json();
+            if (session) {
               localStorage.setItem("admin-auth", "1");
               const redirect = new URLSearchParams(window.location.search).get("redirect") || "/admin";
               window.location.replace(redirect);
             } else {
               localStorage.removeItem("admin-auth");
               localStorage.removeItem("admin-auth-time");
-              localStorage.removeItem("admin-token");
             }
           } catch {}
         })();
@@ -229,15 +226,13 @@ import "../../styles/globals.css";
           const password = (passwordEl?.value || "").trim();
 
           try {
-            const res = await fetch("/api/login", {
+            const res = await fetch("/api/auth/sign-in/username", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ username, password }),
             });
-            const data = await res.json();
 
-            if (res.ok && data.success && data.token) {
-              localStorage.setItem("admin-token", data.token);
+            if (res.ok) {
               localStorage.setItem("admin-auth-time", String(Date.now()));
               localStorage.setItem("admin-auth", "1");
               const redirect = new URLSearchParams(window.location.search).get("redirect") || "/admin";

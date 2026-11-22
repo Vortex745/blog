@@ -12,10 +12,11 @@
     "./placeholder-images": "./src/placeholder-images.ts"
   },
   "dependencies": {
+    "@better-auth/drizzle-adapter": "1.7.27",
     "@earendil-works/pi-ai": "1.4.0",
+    "better-auth": "^1.7.27",
     "better-sqlite3": "12.10.0",
     "drizzle-orm": "^0.45.4",
-    "jose": "6.2.3",
     "zod": "^4.6.7"
   }
 }

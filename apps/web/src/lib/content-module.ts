@@ -116,10 +116,7 @@ export function createContentModule<T>(config: {
     try {
       const response = await fetch(endpoint, {
         method: "PUT",
-        headers: {
-          "content-type": "application/json",
-          "x-admin-token": localStorage.getItem("admin-token") || "",
-        },
+        headers: { "content-type": "application/json" },
         body: JSON.stringify({ [payloadKey]: value }),
       });
       const result = await response.json().catch(() => ({}));

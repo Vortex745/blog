@@ -10,29 +10,29 @@ process.env.ADMIN_SECRET = "test-admin-secret";
 process.env.SQLITE_DB_PATH = ":memory:";
 process.env.UPLOAD_DIR = mkdtempSync(join(tmpdir(), "blog-upload-test-"));
 
-import { createSessionToken } from "@blog/core";
+import { ensureAdminUser, getAuth } from "@blog/core";
 import { GET as articlesGet, PUT as articlesPut } from "../pages/api/articles";
 import { GET as projectsGet, PUT as projectsPut } from "../pages/api/projects";
 import { GET as aboutGet, PUT as aboutPut } from "../pages/api/about";
 import { GET as homeGet, PUT as homePut } from "../pages/api/home";
 import { PUT as galleryPut } from "../pages/api/gallery";
-import { GET as loginGet, POST as loginPost, DELETE as loginDelete } from "../pages/api/login";
 import { POST as uploadContentPost } from "../pages/api/upload/content";
 
-const TOKEN = await createSessionToken();
-const AUTH = { "content-type": "application/json", "x-admin-token": TOKEN };
+await ensureAdminUser();
+const { headers } = await getAuth().api.signInUsername({
+  body: { username: "admin", password: "test-admin-password" },
+  returnHeaders: true,
+});
+const COOKIE = headers
+  .getSetCookie()
+  .filter((cookie) => cookie.startsWith("better-auth.session_token="))
+  .map((cookie) => cookie.split(";")[0])
+  .join("; ");
+const AUTH = { "content-type": "application/json", cookie: COOKIE };
 
 type RouteContext = Parameters<typeof articlesPut>[0];
 function context(request: Request): RouteContext {
-  // The login route also reads `url` to decide cookie Secure semantics.
   return { request, url: new URL(request.url) } as unknown as RouteContext;
-}
-
-// Unique client IPs keep the login failure limiter buckets isolated.
-let ipCounter = 0;
-function nextIp() {
-  ipCounter += 1;
-  return `203.0.113.${ipCounter}`;
 }
 
 const PNG_1PX = Buffer.from(
@@ -63,51 +63,6 @@ test("content APIs reject unauthenticated writes", async () => {
     const data = (await response.json()) as { ok: boolean };
     assert.equal(data.ok, false);
   }
-});
-
-test("login verifies credentials, issues a session, and reports state", async () => {
-  const denied = await loginPost(
-    context(
-      new Request("https://example.com/api/login", {
-        method: "POST",
-        body: JSON.stringify({ username: "admin", password: "wrong" }),
-        headers: { "content-type": "application/json", "x-forwarded-for": nextIp() },
-      }),
-    ),
-  );
-  assert.equal(denied.status, 401);
-
-  const ok = await loginPost(
-    context(
-      new Request("https://example.com/api/login", {
-        method: "POST",
-        body: JSON.stringify({ username: "admin", password: "test-admin-password" }),
-        headers: { "content-type": "application/json", "x-forwarded-for": nextIp() },
-      }),
-    ),
-  );
-  assert.equal(ok.status, 200);
-  const session = (await ok.json()) as { success: boolean; token: string };
-  assert.equal(session.success, true);
-  assert.ok(session.token.length > 0);
-  assert.match(ok.headers.get("set-cookie") ?? "", /admin-token=/);
-
-  const authed = await loginGet(
-    context(
-      new Request("https://example.com/api/login", {
-        headers: { cookie: `admin-token=${TOKEN}` },
-      }),
-    ),
-  );
-  assert.equal(((await authed.json()) as { authenticated: boolean }).authenticated, true);
-
-  const anonymous = await loginGet(context(new Request("https://example.com/api/login")));
-  assert.equal(((await anonymous.json()) as { authenticated: boolean }).authenticated, false);
-
-  const logout = await loginDelete(
-    context(new Request("https://example.com/api/login", { method: "DELETE" })),
-  );
-  assert.match(logout.headers.get("set-cookie") ?? "", /Max-Age=0/);
 });
 
 test("articles round-trip with full-replace semantics", async () => {
@@ -277,7 +232,7 @@ test("gallery round-trip and image upload validation", async () => {
       new Request("https://example.com/api/upload/content", {
         method: "POST",
         body: new FormData(),
-        headers: { "x-admin-token": TOKEN },
+        headers: { cookie: COOKIE },
       }),
     ),
   );
@@ -292,7 +247,7 @@ test("gallery round-trip and image upload validation", async () => {
           form.append("image", new Blob(["not an image"], { type: "text/plain" }), "note.txt");
           return form;
         })(),
-        headers: { "x-admin-token": TOKEN },
+        headers: { cookie: COOKIE },
       }),
     ),
   );
@@ -307,7 +262,7 @@ test("gallery round-trip and image upload validation", async () => {
           form.append("image", new Blob([PNG_1PX], { type: "image/png" }), "dot.png");
           return form;
         })(),
-        headers: { "x-admin-token": TOKEN },
+        headers: { cookie: COOKIE },
       }),
     ),
   );

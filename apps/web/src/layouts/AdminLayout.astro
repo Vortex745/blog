@@ -45,8 +45,6 @@ const navItems = [
       function clearAdminAuth() {
         localStorage.removeItem("admin-auth");
         localStorage.removeItem("admin-auth-time");
-        localStorage.removeItem("admin-token");
-        document.cookie = "admin-token=; path=/; max-age=0; SameSite=Strict";
       }
       function redirectToLogin(reason) {
         var redirect = encodeURIComponent(window.location.pathname);
@@ -59,12 +57,10 @@ const navItems = [
         redirectToLogin("");
       } else {
         document.documentElement.dataset.adminAuthChecking = "1";
-        fetch("/api/login", {
-          headers: { "x-admin-token": localStorage.getItem("admin-token") || "" },
-        })
-          .then(function(response) { return response.ok ? response.json() : { authenticated: false }; })
-          .then(function(data) {
-            if (!data.authenticated) {
+        fetch("/api/auth/get-session")
+          .then(function(response) { return response.ok ? response.json() : null; })
+          .then(function(session) {
+            if (!session) {
               clearAdminAuth();
               redirectToLogin("expired");
             } else {
@@ -84,7 +80,7 @@ const navItems = [
         return originalFetch.apply(this, args).then(function(response) {
           if (response.status === 401) {
             var url = args[0] ? args[0].toString() : "";
-            if (url.indexOf("/api/login") === -1) {
+            if (url.indexOf("/api/auth/") === -1) {
               clearAdminAuth();
               redirectToLogin("unauthorized");
             }
@@ -228,12 +224,10 @@ const navItems = [
         logoutBtn?.addEventListener("click", async function() {
           if (await showConfirmDialog("确定要退出登录吗？")) {
             try {
-              await fetch("/api/login", { method: "DELETE" });
+              await fetch("/api/auth/sign-out", { method: "POST" });
             } catch (e) {}
             localStorage.removeItem("admin-auth");
             localStorage.removeItem("admin-auth-time");
-            localStorage.removeItem("admin-token");
-            document.cookie = "admin-token=; path=/; max-age=0; SameSite=Strict";
             window.location.replace("/admin/login");
           }
         }, { signal: controller.signal });

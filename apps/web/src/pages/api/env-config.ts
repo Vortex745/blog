@@ -1,13 +1,11 @@
 import type { APIRoute } from "astro";
-import { jsonResponse } from "@blog/core";
+import { jsonResponse, requireAdminSession } from "@blog/core";
 import { envConfigUpdateSchema } from "@blog/core";
-import { hasAdminWriteAccess } from "@blog/core";
 import { readEnvFile, writeEnvFile, maskSensitiveValues, CONFIGURABLE_KEYS } from "@blog/core";
 
 export const GET: APIRoute = async ({ request }) => {
-  if (!(await hasAdminWriteAccess(request))) {
-    return jsonResponse({ ok: false, message: "未授权" }, 401);
-  }
+  const denied = await requireAdminSession(request);
+  if (denied) return denied;
 
   const envMap = readEnvFile();
   const values: Record<string, string> = {};
@@ -19,9 +17,8 @@ export const GET: APIRoute = async ({ request }) => {
 };
 
 export const POST: APIRoute = async ({ request }) => {
-  if (!(await hasAdminWriteAccess(request))) {
-    return jsonResponse({ ok: false, message: "未授权" }, 401);
-  }
+  const denied = await requireAdminSession(request);
+  if (denied) return denied;
 
   let payload: Record<string, unknown>;
   try {

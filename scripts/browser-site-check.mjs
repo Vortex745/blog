@@ -85,14 +85,17 @@ async function api(path, options = {}) {
 }
 
 async function seedContent() {
-  const login = await api("/api/login", {
+  const login = await api("/api/auth/sign-in/username", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ username: "admin", password: "site-check-password" }),
   });
   if (!login.ok) throw new Error(`login failed: ${login.status}`);
-  const { token } = await login.json();
-  const auth = { "content-type": "application/json", "x-admin-token": token };
+  const cookie = login.headers
+    .getSetCookie()
+    .map((entry) => entry.split(";")[0])
+    .join("; ");
+  const auth = { "content-type": "application/json", cookie };
 
   const put = async (path, body) => {
     const response = await api(path, { method: "PUT", headers: auth, body: JSON.stringify(body) });
@@ -144,16 +147,17 @@ async function seedContent() {
   // Astro's checkOrigin CSRF guard rejects multipart posts without a same-origin Origin.
   const upload = await api("/api/upload/content", {
     method: "POST",
-    headers: { "x-admin-token": token, origin: base },
+    headers: { cookie, origin: base },
     body: form,
   });
   if (!upload.ok) throw new Error(`upload failed: ${upload.status}`);
   const { image } = await upload.json();
   await put("/api/gallery", [{ id: "shot-1", title: "巡检截图", imageData: image.url }]);
-  return token;
+  return cookie;
 }
 
 const failures = [];
+let adminSession = null;
 function check(name, ok, detail = "") {
   console.log(`${ok ? "✔" : "✖"} ${name}${detail ? ` — ${detail}` : ""}`);
   if (!ok) failures.push(name);
@@ -342,6 +346,20 @@ try {
   await page.click("#admin-dialog-cancel");
   await visit("/admin/api", "后台AI设置页");
 
+  // Logout through the real UI: confirm dialog -> sign-out -> back to login.
+  // The browser's own session cookie must stop resolving afterwards (the seed
+  // cookie above belongs to a different session row and stays untouched).
+  await page.click("#admin-logout");
+  await page.locator("#admin-confirm-dialog.is-open").waitFor({ state: "visible" });
+  await page.click("#admin-dialog-confirm");
+  await page.waitForURL((url) => url.pathname.endsWith("/admin/login"), { timeout: 10000 });
+  check("后台登出跳转", page.url().endsWith("/admin/login"), page.url());
+  const loggedOut = await page.evaluate(async () => {
+    const response = await fetch("/api/auth/get-session");
+    return response.json();
+  });
+  check("后台登出后会话失效", loggedOut === null, JSON.stringify(loggedOut));
+
   // Visitor chat against the mock agent bridge.
   await visit("/", "聊天前首页");
   await page.click("#agent-chat-fab");
@@ -363,6 +381,9 @@ try {
       `  （豁免 ${consoleErrors.length - blocking.length} 条已知环境噪音：404 页文档状态）`,
     );
   }
+
+  // Evidence line payload: the seeded session must still resolve server-side.
+  adminSession = await (await api("/api/auth/get-session", { headers: { cookie: token } })).json();
 } catch (error) {
   failures.push(`流程中断: ${error.message}`);
   await page.screenshot({ path: "screenshots/site-99-failure.png" }).catch(() => {});
@@ -376,4 +397,6 @@ if (failures.length > 0) {
   console.error(`\n全站巡检失败（${failures.length} 项）:\n- ${failures.join("\n- ")}`);
   process.exit(1);
 }
-console.log(`\n全站巡检全部通过（已登录会话 x-admin-token 前 8 位: ${token.slice(0, 8)}）。`);
+console.log(
+  `\n全站巡检全部通过（后台会话已建立：better-auth ${adminSession?.user?.username ?? "anonymous"}）。`,
+);

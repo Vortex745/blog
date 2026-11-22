@@ -1,15 +1,16 @@
 import { test } from "vitest";
 import assert from "node:assert/strict";
 
-import { createSessionToken } from "@blog/core";
+import { ensureAdminUser, getAuth } from "@blog/core";
 import { POST as llmPost } from "../pages/api/llm";
 import { POST as llmModelsPost } from "../pages/api/llm-models";
 import { GET as validateImageUrlGet } from "../pages/api/validate-image-url";
 
-// The auth module requires explicit credentials; provide deterministic test
-// values. LLM env vars are cleared so authorized-path assertions stay
-// hermetic (no outbound fetch) even when the dev shell exports them.
+// Admin auth needs deterministic credentials. LLM env vars are cleared so
+// authorized-path assertions stay hermetic (no outbound fetch) even when the
+// dev shell exports them.
 process.env.ADMIN_PASSWORD = "test-admin-password";
+process.env.ADMIN_USERNAME = "admin";
 process.env.ADMIN_SECRET = "test-admin-secret";
 process.env.SQLITE_DB_PATH = ":memory:";
 delete process.env.LLM_BASE_URL;
@@ -22,9 +23,16 @@ function context(request: Request): RouteContext {
   return { request } as unknown as RouteContext;
 }
 
-async function loginToken(): Promise<string> {
-  return createSessionToken();
-}
+await ensureAdminUser();
+const { headers: signInHeaders } = await getAuth().api.signInUsername({
+  body: { username: "admin", password: "test-admin-password" },
+  returnHeaders: true,
+});
+const COOKIE = signInHeaders
+  .getSetCookie()
+  .filter((entry) => entry.startsWith("better-auth.session_token="))
+  .map((entry) => entry.split(";")[0])
+  .join("; ");
 
 test("POST /api/llm rejects unauthenticated requests before reading the body", async () => {
   const request = new Request("https://example.com/api/llm", {
@@ -61,12 +69,11 @@ test("GET /api/validate-image-url rejects unauthenticated requests", async () =>
   assert.equal(data.ok, false);
 });
 
-test("POST /api/llm with a valid admin token reaches the handler", async () => {
-  const token = await loginToken();
+test("POST /api/llm with an admin session cookie reaches the handler", async () => {
   const request = new Request("https://example.com/api/llm", {
     method: "POST",
     body: "not-json",
-    headers: { "content-type": "application/json", "x-admin-token": token },
+    headers: { "content-type": "application/json", cookie: COOKIE },
   });
 
   const response = await llmPost(context(request));
@@ -76,11 +83,10 @@ test("POST /api/llm with a valid admin token reaches the handler", async () => {
   assert.match(data.message, /JSON/);
 });
 
-test("POST /api/llm-models with a valid admin token reaches the handler", async () => {
-  const token = await loginToken();
+test("POST /api/llm-models with an admin session cookie reaches the handler", async () => {
   const request = new Request("https://example.com/api/llm-models", {
     method: "POST",
-    headers: { "x-admin-token": token },
+    headers: { cookie: COOKIE },
   });
 
   const response = await llmModelsPost(context(request));
@@ -90,10 +96,9 @@ test("POST /api/llm-models with a valid admin token reaches the handler", async 
   assert.match(data.message, /API Key/);
 });
 
-test("GET /api/validate-image-url with a valid admin token reaches the handler", async () => {
-  const token = await loginToken();
+test("GET /api/validate-image-url with an admin session cookie reaches the handler", async () => {
   const request = new Request("https://example.com/api/validate-image-url?url=::::not-a-url", {
-    headers: { "x-admin-token": token },
+    headers: { cookie: COOKIE },
   });
 
   const response = await validateImageUrlGet(context(request));

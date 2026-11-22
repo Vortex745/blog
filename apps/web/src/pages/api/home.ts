@@ -1,7 +1,7 @@
 import type { APIRoute } from "astro";
 import { storageConfigured, normalizeHome, readContentHome, writeContentHome } from "@blog/core";
 import { homePutSchema } from "@blog/core";
-import { hasAdminWriteAccess } from "@blog/core";
+import { requireAdminSession } from "@blog/core";
 import { jsonResponse } from "@blog/core";
 
 export const GET: APIRoute = async () => {
@@ -25,9 +25,8 @@ export const GET: APIRoute = async () => {
 };
 
 export const PUT: APIRoute = async ({ request }) => {
-  if (!(await hasAdminWriteAccess(request))) {
-    return jsonResponse({ ok: false, message: "请先登录后台" }, 401);
-  }
+  const denied = await requireAdminSession(request);
+  if (denied) return denied;
 
   if (!storageConfigured()) {
     return jsonResponse(

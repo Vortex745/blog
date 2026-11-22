@@ -71,7 +71,7 @@ pnpm preview
 
 ### 后台
 
-- 登录认证：基于 HttpOnly Cookie 的会话管理（SameSite=Strict，按请求协议决定 Secure）
+- 登录认证：Better Auth username 登录，HttpOnly 会话 Cookie（SameSite=Strict，生产环境带 Secure）
 - 首页管理：Hero 文案与展示内容编辑
 - 文章管理：Markdown 编辑器 + LLM 润色
 - 项目管理：封面图上传（ImgBB 图床）
@@ -117,7 +117,9 @@ GITHUB_TOKEN="optional-github-token"
 
 ## 后台认证配置
 
-后台必须在 `.env` 中显式设置 `ADMIN_SECRET`（会话 JWT 签名密钥），缺失或留空时后台认证直接报错拒绝工作（登录接口与服务日志会给出待添加的 `.env` 行）。生成随机密钥：
+后台登录由 Better Auth 承担：username + 密码登录，会话是 HttpOnly Cookie（SameSite=Strict，24 小时），生产环境自动加 `Secure`。没有注册入口，只有一个管理员。
+
+后台必须在 `.env` 中显式设置 `ADMIN_SECRET`（Better Auth 会话签名密钥），缺失或留空时后台认证直接报错拒绝工作（登录接口与服务日志会给出待添加的 `.env` 行）。生成随机密钥：
 
 ```bash
 node -e "console.log(crypto.randomBytes(48).toString('base64url'))"
@@ -129,7 +131,7 @@ node -e "console.log(crypto.randomBytes(48).toString('base64url'))"
 ADMIN_SECRET="<把上面命令输出的随机串粘贴到这里>"
 ```
 
-同时设置 `ADMIN_USERNAME`（可选，默认 `admin`）和强密码 `ADMIN_PASSWORD`（必填，没有默认值）。
+同时设置 `ADMIN_USERNAME`（可选，默认 `admin`）和强密码 `ADMIN_PASSWORD`（必填，没有默认值）。管理员账号在第一次后台认证请求时自动种入数据库；`.env` 里改了 `ADMIN_PASSWORD` 后重启服务即生效（启动后按新密码重写凭据哈希）。本次升级会使旧的 JWT 会话 Cookie 失效，需要重新登录一次。
 
 ## Docker 部署
 

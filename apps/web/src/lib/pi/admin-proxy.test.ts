@@ -4,14 +4,26 @@ import { createServer, type Server } from "node:http";
 
 // Admin auth needs deterministic credentials; the LLM endpoint is a local mock.
 process.env.ADMIN_PASSWORD = "test-admin-password";
+process.env.ADMIN_USERNAME = "admin";
 process.env.ADMIN_SECRET = "test-admin-secret";
 process.env.SQLITE_DB_PATH = ":memory:";
 delete process.env.LLM_BASE_URL;
 delete process.env.LLM_API_KEY;
 delete process.env.LLM_MODEL;
 
-import { createSessionToken } from "@blog/core";
+import { ensureAdminUser, getAuth } from "@blog/core";
 import { POST as llmPost } from "../../pages/api/llm";
+
+await ensureAdminUser();
+const { headers: signInHeaders } = await getAuth().api.signInUsername({
+  body: { username: "admin", password: "test-admin-password" },
+  returnHeaders: true,
+});
+const COOKIE = signInHeaders
+  .getSetCookie()
+  .filter((entry) => entry.startsWith("better-auth.session_token="))
+  .map((entry) => entry.split(";")[0])
+  .join("; ");
 
 function sseChunk(delta: unknown, finishReason: string | null = null) {
   return `data: ${JSON.stringify({
@@ -46,10 +58,9 @@ test("POST /api/llm forwards through the pi runtime and returns the completion",
     server.close();
   });
 
-  const token = await createSessionToken();
   const request = new Request("https://example.com/api/llm", {
     method: "POST",
-    headers: { "content-type": "application/json", "x-admin-token": token },
+    headers: { "content-type": "application/json", cookie: COOKIE },
     body: JSON.stringify({
       baseUrl: `http://127.0.0.1:${port}/v1`,
       apiKey: "body-key",

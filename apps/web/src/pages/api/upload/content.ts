@@ -1,10 +1,10 @@
 import type { APIRoute } from "astro";
-import { denyAdminWrite } from "@blog/core";
+import { requireAdminSession } from "@blog/core";
 import { jsonResponse } from "@blog/core";
 import { readImageFormData, saveUploadedImage } from "./_shared";
 
 export const POST: APIRoute = async ({ request }) => {
-  const denied = await denyAdminWrite(request);
+  const denied = await requireAdminSession(request);
   if (denied) return denied;
 
   try {

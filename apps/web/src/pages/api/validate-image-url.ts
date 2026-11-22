@@ -1,7 +1,7 @@
 import type { APIRoute } from "astro";
 import { jsonResponse } from "@blog/core";
 import { imageUrlSyntaxSchema, imageUrlProtocolSchema } from "@blog/core";
-import { denyAdminWrite } from "@blog/core";
+import { requireAdminSession } from "@blog/core";
 
 const ALLOWED_TYPES = new Set([
   "image/jpeg",
@@ -15,7 +15,7 @@ const ALLOWED_TYPES = new Set([
 
 export const GET: APIRoute = async ({ request }) => {
   // Admin-only helper: performs server-side HEAD requests to arbitrary URLs.
-  const denied = await denyAdminWrite(request);
+  const denied = await requireAdminSession(request);
   if (denied) return denied;
 
   const url = new URL(request.url).searchParams.get("url") ?? "";

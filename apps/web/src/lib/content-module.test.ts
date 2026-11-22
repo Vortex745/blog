@@ -128,14 +128,13 @@ test("save treats a 200 response carrying an error body as a failure", async () 
   }
 });
 
-test("save puts the admin token and re-persists the server-normalized value on success", async () => {
+test("save posts JSON without a token header and re-persists the server-normalized value on success", async () => {
   const browser = stubBrowser();
   try {
     browser.respondWith({
       ok: true,
       body: { ok: true, articles: [{ id: "a1", updatedAt: "now" }] },
     });
-    browser.store.set("admin-token", "secret-token");
     const { store, hydrated, serverPersisted } = makeModule(browser);
 
     const result = await store.save([{ id: "a1" }]);
@@ -145,7 +144,8 @@ test("save puts the admin token and re-persists the server-normalized value on s
     assert.equal(browser.requests[0].url, "/api/articles");
     assert.equal(browser.requests[0].init.method, "PUT");
     const headers = browser.requests[0].init.headers as Record<string, string>;
-    assert.equal(headers["x-admin-token"], "secret-token");
+    assert.equal(headers["content-type"], "application/json");
+    assert.equal(headers["x-admin-token"], undefined, "sessions ride the same-origin cookie");
     assert.deepEqual(JSON.parse(browser.requests[0].init.body as string), {
       articles: [{ id: "a1" }],
     });
@@ -431,14 +431,13 @@ test("object mode save re-persists the server-normalized object on success", asy
       ok: true,
       body: { ok: true, about: { name: "陈", bio: "归一化", updatedAt: "now" } },
     });
-    browser.store.set("admin-token", "secret-token");
     const { store, serverPersisted, hydrated } = makeObjectModule(browser);
 
     const result = await store.save({ name: "陈", bio: "简介" });
 
     assert.equal(result, true);
     const headers = browser.requests[0].init.headers as Record<string, string>;
-    assert.equal(headers["x-admin-token"], "secret-token");
+    assert.equal(headers["x-admin-token"], undefined, "sessions ride the same-origin cookie");
     assert.deepEqual(JSON.parse(browser.requests[0].init.body as string), {
       about: { name: "陈", bio: "简介" },
     });
