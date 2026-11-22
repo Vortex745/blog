@@ -142,10 +142,16 @@ ADMIN_SECRET="<把上面命令输出的随机串粘贴到这里>"
 Linux 主机准备持久化目录，并允许容器的 `node` 用户（UID/GID 1000）读写：
 
 ```bash
-mkdir -p data data/agent public/uploads
-sudo chown -R 1000:1000 data public/uploads
+mkdir -p data data/agent apps/web/public/uploads
+sudo chown -R 1000:1000 data apps/web/public/uploads
 sudo chown 1000:1000 .env
 chmod 600 .env
+```
+
+从旧版本（Astro 单包布局）升级时，宿主机图片目录由 `./public/uploads` 变为 `./apps/web/public/uploads`，历史图片就地搬一次：
+
+```bash
+mv public/uploads/* apps/web/public/uploads/ 2>/dev/null || true
 ```
 
 Windows / Docker Desktop 可直接使用本地目录挂载，无需执行上述 Linux 权限命令。
@@ -180,7 +186,7 @@ Nginx 在博客健康检查通过后启动；单独重建博客容器后，可�
 | 宿主机路径         | 容器路径                       | 用途                                |
 | ------------------ | ------------------------------ | ----------------------------------- |
 | `./data`           | `/app/data`                    | SQLite 数据库及 WAL/SHM 文件        |
-| `./public/uploads` | `/app/apps/web/public/uploads` | 上传图片，由生产入口逐请求提供访问  |
+| `./apps/web/public/uploads` | `/app/apps/web/public/uploads` | 上传图片，由生产入口逐请求提供访问  |
 | `./.env`           | `/app/.env`                    | 管理员认证、AI 配置及后台设置持久化 |
 
 容器固定使用 `/app/data/blog.sqlite` 和 `/app/apps/web/public/uploads`，覆盖 `.env` 中的 `SQLITE_DB_PATH` 和 `UPLOAD_DIR`。生产入口（`apps/web/server.mjs`）把构建产物 `dist/client` 作为静态资源、`UPLOAD_DIR` 作为 /uploads 目录，运行时写入的图片文件即时可访问。如需沿用其他位置的数据，调整 Compose 的挂载源路径。备份时应同时保存数据库目录、图片目录和 `.env`；建议先停止服务再复制数据库目录。
