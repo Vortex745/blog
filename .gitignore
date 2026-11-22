@@ -1,6 +1,8 @@
 node_modules/
 dist/
 .astro/
+.output/
+.turbo/
 .vercel/
 .trae/
 data/*.sqlite
@@ -25,15 +27,19 @@ repomix-output.xml
 docs/
 test-results/
 playwright-report/
-core
-core.*
+# Core-dump files, root only (a bare `core` would also exclude packages/core).
+/core
+/core.*
 *.core
 *.dmp
 *.stackdump
 ci/runner-token.txt
 ci/.runner
 # Local placeholder assets restored
-# User-uploaded images (local storage)
+# User-uploaded images (local storage): the app dir for dev/runtime, the root
+# one because vitest runs from the workspace root (upload API falls back to
+# <cwd>/public/uploads when UPLOAD_DIR is unset at module load).
+apps/web/public/uploads/
 public/uploads/
 npm-debug.log*
 yarn-debug.log*

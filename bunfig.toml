@@ -1,0 +1,6 @@
+# Bun runtime/install configuration.
+# Install-script trust lives in package.json (`trustedDependencies`).
+# Hoisted layout keeps every dependency resolvable from the workspace root,
+# which the Docker runtime stage relies on (it copies /app/node_modules only).
+[install]
+linker = "hoisted"

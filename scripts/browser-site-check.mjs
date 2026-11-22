@@ -8,7 +8,7 @@
  * chat panel. Any page error or console error fails the run. Screenshots
  * land in screenshots/.
  *
- * Usage: node scripts/browser-site-check.mjs   (requires `npm run build` first)
+ * Usage: node scripts/browser-site-check.mjs   (requires `bun run build` first)
  */
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
@@ -47,13 +47,15 @@ await new Promise((resolve) => bridge.listen(0, "127.0.0.1", resolve));
 const bridgePort = bridge.address().port;
 
 const server = spawn(process.execPath, ["dist/server/entry.mjs"], {
+  // The built server resolves relative paths (dist/, uploads) from its cwd.
+  cwd: resolve("apps/web"),
   env: {
     ...process.env,
     NODE_ENV: "production",
     HOST: "127.0.0.1",
     PORT: String(PORT),
     SQLITE_DB_PATH: ":memory:",
-    UPLOAD_DIR: resolve("dist/client/uploads"),
+    UPLOAD_DIR: resolve("apps/web", "dist/client/uploads"),
     ADMIN_USERNAME: "admin",
     ADMIN_PASSWORD: "site-check-password",
     ADMIN_SECRET: "site-check-secret",

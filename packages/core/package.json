@@ -1,0 +1,19 @@
+{
+  "name": "@blog/core",
+  "version": "0.0.1",
+  "description": "框架无关领域层：内容存储、域类型、限流、鉴权、pi runtime 等服务端模块",
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./domain-types": "./src/domain-types.ts",
+    "./markdown": "./src/markdown.ts",
+    "./placeholder-images": "./src/placeholder-images.ts"
+  },
+  "dependencies": {
+    "@earendil-works/pi-ai": "1.4.0",
+    "better-sqlite3": "12.10.0",
+    "jose": "6.2.3"
+  }
+}

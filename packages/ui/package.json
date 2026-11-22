@@ -1,0 +1,23 @@
+{
+  "name": "@blog/ui",
+  "version": "0.0.1",
+  "description": "共享 React 组件：HeroOpening、GallerySort、use-media-query 等",
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./lib/gallery-sort": "./src/lib/gallery-sort.ts",
+    "./scripts/hero-opening": "./src/scripts/hero-opening.ts",
+    "./hooks/use-media-query": "./src/hooks/use-media-query.ts"
+  },
+  "dependencies": {
+    "@gsap/react": "2.1.2",
+    "glisse": "0.6.0",
+    "gsap": "3.15.0"
+  },
+  "peerDependencies": {
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  }
+}

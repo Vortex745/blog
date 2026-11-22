@@ -6,11 +6,12 @@ docker-compose*.yml
 node_modules
 dist
 .astro
+.output
 .vercel
 .scratch
 logs
 data
-public/uploads
+apps/web/public/uploads
 .env
 .env.*
 !.env.example
@@ -22,6 +23,11 @@ public/uploads
 .trae
 .planning
 .playwright-mcp
+.worktrees
+.zcode
+.code-review-graph
+info
+verification
 docs
 test-results
 playwright-report
@@ -38,6 +44,7 @@ repomix-output.xml
 *.sqlite
 *.sqlite-*
 *.db
-core
-core.*
+# Core-dump files, root only (a bare `core` would also exclude packages/core).
+/core
+/core.*
 *.dmp
