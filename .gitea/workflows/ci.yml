@@ -32,7 +32,7 @@ jobs:
       - name: Run tests, lint, format check and typecheck in Linux
         run: docker build --target test .
 
-      # Dockerfile `runtime` stage: astro build, prune to production deps, then load
+      # Dockerfile `runtime` stage: vite build, prune to production deps, then load
       # better-sqlite3 to prove the native module works in the runtime image.
       - name: Build production image and verify SQLite native modules
         run: docker build --target runtime --tag "changye-blog-ci:$COMMIT_SHA" .

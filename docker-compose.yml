@@ -14,7 +14,7 @@ services:
       PORT: "4321"
       # Container paths take precedence over paths in the mounted .env.
       SQLITE_DB_PATH: /app/data/blog.sqlite
-      UPLOAD_DIR: /app/apps/web/dist/client/uploads
+      UPLOAD_DIR: /app/apps/web/public/uploads
       # Agent sidecar (nanobot bridge) reachable only inside the compose network.
       AGENT_BRIDGE_URL: http://agent:8000
       AGENT_BRIDGE_TOKEN: ${AGENT_BRIDGE_TOKEN:-}
@@ -23,10 +23,11 @@ services:
       - type: bind
         source: ./data
         target: /app/data
-      # Astro standalone serves static files from apps/web/dist/client.
+      # server.mjs serves /uploads from this dir per-request: files written at
+      # runtime are visible immediately (no boot-time scan).
       - type: bind
         source: ./apps/web/public/uploads
-        target: /app/apps/web/dist/client/uploads
+        target: /app/apps/web/public/uploads
       # The admin UI writes AI settings here; Node reloads it on restart.
       # Mounted at the server cwd (WORKDIR /app/apps/web) so --env-file-if-exists
       # and env-writer both resolve it.

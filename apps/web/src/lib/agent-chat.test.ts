@@ -10,7 +10,7 @@ delete process.env.LLM_API_KEY;
 delete process.env.LLM_MODEL;
 delete process.env.AI_GATEWAY_API_KEY;
 
-import { POST as chatPost } from "../pages/api/ai/chat";
+import { POST as chatPost } from "../routes/api/ai/chat";
 import { retrieveSiteContext } from "@blog/core";
 
 type RouteContext = Parameters<typeof chatPost>[0];

@@ -11,12 +11,12 @@ process.env.SQLITE_DB_PATH = ":memory:";
 process.env.UPLOAD_DIR = mkdtempSync(join(tmpdir(), "blog-upload-test-"));
 
 import { ensureAdminUser, getAuth } from "@blog/core";
-import { GET as articlesGet, PUT as articlesPut } from "../pages/api/articles";
-import { GET as projectsGet, PUT as projectsPut } from "../pages/api/projects";
-import { GET as aboutGet, PUT as aboutPut } from "../pages/api/about";
-import { GET as homeGet, PUT as homePut } from "../pages/api/home";
-import { PUT as galleryPut } from "../pages/api/gallery";
-import { POST as uploadContentPost } from "../pages/api/upload/content";
+import { GET as articlesGet, PUT as articlesPut } from "../routes/api/articles";
+import { GET as projectsGet, PUT as projectsPut } from "../routes/api/projects";
+import { GET as aboutGet, PUT as aboutPut } from "../routes/api/about";
+import { GET as homeGet, PUT as homePut } from "../routes/api/home";
+import { PUT as galleryPut } from "../routes/api/gallery";
+import { POST as uploadContentPost } from "../routes/api/upload/content";
 
 await ensureAdminUser();
 const { headers } = await getAuth().api.signInUsername({

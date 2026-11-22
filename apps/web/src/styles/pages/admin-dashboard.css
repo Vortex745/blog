@@ -1,0 +1,76 @@
+/* Ported from pages/admin/index.astro <style> block — scoped under `.admin-main[data-admin-module="dashboard"]`. */
+.admin-main[data-admin-module="dashboard"] .admin-dashboard {
+  max-width: 960px;
+}
+
+.admin-main[data-admin-module="dashboard"] .admin-page-title {
+  font-family: var(--font-display);
+  font-size: 32px;
+  font-weight: 700;
+  color: #181c23;
+  margin-bottom: 8px;
+}
+
+.admin-main[data-admin-module="dashboard"] .admin-page-desc {
+  font-size: 15px;
+  color: #717785;
+  margin-bottom: 32px;
+}
+
+.admin-main[data-admin-module="dashboard"] .admin-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 16px;
+}
+
+.admin-main[data-admin-module="dashboard"] .admin-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 20px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.6);
+  border: 1px solid rgba(255, 255, 255, 0.6);
+  backdrop-filter: blur(24px);
+  text-decoration: none;
+  transition:
+    background-color 0.2s cubic-bezier(0.23, 1, 0.32, 1),
+    box-shadow 0.2s cubic-bezier(0.23, 1, 0.32, 1),
+    transform 0.15s cubic-bezier(0.23, 1, 0.32, 1);
+  transform: scale(1) translateY(0);
+}
+
+.admin-main[data-admin-module="dashboard"] .admin-card:hover {
+  background: rgba(255, 255, 255, 0.9);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.06);
+  transform: translateY(-2px);
+}
+
+.admin-main[data-admin-module="dashboard"] .admin-card:active {
+  transform: scale(0.98) translateY(0);
+}
+
+.admin-main[data-admin-module="dashboard"] .admin-card-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: rgba(0, 89, 181, 0.08);
+  color: #0059b5;
+  flex-shrink: 0;
+}
+
+.admin-main[data-admin-module="dashboard"] .admin-card-body h3 {
+  font-size: 15px;
+  font-weight: 600;
+  color: #181c23;
+  margin-bottom: 4px;
+}
+
+.admin-main[data-admin-module="dashboard"] .admin-card-body p {
+  font-size: 13px;
+  color: #717785;
+  line-height: 1.4;
+}

@@ -23,13 +23,10 @@ RUN bun install --frozen-lockfile
 COPY . .
 
 # CI can verify the application independently of the production build.
-# The gate is tests AND lint AND format AND typecheck (AGENTS.md contract).
-# astro sync generates apps/web/.astro/types.d.ts, which the typecheck needs in
-# a clean checkout (absent locally it only passed because a dev/build had run);
-# the root tsconfig covers apps/web/src and packages/*/src.
+# The gate is tests AND lint AND format AND typecheck (AGENTS.md contract);
+# the root tsconfig covers apps/web/src (routes + routeTree.gen.ts) and packages/*/src.
 FROM dependencies AS test
 RUN bun run lint && bun run fmt:check && bun run test \
-    && cd apps/web && bun x astro sync && cd ../.. \
     && bun run typecheck
 
 FROM dependencies AS build
@@ -47,14 +44,15 @@ ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     PORT=4321 \
     SQLITE_DB_PATH=/app/data/blog.sqlite \
-    UPLOAD_DIR=/app/apps/web/dist/client/uploads
+    UPLOAD_DIR=/app/apps/web/public/uploads
 
 COPY --from=prod-deps --chown=node:node /app/package.json ./package.json
 COPY --from=prod-deps --chown=node:node /app/node_modules ./node_modules
 COPY --from=build --chown=node:node /app/apps/web/dist ./apps/web/dist
+COPY --from=build --chown=node:node /app/apps/web/server.mjs ./apps/web/server.mjs
 COPY --from=build --chown=node:node /app/apps/web/package.json ./apps/web/package.json
-RUN mkdir -p /app/data /app/apps/web/dist/client/uploads \
-    && chown node:node /app/data /app/apps/web/dist/client/uploads
+RUN mkdir -p /app/data /app/apps/web/public/uploads \
+    && chown node:node /app/data /app/apps/web/public/uploads
 
 USER node
 WORKDIR /app/apps/web
@@ -64,4 +62,6 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
 
 # Reload the mounted .env on every restart, including changes saved by the admin UI.
 # The compose file binds the host .env at /app/apps/web/.env (the server cwd).
-CMD ["node", "--env-file-if-exists=.env", "dist/server/entry.mjs"]
+# server.mjs wraps the built Start fetch handler (dist/server/server.js) with
+# static serving for dist/client and the uploads dir, then runs it on srvx.
+CMD ["node", "--env-file-if-exists=.env", "server.mjs"]

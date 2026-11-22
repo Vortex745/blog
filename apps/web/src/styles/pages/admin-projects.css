@@ -1,0 +1,809 @@
+/* Ported from pages/admin/projects.astro <style> block — scoped under `.admin-main[data-admin-module="projects"]`. */
+.admin-main[data-admin-module="projects"] .admin-page-header {
+  margin-bottom: 24px;
+}
+
+.admin-main[data-admin-module="projects"] .admin-page-title {
+  font-family: var(--font-display);
+  font-size: 28px;
+  font-weight: 700;
+  color: #181c23;
+  margin-bottom: 6px;
+}
+
+.admin-main[data-admin-module="projects"] .admin-page-desc {
+  font-size: 15px;
+  color: #717785;
+}
+
+.admin-main[data-admin-module="projects"] .toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.admin-main[data-admin-module="projects"] .btn-primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 20px;
+  border-radius: 12px;
+  border: none;
+  background: #0059b5;
+  color: #ffffff;
+  font-family: var(--font-body);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color 0.2s cubic-bezier(0.23, 1, 0.32, 1),
+    transform 0.15s cubic-bezier(0.23, 1, 0.32, 1);
+  transform: scale(1);
+}
+
+.admin-main[data-admin-module="projects"] .btn-primary:hover {
+  background: #004a94;
+}
+
+.admin-main[data-admin-module="projects"] .btn-primary:active {
+  transform: scale(0.97);
+}
+
+.admin-main[data-admin-module="projects"] .btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  padding: 10px 18px;
+  border-radius: 12px;
+  border: 1px solid rgba(193, 198, 214, 0.5);
+  background: rgba(255, 255, 255, 0.6);
+  color: #414753;
+  font-family: var(--font-body);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color 0.2s cubic-bezier(0.23, 1, 0.32, 1),
+    border-color 0.2s cubic-bezier(0.23, 1, 0.32, 1),
+    color 0.2s cubic-bezier(0.23, 1, 0.32, 1),
+    transform 0.15s cubic-bezier(0.23, 1, 0.32, 1);
+  transform: scale(1);
+}
+
+.admin-main[data-admin-module="projects"] .btn-secondary:hover {
+  background: rgba(255, 255, 255, 0.9);
+  border-color: rgba(113, 119, 133, 0.4);
+  color: #181c23;
+}
+
+.admin-main[data-admin-module="projects"] .btn-secondary:active {
+  transform: scale(0.97);
+}
+
+.admin-main[data-admin-module="projects"] .toolbar-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  border: none;
+  background: #f4f6fa;
+  color: #414753;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease;
+}
+
+.admin-main[data-admin-module="projects"] .toolbar-btn:hover {
+  background: #e8ebf0;
+}
+
+.admin-main[data-admin-module="projects"] .toolbar-btn-polish {
+  color: #7c3aed;
+  background: rgba(124, 58, 237, 0.08);
+}
+
+.admin-main[data-admin-module="projects"] .toolbar-btn-polish:hover {
+  background: rgba(124, 58, 237, 0.15);
+  color: #6d28d9;
+}
+
+.admin-main[data-admin-module="projects"] .editor-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.admin-main[data-admin-module="projects"] .editor-actions {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.admin-main[data-admin-module="projects"] .toolbar-divider {
+  width: 1px;
+  height: 20px;
+  background: rgba(193, 198, 214, 0.6);
+  margin: 0 4px;
+}
+
+.admin-main[data-admin-module="projects"] .save-status {
+  font-size: 14px;
+  color: #717785;
+  transition:
+    opacity 0.3s cubic-bezier(0.23, 1, 0.32, 1),
+    color 0.3s cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.admin-main[data-admin-module="projects"] .save-status.is-success {
+  color: #0d8a4f;
+}
+
+.admin-main[data-admin-module="projects"] .save-status.is-error {
+  color: #b91c1c;
+}
+
+.admin-main[data-admin-module="projects"] .save-status.is-info {
+  color: #0059b5;
+}
+
+.admin-main[data-admin-module="projects"] .admin-toast {
+  position: fixed;
+  top: 24px;
+  left: 50%;
+  z-index: 2000;
+  transform: translate(-50%, -8px);
+  opacity: 0;
+  pointer-events: none;
+  min-width: 180px;
+  max-width: min(420px, calc(100vw - 32px));
+  padding: 10px 16px;
+  --floor: 0.9;
+  border-radius: 12px;
+  border: 1px solid rgba(193, 198, 214, 0.55);
+  color: #181c23;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+  text-align: center;
+  transition:
+    opacity 0.15s cubic-bezier(0.23, 1, 0.32, 1),
+    transform 0.15s cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.admin-main[data-admin-module="projects"] .admin-toast.is-visible {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.admin-main[data-admin-module="projects"] .admin-toast.is-success {
+  color: #036b4c;
+  border-color: rgba(13, 138, 79, 0.22);
+}
+
+.admin-main[data-admin-module="projects"] .admin-toast.is-error {
+  color: #b91c1c;
+  border-color: rgba(185, 28, 28, 0.22);
+}
+
+.admin-main[data-admin-module="projects"] .admin-toast.is-info {
+  color: #0059b5;
+  border-color: rgba(0, 89, 181, 0.22);
+}
+
+/* Section */
+.admin-main[data-admin-module="projects"] .form-section {
+  background: rgba(255, 255, 255, 0.6);
+  backdrop-filter: blur(24px);
+  border: 1px solid rgba(255, 255, 255, 0.6);
+  border-radius: 20px;
+  padding: 24px;
+  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.03);
+}
+
+.admin-main[data-admin-module="projects"] .section-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.admin-main[data-admin-module="projects"] .section-title {
+  font-size: 18px;
+  font-weight: 600;
+  color: #181c23;
+}
+
+.admin-main[data-admin-module="projects"] .section-badge {
+  padding: 3px 10px;
+  border-radius: 8px;
+  background: rgba(0, 89, 181, 0.08);
+  color: #0059b5;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+/* Project list */
+.admin-main[data-admin-module="projects"] .article-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.admin-main[data-admin-module="projects"] .empty-state {
+  text-align: center;
+  padding: 48px 20px;
+  color: #a0a8b8;
+  font-size: 14px;
+}
+
+/* Modal */
+.admin-main[data-admin-module="projects"] .modal {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  pointer-events: none;
+  visibility: hidden;
+  transition:
+    opacity 0.2s cubic-bezier(0.23, 1, 0.32, 1),
+    visibility 0s linear 0.2s;
+}
+
+.admin-main[data-admin-module="projects"] .modal.is-open {
+  opacity: 1;
+  pointer-events: auto;
+  visibility: visible;
+  transition:
+    opacity 0.2s cubic-bezier(0.23, 1, 0.32, 1),
+    visibility 0s linear 0s;
+}
+
+.admin-main[data-admin-module="projects"] .modal-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.25);
+  backdrop-filter: blur(4px);
+}
+
+.admin-main[data-admin-module="projects"] .modal-panel {
+  position: relative;
+  width: 100%;
+  max-width: 640px;
+  max-height: 90vh;
+  overflow-y: auto;
+  margin: 20px;
+  padding: 28px;
+  --floor: 0.85;
+  border: 1px solid rgba(255, 255, 255, 0.6);
+  border-radius: 24px;
+  transform: translateY(12px) scale(0.96);
+  transition: transform 0.3s cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.admin-main[data-admin-module="projects"] .modal.is-open .modal-panel {
+  transform: translateY(0) scale(1);
+}
+
+.admin-main[data-admin-module="projects"] .modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 20px;
+}
+
+.admin-main[data-admin-module="projects"] .modal-title {
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 700;
+  color: #181c23;
+}
+
+.admin-main[data-admin-module="projects"] .btn-close {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  transition:
+    background-color 0.15s cubic-bezier(0.23, 1, 0.32, 1),
+    transform 0.12s cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.admin-main[data-admin-module="projects"] .btn-close:active {
+  transform: scale(0.92);
+}
+
+/* Form */
+.admin-main[data-admin-module="projects"] .admin-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.admin-main[data-admin-module="projects"] .field-row {
+  display: grid;
+  grid-template-columns: 2fr 1fr;
+  gap: 16px;
+  align-items: start;
+}
+
+.admin-main[data-admin-module="projects"] .field-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.admin-main[data-admin-module="projects"] .field-label {
+  font-size: 14px;
+  font-weight: 500;
+  color: #181c23;
+}
+
+.admin-main[data-admin-module="projects"] .field-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.admin-main[data-admin-module="projects"] .required {
+  color: #b91c1c;
+}
+
+.admin-main[data-admin-module="projects"] .field-input {
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(193, 198, 214, 0.5);
+  background: rgba(255, 255, 255, 0.7);
+  font-family: var(--font-body);
+  font-size: 14px;
+  color: #181c23;
+  outline: none;
+  transition:
+    border-color 0.2s cubic-bezier(0.23, 1, 0.32, 1),
+    box-shadow 0.2s cubic-bezier(0.23, 1, 0.32, 1),
+    transform 0.12s cubic-bezier(0.23, 1, 0.32, 1);
+  box-sizing: border-box;
+  transform: scale(1);
+}
+
+.admin-main[data-admin-module="projects"] .field-input:active {
+  transform: scale(0.995);
+}
+
+.admin-main[data-admin-module="projects"] .field-input:focus {
+  border-color: #0059b5;
+  box-shadow: 0 0 0 3px rgba(0, 89, 181, 0.1);
+}
+
+.admin-main[data-admin-module="projects"] select.field-input {
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23717785' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  padding-right: 36px;
+}
+
+.admin-main[data-admin-module="projects"] .field-textarea {
+  resize: vertical;
+  min-height: 80px;
+  line-height: 1.6;
+  font-family: var(--font-editor);
+}
+
+.admin-main[data-admin-module="projects"] .field-hint {
+  font-size: 12px;
+  color: #717785;
+}
+
+.admin-main[data-admin-module="projects"] .field-hint-inline {
+  font-size: 12px;
+  font-weight: 400;
+  color: #a0a5b1;
+}
+
+.admin-main[data-admin-module="projects"] .tag-input-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border: 1px solid rgba(193, 198, 214, 0.5);
+  border-radius: 12px;
+  padding: 10px 12px;
+  background: rgba(255, 255, 255, 0.7);
+  box-sizing: border-box;
+}
+
+.admin-main[data-admin-module="projects"] .tag-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.admin-main[data-admin-module="projects"] .tag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: rgba(0, 89, 181, 0.08);
+  color: #0059b5;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.admin-main[data-admin-module="projects"] .tag-remove {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  border: none;
+  background: transparent;
+  color: #0059b5;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+
+.admin-main[data-admin-module="projects"] .tag-remove:hover {
+  background: rgba(0, 89, 181, 0.15);
+}
+
+.admin-main[data-admin-module="projects"] .tag-input {
+  width: 100%;
+  border: none;
+  outline: none;
+  padding: 4px 0;
+  background: transparent;
+  color: #181c23;
+  font-family: var(--font-body);
+  font-size: 14px;
+}
+
+.admin-main[data-admin-module="projects"] .tag-input::placeholder {
+  color: #a0a5b1;
+}
+
+.admin-main[data-admin-module="projects"] .form-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-top: 4px;
+}
+
+.admin-main[data-admin-module="projects"] .btn-small {
+  padding: 6px 12px;
+  font-size: 13px;
+  min-height: 32px;
+}
+
+.admin-main[data-admin-module="projects"] .polish-options {
+  margin-top: 8px;
+  padding: 16px;
+  background: rgba(244, 246, 250, 0.72);
+  border: 1px solid rgba(124, 58, 237, 0.2);
+  border-radius: 12px;
+}
+
+.admin-main[data-admin-module="projects"] .polish-options.hidden,
+.admin-main[data-admin-module="projects"] .polish-diff.hidden {
+  display: none;
+}
+
+.admin-main[data-admin-module="projects"] .polish-options-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.admin-main[data-admin-module="projects"] .polish-presets {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.admin-main[data-admin-module="projects"] .polish-preset {
+  padding: 5px 12px;
+  border: 1px solid rgba(193, 198, 214, 0.6);
+  border-radius: 6px;
+  background: #fff;
+  color: #414753;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color 150ms var(--admin-ease-out),
+    color 150ms var(--admin-ease-out),
+    border-color 150ms var(--admin-ease-out),
+    transform 150ms var(--admin-ease-out);
+}
+
+.admin-main[data-admin-module="projects"] .polish-preset:active {
+  transform: scale(0.97);
+}
+
+.admin-main[data-admin-module="projects"] .polish-preset:hover {
+  border-color: #7c3aed;
+  color: #7c3aed;
+}
+
+.admin-main[data-admin-module="projects"] .polish-preset.active {
+  background: #7c3aed;
+  color: #fff;
+  border-color: #7c3aed;
+}
+
+.admin-main[data-admin-module="projects"] .polish-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-left: auto;
+}
+
+.admin-main[data-admin-module="projects"] .polish-custom-prompt {
+  margin-bottom: 8px;
+}
+
+.admin-main[data-admin-module="projects"] .polish-status {
+  font-size: 13px;
+  min-height: 18px;
+}
+
+.admin-main[data-admin-module="projects"] .polish-status.is-success {
+  color: #059669;
+}
+
+.admin-main[data-admin-module="projects"] .polish-status.is-error {
+  color: #dc2626;
+}
+
+.admin-main[data-admin-module="projects"] .polish-status.is-info {
+  color: #0059b5;
+}
+
+.admin-main[data-admin-module="projects"] .diff-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 10px 0;
+  padding-bottom: 8px;
+  border-bottom: 1px solid rgba(193, 198, 214, 0.35);
+}
+
+.admin-main[data-admin-module="projects"] .diff-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: #414753;
+}
+
+.admin-main[data-admin-module="projects"] .diff-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.admin-main[data-admin-module="projects"] .diff-content {
+  display: flex;
+  gap: 12px;
+}
+
+.admin-main[data-admin-module="projects"] .diff-section {
+  flex: 1;
+  min-width: 0;
+}
+
+.admin-main[data-admin-module="projects"] .diff-section-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: #717785;
+  margin-bottom: 6px;
+}
+
+.admin-main[data-admin-module="projects"] .diff-pre {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+  padding: 12px;
+  border-radius: 8px;
+  margin: 0;
+}
+
+.admin-main[data-admin-module="projects"] .diff-new {
+  background: rgba(5, 150, 105, 0.06);
+  border: 1px solid rgba(5, 150, 105, 0.2);
+  color: #065f46;
+}
+
+.admin-main[data-admin-module="projects"] .diff-old {
+  background: rgba(220, 38, 38, 0.04);
+  border: 1px solid rgba(220, 38, 38, 0.15);
+  color: #991b1b;
+}
+
+/* Image Upload */
+.admin-main[data-admin-module="projects"] .image-upload-wrap {
+  position: relative;
+}
+
+.admin-main[data-admin-module="projects"] .image-upload-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  z-index: 2;
+}
+
+.admin-main[data-admin-module="projects"] .image-preview-area {
+  position: relative;
+  border-radius: 16px;
+  border: 2px dashed rgba(193, 198, 214, 0.6);
+  background: rgba(255, 255, 255, 0.5);
+  min-height: 160px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  transition:
+    border-color 0.2s cubic-bezier(0.23, 1, 0.32, 1),
+    background-color 0.2s cubic-bezier(0.23, 1, 0.32, 1),
+    transform 0.2s cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.admin-main[data-admin-module="projects"] .image-preview-area.is-dragover {
+  border-color: #0059b5;
+  background: rgba(0, 89, 181, 0.04);
+  transform: scale(1.01);
+}
+
+.admin-main[data-admin-module="projects"] .image-upload-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  color: #717785;
+  pointer-events: none;
+}
+
+.admin-main[data-admin-module="projects"] .admin-placeholder-art {
+  width: min(180px, 72%);
+  aspect-ratio: 16 / 10;
+  object-fit: cover;
+  border-radius: 12px;
+  box-shadow: 0 10px 30px rgba(24, 28, 35, 0.08);
+}
+
+.admin-main[data-admin-module="projects"] .image-upload-placeholder span {
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.admin-main[data-admin-module="projects"] .image-upload-placeholder small {
+  font-size: 12px;
+  color: #a0a5b1;
+}
+
+.admin-main[data-admin-module="projects"] .image-preview {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: none;
+  border-radius: 4px;
+}
+
+.admin-main[data-admin-module="projects"] .cover-progress {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+  padding: 12px;
+  background: #f8f9fa;
+  border-radius: 6px;
+  transition: opacity 0.3s;
+}
+
+.admin-main[data-admin-module="projects"] .cover-progress.hidden {
+  opacity: 0;
+  pointer-events: none;
+  display: none;
+}
+
+.admin-main[data-admin-module="projects"] .progress-bar {
+  flex: 1;
+  height: 6px;
+  background: #e9ecef;
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.admin-main[data-admin-module="projects"] .progress-fill {
+  height: 100%;
+  background: var(--admin-primary);
+  width: 0%;
+  transition: width 0.3s ease;
+}
+
+.admin-main[data-admin-module="projects"] .progress-text {
+  font-size: 13px;
+  color: #495057;
+  font-variant-numeric: tabular-nums;
+  min-width: 36px;
+  text-align: right;
+}
+
+.admin-main[data-admin-module="projects"] .btn-remove-image {
+  display: none;
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  border: none;
+  background: rgba(255, 255, 255, 0.9);
+  color: #717785;
+  cursor: pointer;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+  transition:
+    background-color 0.15s cubic-bezier(0.23, 1, 0.32, 1),
+    color 0.15s cubic-bezier(0.23, 1, 0.32, 1),
+    transform 0.12s cubic-bezier(0.23, 1, 0.32, 1);
+  z-index: 3;
+}
+
+.admin-main[data-admin-module="projects"] .btn-remove-image:hover {
+  background: #fff;
+  color: #b91c1c;
+}
+
+.admin-main[data-admin-module="projects"] .btn-remove-image:active {
+  transform: scale(0.92);
+}
+
+@media (max-width: 640px) {
+  .admin-main[data-admin-module="projects"] .field-row {
+    grid-template-columns: 1fr;
+  }
+
+  .admin-main[data-admin-module="projects"] .diff-content {
+    flex-direction: column;
+  }
+
+  .admin-main[data-admin-module="projects"] .polish-actions {
+    margin-left: 0;
+  }
+
+  .admin-main[data-admin-module="projects"] .modal-panel {
+    margin: 12px;
+    padding: 20px;
+    border-radius: 20px;
+  }
+}
+
+.admin-main[data-admin-module="projects"] .glass .field-hint,
+.admin-main[data-admin-module="projects"] .glass .field-hint-inline {
+  color: var(--ink-2);
+}
+
+.admin-main[data-admin-module="projects"] .glass .tag-input::placeholder {
+  color: var(--ink-2);
+}
+
+.admin-main[data-admin-module="projects"] .glass .polish-status.is-success {
+  color: #036b4c;
+}

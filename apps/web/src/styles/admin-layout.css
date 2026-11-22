@@ -1,0 +1,488 @@
+/* Ported from layouts/AdminLayout.astro <style> block. */
+.admin-body {
+  margin: 0;
+  padding: 0;
+  background: #f4f6fa;
+  font-family: var(--font-body);
+  color: #181c23;
+  min-height: 100vh;
+}
+.admin-shell {
+  display: flex;
+  min-height: 100vh;
+  --admin-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --admin-ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --admin-duration-fast: 120ms;
+  --admin-duration-standard: 180ms;
+}
+/* Disable Astro's default root crossfade.
+   * GSAP fully manages the page entrance and exit animations via
+   * the astro:before-preparation and astro:page-load events. */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+}
+.admin-sidebar {
+  width: 220px;
+  flex-shrink: 0;
+  background: rgba(255, 255, 255, 0.7);
+  backdrop-filter: blur(40px);
+  border-right: 1px solid rgba(193, 198, 214, 0.4);
+  display: flex;
+  flex-direction: column;
+  padding: 24px 0;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+}
+.admin-sidebar-header {
+  padding: 0 20px 24px;
+  border-bottom: 1px solid rgba(193, 198, 214, 0.3);
+  margin-bottom: 12px;
+}
+.admin-logo {
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 700;
+  color: #181c23;
+  text-decoration: none;
+  letter-spacing: -0.02em;
+}
+.admin-badge {
+  display: inline-block;
+  margin-top: 6px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: rgba(0, 89, 181, 0.08);
+  color: #0059b5;
+  font-size: 12px;
+  font-weight: 500;
+}
+.admin-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0 12px;
+  flex: 1;
+  position: relative;
+}
+.nav-pill {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  border-radius: 10px;
+  background: rgba(0, 89, 181, 0.08);
+  box-shadow:
+    inset 0 0 0 1px rgba(0, 89, 181, 0.05),
+    0 4px 16px rgba(0, 89, 181, 0.08);
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate3d(0, 0, 0);
+  transform-origin: 50% 50%;
+  backface-visibility: hidden;
+  will-change: transform, opacity;
+}
+.admin-nav-link {
+  display: flex;
+  align-items: center;
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 500;
+  color: #414753;
+  text-decoration: none;
+  position: relative;
+  z-index: 1;
+  transition:
+    color var(--admin-duration-standard) var(--admin-ease-out),
+    transform var(--admin-duration-fast) var(--admin-ease-out);
+  transform: scale(1);
+  transform-origin: 50% 50%;
+}
+@media (hover: hover) and (pointer: fine) {
+  .admin-nav-link:hover {
+    color: #181c23;
+  }
+}
+.admin-nav-link.is-active {
+  color: #0059b5;
+}
+.admin-nav-link:active {
+  transform: scale(0.97);
+}
+.admin-sidebar-footer {
+  padding: 16px 20px 0;
+  border-top: 1px solid rgba(193, 198, 214, 0.3);
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.admin-logout-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 0;
+  background: none;
+  border: none;
+  font-family: var(--font-body);
+  font-size: 13px;
+  font-weight: 500;
+  color: #717785;
+  cursor: pointer;
+  transition:
+    color var(--admin-duration-standard) var(--admin-ease-out),
+    transform var(--admin-duration-fast) var(--admin-ease-out);
+  transform: scale(1);
+}
+.admin-logout-btn:hover {
+  color: #b91c1c;
+}
+.admin-logout-btn:active {
+  transform: scale(0.97);
+}
+.admin-back-link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  color: #717785;
+  text-decoration: none;
+  transition:
+    color var(--admin-duration-standard) var(--admin-ease-out),
+    transform var(--admin-duration-fast) var(--admin-ease-out);
+  transform: scale(1);
+}
+.admin-back-link:hover {
+  color: #181c23;
+}
+.admin-back-link:active {
+  transform: scale(0.97);
+}
+.admin-main {
+  flex: 1;
+  padding: 32px 40px;
+  overflow-y: auto;
+  contain: inline-size;
+  /* will-change removed: opacity-only view-transitions do NOT
+     * need a permanent compositor layer on admin-main.
+     * Promoting it permanently wastes GPU memory every page load. */
+}
+.admin-main > .form-section,
+.admin-main > .admin-card,
+.admin-main .project-card,
+.admin-main .article-card,
+.admin-main .gallery-card {
+  /* content-visibility:auto removed: it causes repeated intrinsic-size
+     * recalculations on every page-transition repaint, fighting
+     * GSAP's entrance animations and adding jank. */
+}
+.markdown-renderer {
+  display: grid;
+  gap: 10px;
+}
+.markdown-renderer-tabs {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  padding: 3px;
+  border: 1px solid rgba(193, 198, 214, 0.5);
+  border-radius: 10px;
+  background: rgba(244, 246, 250, 0.8);
+}
+.markdown-renderer-tab {
+  min-height: 30px;
+  padding: 5px 14px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: #414753;
+  font-family: var(--font-body);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color var(--admin-duration-fast) var(--admin-ease-out),
+    color var(--admin-duration-fast) var(--admin-ease-out);
+}
+.markdown-renderer-tab.is-active {
+  background: #fff;
+  color: #0059b5;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
+}
+.markdown-renderer-pane[hidden] {
+  display: none;
+}
+.markdown-renderer-preview {
+  min-height: 220px;
+  max-height: 520px;
+  overflow: auto;
+  box-sizing: border-box;
+  padding: 16px 18px;
+  border: 1px solid rgba(193, 198, 214, 0.5);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.76);
+  color: #181c23;
+  font-family: var(--font-body);
+  font-size: 14px;
+  line-height: 1.7;
+}
+.markdown-renderer-preview > *:first-child {
+  margin-top: 0;
+}
+.markdown-renderer-preview > *:last-child {
+  margin-bottom: 0;
+}
+.markdown-renderer-preview h1,
+.markdown-renderer-preview h2,
+.markdown-renderer-preview h3,
+.markdown-renderer-preview h4 {
+  margin: 1.2em 0 0.45em;
+  color: #181c23;
+  font-family: var(--font-display);
+  font-weight: 650;
+  line-height: 1.25;
+  letter-spacing: 0;
+}
+.markdown-renderer-preview h1 {
+  font-size: 24px;
+}
+.markdown-renderer-preview h2 {
+  font-size: 20px;
+}
+.markdown-renderer-preview h3 {
+  font-size: 17px;
+}
+.markdown-renderer-preview h4 {
+  font-size: 15px;
+}
+.markdown-renderer-preview p,
+.markdown-renderer-preview ul,
+.markdown-renderer-preview ol,
+.markdown-renderer-preview blockquote,
+.markdown-renderer-preview pre,
+.markdown-renderer-preview figure,
+.markdown-renderer-preview table {
+  margin: 0 0 14px;
+}
+.markdown-renderer-preview ul,
+.markdown-renderer-preview ol {
+  padding-left: 22px;
+}
+.markdown-renderer-preview li + li {
+  margin-top: 4px;
+}
+.markdown-renderer-preview a {
+  color: #0059b5;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.markdown-renderer-preview blockquote {
+  padding: 10px 14px;
+  border-left: 3px solid #0059b5;
+  border-radius: 8px;
+  background: rgba(0, 89, 181, 0.06);
+  color: #414753;
+}
+.markdown-renderer-preview code {
+  padding: 2px 5px;
+  border-radius: 5px;
+  background: rgba(0, 0, 0, 0.06);
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+}
+.markdown-renderer-preview pre {
+  padding: 14px;
+  overflow: auto;
+  border-radius: 10px;
+  background: #181c23;
+  color: #f8fafc;
+}
+.markdown-renderer-preview pre code {
+  padding: 0;
+  background: transparent;
+  color: inherit;
+}
+.markdown-renderer-preview img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: 10px;
+}
+.markdown-table-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.markdown-renderer-preview table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.markdown-renderer-preview th,
+.markdown-renderer-preview td {
+  padding: 8px 10px;
+  border: 1px solid rgba(193, 198, 214, 0.55);
+  text-align: left;
+  vertical-align: top;
+}
+.markdown-renderer-preview th {
+  background: rgba(244, 246, 250, 0.9);
+  font-weight: 600;
+}
+.markdown-preview-empty {
+  color: #717785;
+}
+@media (max-width: 768px) {
+  .admin-sidebar {
+    display: none;
+  }
+  .admin-main {
+    padding: 24px;
+  }
+}
+
+/* ===== Global Glass Confirm Dialog ===== */
+.admin-dialog {
+  position: fixed;
+  inset: 0;
+  z-index: 3000;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+.admin-dialog.is-open {
+  display: flex;
+}
+.admin-dialog-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.35);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  opacity: 0;
+  transition: opacity 0.25s cubic-bezier(0.23, 1, 0.32, 1);
+}
+.admin-dialog.is-open .admin-dialog-backdrop {
+  opacity: 1;
+}
+.admin-dialog-panel {
+  position: relative;
+  --floor: 0.82;
+  border: 1px solid rgba(255, 255, 255, 0.6);
+  border-radius: 20px;
+  width: 100%;
+  max-width: 420px;
+  overflow: hidden;
+  transform: scale(0.92) translateY(12px);
+  opacity: 0;
+  transition:
+    transform 0.3s cubic-bezier(0.23, 1, 0.32, 1),
+    opacity 0.3s cubic-bezier(0.23, 1, 0.32, 1);
+  will-change: transform, opacity;
+}
+.admin-dialog.is-open .admin-dialog-panel {
+  transform: scale(1) translateY(0);
+  opacity: 1;
+}
+.admin-dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 18px 22px 10px;
+}
+.admin-dialog-title {
+  font-family: var(--font-display);
+  font-size: 1.1rem;
+  font-weight: 600;
+  color: #181c23;
+  margin: 0;
+}
+.admin-dialog-close {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  border: none;
+  background: rgba(0, 0, 0, 0.05);
+  color: #717785;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease;
+}
+.admin-dialog-close:hover {
+  background: rgba(0, 0, 0, 0.1);
+  color: #181c23;
+}
+.admin-dialog-body {
+  padding: 8px 22px 18px;
+  font-size: 14px;
+  line-height: 1.6;
+  color: #414753;
+  white-space: pre-line;
+}
+.admin-dialog-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 14px 22px 18px;
+  border-top: 1px solid rgba(193, 198, 214, 0.35);
+  background: rgba(244, 246, 250, 0.45);
+}
+.btn-dialog {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 9px 18px;
+  border-radius: 10px;
+  font-family: var(--font-body);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color 150ms var(--admin-ease-out),
+    color 150ms var(--admin-ease-out),
+    border-color 150ms var(--admin-ease-out),
+    transform 150ms var(--admin-ease-out);
+  min-height: 36px;
+  border: 1px solid transparent;
+}
+.btn-dialog-secondary {
+  background: rgba(255, 255, 255, 0.7);
+  color: #414753;
+  border-color: rgba(193, 198, 214, 0.5);
+}
+.btn-dialog-secondary:hover {
+  background: #fff;
+  border-color: rgba(193, 198, 214, 0.8);
+  color: #181c23;
+}
+.btn-dialog-primary {
+  background: #0059b5;
+  color: #fff;
+  border-color: #0059b5;
+}
+.btn-dialog-primary:hover {
+  background: #004a94;
+  border-color: #004a94;
+}
+.btn-dialog:active {
+  transform: scale(0.97);
+}
+@media (max-width: 480px) {
+  .admin-dialog-panel {
+    border-radius: 16px;
+  }
+  .admin-dialog-footer {
+    flex-direction: column-reverse;
+  }
+  .btn-dialog {
+    width: 100%;
+  }
+}

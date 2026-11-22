@@ -2,9 +2,9 @@ import { test } from "vitest";
 import assert from "node:assert/strict";
 
 import { ensureAdminUser, getAuth } from "@blog/core";
-import { POST as llmPost } from "../pages/api/llm";
-import { POST as llmModelsPost } from "../pages/api/llm-models";
-import { GET as validateImageUrlGet } from "../pages/api/validate-image-url";
+import { POST as llmPost } from "../routes/api/llm";
+import { POST as llmModelsPost } from "../routes/api/llm-models";
+import { GET as validateImageUrlGet } from "../routes/api/validate-image-url";
 
 // Admin auth needs deterministic credentials. LLM env vars are cleared so
 // authorized-path assertions stay hermetic (no outbound fetch) even when the

@@ -9,11 +9,10 @@ process.env.ADMIN_SECRET = "test-admin-secret";
 process.env.SQLITE_DB_PATH = ":memory:";
 
 import { ensureAdminUser, getAuth, requireAdminSession } from "./auth-server";
-import { ALL as authMount } from "../../../apps/web/src/pages/api/auth/[...all]";
+import { ALL as authMount } from "../../../apps/web/src/routes/api/auth/$";
 
-type MountContext = Parameters<typeof authMount>[0];
-function mountContext(request: Request): MountContext {
-  return { request } as unknown as MountContext;
+function mountContext(request: Request): Request {
+  return request;
 }
 
 const SESSION_COOKIE_PREFIX = "better-auth.session_token=";

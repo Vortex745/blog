@@ -1,61 +1,61 @@
 # 子衿博客
 
-> 基于 Astro + React + Tailwind CSS 构建的个人博客，带完整后台管理
+> 基于 TanStack Start + React + Tailwind CSS 构建的个人博客，带完整后台管理
 
-![Astro](https://img.shields.io/badge/Astro-6.x-FF5D01?logo=astro&logoColor=white)
+![TanStack Start](https://img.shields.io/badge/TanStack_Start-1.x-00A97F?logoColor=white)
 ![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=white)
 ![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-4-38B2AC?logo=tailwind-css&logoColor=white)
 ![GSAP](https://img.shields.io/badge/GSAP-3.x-88CE02?logo=greensock&logoColor=white)
 
 ## 技术栈
 
-| 类别 | 技术                     |
-| ---- | ------------------------ |
-| 框架 | Astro 6 + React 19       |
-| 样式 | Tailwind CSS 4           |
-| 动画 | GSAP 3                   |
-| 图标 | Lucide React             |
-| 图床 | ImgBB                    |
-| 部署 | Docker + Node standalone |
+| 类别 | 技术                          |
+| ---- | ----------------------------- |
+| 框架 | TanStack Start 1.x + React 19 |
+| 样式 | Tailwind CSS 4                |
+| 动画 | GSAP 3                        |
+| 构建 | Vite 8 + Bun + Turborepo      |
+| 部署 | Docker + Node（srvx 运行时）  |
 
 ## 项目结构
 
 ```
-├── public/                  # 静态资源
-├── src/
-│   ├── components/          # React 组件
-│   ├── content/             # 内容集合配置
-│   ├── layouts/             # 页面布局
-│   ├── lib/                 # 工具函数
-│   ├── pages/               # 路由页面（含 API）
-│   │   ├── admin/           #   后台管理页面
-│   │   ├── api/             #   服务端 API
-│   │   └── ...              #   前台页面
-│   ├── scripts/             # 客户端脚本
-│   └── styles/              # 全局样式
-├── astro.config.mjs         # Astro 配置
-├── components.json          # shadcn/ui 配置
-├── package.json
-└── tsconfig.json
+├── apps/
+│   └── web/                 # TanStack Start 应用（SSR 页面 + server routes + admin）
+│       ├── src/
+│       │   ├── routes/      # 页面、后台与 API 路由（rss/sitemap 也是 server route）
+│       │   ├── lib/         # 服务端数据层与共享助手
+│       │   ├── scripts/     # 客户端脚本（GSAP、玻璃材质、admin 共享模块）
+│       │   └── styles/      # 全局与分页样式
+│       ├── server.mjs       # 生产入口：静态资源 + Start fetch handler（srvx）
+│       ├── vite.config.ts
+│       └── package.json
+├── packages/
+│   ├── core/                # 框架无关领域层（Drizzle、Zod、鉴权、pi runtime）
+│   └── ui/                  # 共享 React 组件（HeroOpening、GallerySort、AgentChat）
+├── Dockerfile / docker-compose.yml / nginx.conf / scripts/
+├── turbo.json / tsconfig.base.json
+├── package.json             # workspace 根
+└── README.md
 ```
 
 ## 快速开始
 
 ```bash
 # 安装依赖
-pnpm install
+bun install
 
 # 启动开发服务器
-pnpm dev
+bun run dev
 
-# 构建生产版本
-pnpm build
+# 构建生产版本（turbo → vite build，产物 apps/web/dist）
+bun run build
 
-# 预览生产构建
-pnpm preview
+# 本地跑生产入口（端口取 PORT 环境变量，缺省 3000）
+cd apps/web && PORT=4321 node server.mjs
 ```
 
-开发服务器默认跑在 `http://localhost:4321`，后台在 `http://localhost:4321/admin`。
+后台在 `/admin`。
 
 ## 功能
 
@@ -135,7 +135,7 @@ ADMIN_SECRET="<把上面命令输出的随机串粘贴到这里>"
 
 ## Docker 部署
 
-使用 Node 22 的多阶段镜像，在容器内构建 Astro standalone 服务，由 Nginx 提供反向代理。SQLite 原生模块在 Linux 中安装，运行镜像仅保留生产依赖，不需要额外的数据库服务。
+使用 Node 22 的多阶段镜像，在容器内构建 TanStack Start 生产包（vite build → `dist/server/server.js`，由 `apps/web/server.mjs` 在 srvx 上承载），由 Nginx 提供反向代理。SQLite 原生模块在 Linux 中安装，运行镜像仅保留生产依赖，不需要额外的数据库服务。
 
 首次部署先从 `.env.example` 复制出 `.env`（已有文件时沿用），设置 `ADMIN_USERNAME`、`ADMIN_PASSWORD` 及需要的 AI 密钥。Compose 将 `.env` 可写挂载到容器，后台保存 AI 设置会同步修改这个文件；每次启动都会重新读取它。密钥、现有数据库和上传图片均不会打包进镜像。
 
@@ -167,7 +167,7 @@ docker compose down
 
 访问 `http://localhost`，后台地址为 `http://localhost/admin`。Nginx 映射宿主机的 `80` 端口，并通过 Compose 内部网络转发到 `blog:4321`；博客容器不直接映射宿主机端口。需要其他入口端口时修改 Nginx 服务的 `ports` 左侧，例如 `8080:80`。
 
-`nginx.conf` 支持最大 40 MB 的请求（应用仍限制单张图片为 32 MB），关闭代理缓冲以支持 AI 助手的流式回复。当前配置提供 HTTP；启用 HTTPS 时需要另行准备域名证书及 Nginx 的 443 监听配置。使用域名访问时，还需确保域名包含在 `astro.config.mjs` 的 `allowedHosts` 中，修改后重新构建镜像。
+`nginx.conf` 支持最大 40 MB 的请求（应用仍限制单张图片为 32 MB），关闭代理缓冲以支持 AI 助手的流式回复。当前配置提供 HTTP；启用 HTTPS 时需要另行准备域名证书及 Nginx 的 443 监听配置。开发服务器的 allowedHosts（zijin.online / www.zijin.online / localhost）配置在 `apps/web/vite.config.ts`，生产入口不做 Host 校验（由 Nginx 决定）。
 
 ```bash
 # 修改 Nginx 配置后，先验证再重新加载
@@ -177,13 +177,13 @@ docker compose exec nginx nginx -s reload
 
 Nginx 在博客健康检查通过后启动；单独重建博客容器后，可用 `docker compose restart nginx` 重新解析博客容器的地址。
 
-| 宿主机路径         | 容器路径                   | 用途                                    |
-| ------------------ | -------------------------- | --------------------------------------- |
-| `./data`           | `/app/data`                | SQLite 数据库及 WAL/SHM 文件            |
-| `./public/uploads` | `/app/dist/client/uploads` | 上传图片，同时由 Astro 静态服务提供访问 |
-| `./.env`           | `/app/.env`                | 管理员认证、AI 配置及后台设置持久化     |
+| 宿主机路径         | 容器路径                       | 用途                                |
+| ------------------ | ------------------------------ | ----------------------------------- |
+| `./data`           | `/app/data`                    | SQLite 数据库及 WAL/SHM 文件        |
+| `./public/uploads` | `/app/apps/web/public/uploads` | 上传图片，由生产入口逐请求提供访问  |
+| `./.env`           | `/app/.env`                    | 管理员认证、AI 配置及后台设置持久化 |
 
-容器固定使用 `/app/data/blog.sqlite` 和 `/app/dist/client/uploads`，覆盖 `.env` 中的 `SQLITE_DB_PATH` 和 `UPLOAD_DIR`。如需沿用其他位置的数据，调整 Compose 的挂载源路径。备份时应同时保存数据库目录、图片目录和 `.env`；建议先停止服务再复制数据库目录。
+容器固定使用 `/app/data/blog.sqlite` 和 `/app/apps/web/public/uploads`，覆盖 `.env` 中的 `SQLITE_DB_PATH` 和 `UPLOAD_DIR`。生产入口（`apps/web/server.mjs`）把构建产物 `dist/client` 作为静态资源、`UPLOAD_DIR` 作为 /uploads 目录，运行时写入的图片文件即时可访问。如需沿用其他位置的数据，调整 Compose 的挂载源路径。备份时应同时保存数据库目录、图片目录和 `.env`；建议先停止服务再复制数据库目录。
 
 镜像通过 `/favicon.svg` 做健康检查，只检查 HTTP 服务是否响应。它以非 root 用户运行；Linux 上遇到写入权限错误时，检查上述三个挂载源的属主和权限。
 
@@ -233,7 +233,7 @@ Runner 应以 `blog-ci` 标签上线，工作流使用相同的 `runs-on` 标签
 
 ### 已实现的 CI 与后续集成选项
 
-工作流在 **push、pull request、手动触发** 时运行，先构建 Dockerfile 的 `test` 阶段执行 `npm test`，再构建 `runtime` 阶段执行 Astro 生产构建，并验证 `better-sqlite3` 可以加载。镜像仅保留在 CI 主机，以提交 SHA 标记，不推送镜像仓库、不更新线上博客。Runner 容量为 1，同一 ref 上的新推送会取消仍在进行的旧运行（concurrency），并会清理不再被引用的悬空镜像。
+工作流在 **push、pull request、手动触发** 时运行，先构建 Dockerfile 的 `test` 阶段执行 vitest + oxlint + oxfmt + typecheck，再构建 `runtime` 阶段执行生产构建，并验证 `better-sqlite3` 可以加载。镜像仅保留在 CI 主机，以提交 SHA 标记，不推送镜像仓库、不更新线上博客。Runner 容量为 1，同一 ref 上的新推送会取消仍在进行的旧运行（concurrency），并会清理不再被引用的悬空镜像。
 
 | 选项                         | 功能与接入方式                                                           | 状态 / 建议                                                        |
 | ---------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------ |

@@ -46,8 +46,11 @@ const bridge = createServer((req, res) => {
 await new Promise((resolve) => bridge.listen(0, "127.0.0.1", resolve));
 const bridgePort = bridge.address().port;
 
-const server = spawn(process.execPath, ["dist/server/entry.mjs"], {
-  // The built server resolves relative paths (dist/, uploads) from its cwd.
+const server = spawn(process.execPath, ["server.mjs"], {
+  // The built Start bundle (dist/server/server.js) is wrapped by server.mjs,
+  // which also serves dist/client statics and the uploads dir from cwd.
+  // No UPLOAD_DIR override: files must be served right after being written to
+  // apps/web/public/uploads — the runtime-uploads guarantee under Docker too.
   cwd: resolve("apps/web"),
   env: {
     ...process.env,
@@ -55,7 +58,6 @@ const server = spawn(process.execPath, ["dist/server/entry.mjs"], {
     HOST: "127.0.0.1",
     PORT: String(PORT),
     SQLITE_DB_PATH: ":memory:",
-    UPLOAD_DIR: resolve("apps/web", "dist/client/uploads"),
     ADMIN_USERNAME: "admin",
     ADMIN_PASSWORD: "site-check-password",
     ADMIN_SECRET: "site-check-secret",
@@ -144,7 +146,6 @@ async function seedContent() {
     "base64",
   );
   form.append("image", new Blob([png], { type: "image/png" }), "dot.png");
-  // Astro's checkOrigin CSRF guard rejects multipart posts without a same-origin Origin.
   const upload = await api("/api/upload/content", {
     method: "POST",
     headers: { cookie, origin: base },
@@ -152,6 +153,11 @@ async function seedContent() {
   });
   if (!upload.ok) throw new Error(`upload failed: ${upload.status}`);
   const { image } = await upload.json();
+  // Runtime-uploads proof: the file was written after the server booted, so
+  // serving it proves the uploads dir is read per-request, not scanned at boot.
+  const uploadedFile = await api(image.url);
+  if (!uploadedFile.ok)
+    throw new Error(`uploaded file not served: ${image.url} -> ${uploadedFile.status}`);
   await put("/api/gallery", [{ id: "shot-1", title: "巡检截图", imageData: image.url }]);
   return cookie;
 }
@@ -312,13 +318,20 @@ try {
       !sitemap.includes("/admin/"),
   );
 
-  // Admin: login through the real form, then open the article admin.
+  // Admin: login through the real form, then walk ALL eight admin pages.
   await visit("/admin/login", "后台登录页");
+  await expectText("后台登录页", "管理后台登录");
   await page.fill("#username", "admin");
   await page.fill("#password", "site-check-password");
   await page.click("#login-form button");
   await page.waitForURL((url) => !url.pathname.endsWith("/admin/login"), { timeout: 10000 });
   check("后台登录跳转", !page.url().endsWith("/admin/login"), page.url());
+  await visit("/admin", "后台总览");
+  await expectText("后台总览", "选择左侧菜单开始管理您的网站内容。");
+  await visit("/admin/home", "后台首页管理");
+  await expectText("后台首页管理", "引导 AI 为首页自动生成每日前言和引言。");
+  await visit("/admin/projects", "后台项目管理");
+  await expectText("后台项目管理", "PI 终端助手");
   await visit("/admin/articles", "后台文章管理");
   await expectText("后台文章管理", "葡萄种植指南");
   await page.click("#btn-add");
@@ -344,7 +357,19 @@ try {
   check("Glasswork：全局确认框显示边缘折射", true);
   await page.screenshot({ path: "screenshots/site-后台确认框液态玻璃.png" });
   await page.click("#admin-dialog-cancel");
+  await visit("/admin/gallery", "后台图库管理");
+  await expectText("后台图库管理", "巡检截图");
+  await visit("/admin/about", "后台关于管理");
+  try {
+    await page.waitForFunction(() => document.getElementById("about-name")?.value === "巡检站长", {
+      timeout: 8000,
+    });
+    check("后台关于管理：名字字段回填「巡检站长」", true);
+  } catch {
+    check("后台关于管理：名字字段回填「巡检站长」", false, "超时未出现");
+  }
   await visit("/admin/api", "后台AI设置页");
+  await expectText("后台AI设置页", "LLM API 设置");
 
   // Logout through the real UI: confirm dialog -> sign-out -> back to login.
   // The browser's own session cookie must stop resolving afterwards (the seed

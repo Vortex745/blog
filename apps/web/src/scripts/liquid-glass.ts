@@ -1,7 +1,13 @@
 import { isLensSupported, liquidGlass, type LiquidGlassController } from "./lens.js";
 
 const lenses = new Map<HTMLElement, LiquidGlassController>();
-const reducedTransparency = window.matchMedia("(prefers-reduced-transparency: reduce)");
+// SSR 打包下该模块会被路由组件导入：顶层不能直接触碰 window。
+const reducedTransparency =
+  typeof window !== "undefined"
+    ? window.matchMedia("(prefers-reduced-transparency: reduce)")
+    : ({ matches: false, addEventListener() {} } as Pick<MediaQueryList, "matches"> & {
+        addEventListener: MediaQueryList["addEventListener"];
+      });
 let observer: MutationObserver | undefined;
 let started = false;
 

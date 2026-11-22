@@ -12,7 +12,7 @@ delete process.env.LLM_API_KEY;
 delete process.env.LLM_MODEL;
 
 import { ensureAdminUser, getAuth } from "@blog/core";
-import { POST as llmPost } from "../../pages/api/llm";
+import { POST as llmPost } from "../../routes/api/llm";
 
 await ensureAdminUser();
 const { headers: signInHeaders } = await getAuth().api.signInUsername({
