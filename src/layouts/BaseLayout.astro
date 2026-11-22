@@ -51,9 +51,10 @@ const currentPath = Astro.url.pathname;
     <script>
       (function () {
         const theme = localStorage.getItem("theme");
-        if (theme === "dark" || (!theme && window.matchMedia("(prefers-color-scheme: dark)").matches)) {
-          document.documentElement.classList.add("dark");
-        }
+        const dark = theme === "dark" || (!theme && window.matchMedia("(prefers-color-scheme: dark)").matches);
+        if (dark) document.documentElement.classList.add("dark");
+        // glisse 组件读 data-theme（博客的 .dark class 它不认识），一并桥接。
+        document.documentElement.dataset.theme = dark ? "dark" : "light";
       })();
     </script>
   </head>

@@ -168,15 +168,32 @@ const formatDate = (date: Date) =>
         ? requestedTag
         : "all";
     const visibleItems = [];
+    const enteringItems = [];
 
     filterBar.dataset.currentTag = currentTag;
 
     items.forEach((item) => {
       const visible = currentTag === "all" || readItemTags(item).includes(currentTag);
+      const wasHidden = item.classList.contains("hidden");
       item.classList.toggle("hidden", !visible);
       item.hidden = !visible;
-      if (visible) visibleItems.push(item);
+      if (visible) {
+        visibleItems.push(item);
+        if (wasHidden) enteringItems.push(item);
+      }
     });
+
+    // 入场卡片 Stagger：fade + rise 150ms，前 6 张 30ms 递增封顶；退场保持瞬时。
+    // 持续可见的行不重播（动画状态未被打断），只有真正新入场的行播放。
+    if (enteringItems.length) {
+      enteringItems.forEach((item) => item.classList.remove("is-entering"));
+      requestAnimationFrame(() => {
+        enteringItems.forEach((item, idx) => {
+          item.style.setProperty("--enter-delay", `${Math.min(idx, 5) * 30}ms`);
+          item.classList.add("is-entering");
+        });
+      });
+    }
 
     visibleItems.forEach((item, idx) => {
       const numEl = item.querySelector(".article-row-num");
@@ -336,6 +353,35 @@ const formatDate = (date: Date) =>
 
   .article-row.hidden {
     display: none;
+  }
+
+  /* 标签过滤入场：Fade in + rise，时长沿用 --motion-duration 系列，缓动沿用 --motion-ease-out。 */
+  .article-row.is-entering {
+    animation: article-row-in 150ms var(--motion-ease-out) var(--enter-delay, 0ms) backwards;
+  }
+
+  @keyframes article-row-in {
+    from {
+      opacity: 0;
+      transform: translateY(3px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    /* 降低动态偏好：仅保留温和的 opacity 淡入，去掉位移。 */
+    .article-row.is-entering {
+      animation-name: article-row-in-fade;
+    }
+
+    @keyframes article-row-in-fade {
+      from {
+        opacity: 0;
+      }
+    }
   }
 
   .article-row-num {

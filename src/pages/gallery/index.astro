@@ -1,5 +1,6 @@
 ---
 import BaseLayout from "../../layouts/BaseLayout.astro";
+import { GallerySort } from "../../components/GallerySort";
 import { readContentGallery } from "../../lib/content-store";
 
 const sqliteGallery = await readContentGallery().catch(() => []);
@@ -12,9 +13,8 @@ const sqliteGalleryPayload = JSON.stringify(sqliteGallery).replace(/</g, "\\u003
       <div class="gallery-toolbar" data-animate="fade-up">
         <h1 class="gallery-toolbar-title">图库展示</h1>
 
-        <div class="sort-bar glass" id="gallery-sort" aria-label="图库排序">
-          <button class="sort-chip active" type="button" data-sort="latest">最新</button>
-          <button class="sort-chip" type="button" data-sort="downloads">下载量</button>
+        <div class="sort-bar">
+          <GallerySort client:idle />
         </div>
       </div>
 
@@ -28,7 +28,7 @@ const sqliteGalleryPayload = JSON.stringify(sqliteGallery).replace(/</g, "\\u003
     </div>
   </section>
 
-  <div id="lightbox-root" class="hidden" aria-hidden="true">
+  <div id="lightbox-root" aria-hidden="true">
     <div class="lightbox-backdrop" id="lightbox-backdrop">
       <div class="lightbox-container" role="dialog" aria-modal="true" aria-labelledby="lightbox-title">
         <div class="lightbox-toolbar" aria-label="图片操作">
@@ -63,6 +63,7 @@ const sqliteGalleryPayload = JSON.stringify(sqliteGallery).replace(/</g, "\\u003
 
 <script>
   import { CONTENT_CHANGED_EVENT, CONTENT_STORAGE_KEYS, GALLERY_DOWNLOADS_STORAGE_KEY, dispatchContentChanged } from "../../lib/content-channel";
+  import { GALLERY_SORT_EVENT } from "../../lib/gallery-sort";
   import {
     applyDownloadOverlay,
     bumpDownloadOverlay,
@@ -76,7 +77,6 @@ const sqliteGalleryPayload = JSON.stringify(sqliteGallery).replace(/</g, "\\u003
   const GALLERY_KEY = CONTENT_STORAGE_KEYS.gallery;
   const SYNC_EVENT = CONTENT_CHANGED_EVENT;
   const galleryGrid = document.getElementById("gallery-grid");
-  const sortBar = document.getElementById("gallery-sort");
   const emptyInitial = document.getElementById("empty-initial");
 
   // D9:SQLite 列表在初始加载时捕获进模块级变量,reload 时与最新 localStorage 重新合并,不 refetch。
@@ -192,7 +192,6 @@ const sqliteGalleryPayload = JSON.stringify(sqliteGallery).replace(/</g, "\\u003
   let downloadOverlay = loadGalleryDownloadOverlay(localStorage);
   let galleryImages = computeGalleryImages(downloadOverlay);
   let sortMode = "latest";
-  let sortButtons = Array.from(sortBar?.querySelectorAll(".sort-chip") || []);
 
   function getSortedImages() {
     return [...galleryImages].sort((a, b) => {
@@ -201,12 +200,6 @@ const sqliteGalleryPayload = JSON.stringify(sqliteGallery).replace(/</g, "\\u003
         if (byDownloads !== 0) return byDownloads;
       }
       return getTimestamp(b) - getTimestamp(a);
-    });
-  }
-
-  function renderSortButtons() {
-    sortButtons.forEach((button) => {
-      button.classList.toggle("active", button.dataset.sort === sortMode);
     });
   }
 
@@ -241,15 +234,18 @@ const sqliteGalleryPayload = JSON.stringify(sqliteGallery).replace(/</g, "\\u003
   }
 
   function render() {
-    renderSortButtons();
     renderGallery();
   }
 
-  sortBar?.addEventListener("click", (event) => {
-    const button = event.target instanceof Element ? event.target.closest(".sort-chip") : null;
-    if (!button) return;
-    sortMode = button.dataset.sort || "latest";
+  // 排序控件是 React island（GallerySort），派发事件告知选中段。
+  document.addEventListener(GALLERY_SORT_EVENT, (event) => {
+    const detail = event instanceof CustomEvent ? event.detail : null;
+    sortMode = detail?.sort === "downloads" ? "downloads" : "latest";
     render();
+    // 重放网格刷新动画（display:none 会重置动画，这里靠移除+重排重放）。
+    galleryGrid?.classList.remove("is-refreshing");
+    void galleryGrid?.offsetWidth;
+    galleryGrid?.classList.add("is-refreshing");
   });
 
   const lightboxRoot = document.getElementById("lightbox-root");
@@ -294,13 +290,13 @@ const sqliteGalleryPayload = JSON.stringify(sqliteGallery).replace(/</g, "\\u003
     currentIndex = imageIndex;
     showImage(visibleImages[currentIndex]);
     syncLightboxNav();
-    lightboxRoot?.classList.remove("hidden");
+    lightboxRoot?.classList.add("is-open");
     lightboxRoot?.setAttribute("aria-hidden", "false");
     document.body.style.overflow = "hidden";
   }
 
   function closeLightbox() {
-    lightboxRoot?.classList.add("hidden");
+    lightboxRoot?.classList.remove("is-open");
     lightboxRoot?.setAttribute("aria-hidden", "true");
     document.body.style.overflow = "";
     if (sortMode === "downloads") render();
@@ -344,7 +340,7 @@ const sqliteGalleryPayload = JSON.stringify(sqliteGallery).replace(/</g, "\\u003
   });
 
   document.addEventListener("keydown", (event) => {
-    if (lightboxRoot?.classList.contains("hidden")) return;
+    if (!lightboxRoot?.classList.contains("is-open")) return;
     if (event.key === "Escape") closeLightbox();
     if (event.key === "ArrowRight") goNext();
     if (event.key === "ArrowLeft") goPrev();
@@ -398,57 +394,27 @@ const sqliteGalleryPayload = JSON.stringify(sqliteGallery).replace(/</g, "\\u003
   }
 
   .sort-bar {
-    align-items: center;
-    border: 1px solid rgba(193, 198, 214, 0.4);
-    border-radius: 9999px;
     display: inline-flex;
-    gap: 6px;
-    padding: 6px;
+    justify-content: flex-end;
   }
 
-  .sort-chip {
-    background: transparent;
-    border: 0;
-    border-radius: 9999px;
-    color: #596274;
-    cursor: pointer;
+  /* glisse SegmentedControl 融入 editorial 排版：墨色与博客正文一致。 */
+  .sort-bar .lg-segmented {
+    --lg-segment-label: #181c23;
     font-family: var(--font-body);
-    font-size: 13px;
-    font-weight: 700;
-    letter-spacing: 0;
-    min-height: 38px;
-    padding: 0 16px;
-    transform: translateY(0) scale(1);
-    transition:
-      background-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
-      color 180ms cubic-bezier(0.16, 1, 0.3, 1),
-      transform 140ms cubic-bezier(0.2, 0, 0, 1);
   }
 
-  @media (hover: hover) and (pointer: fine) {
-    .sort-chip:hover {
-      color: #181c23;
-      transform: translateY(-1px);
+  /* glisse 自身不处理降低透明度偏好，按博客 .glass 的降级口径补上。 */
+  @media (prefers-reduced-transparency: reduce) {
+    .sort-bar .lg-glass {
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+      background-color: rgb(250 250 252);
     }
-  }
 
-  .sort-chip:active {
-    transform: translateY(1px) scale(0.98);
-  }
-
-  .sort-chip.active {
-    background: #0059b5;
-    color: #ffffff;
-  }
-
-  .glass .sort-chip {
-    color: var(--ink-2);
-  }
-  .glass .sort-chip:hover {
-    color: var(--ink);
-  }
-  .glass .sort-chip.active {
-    color: #ffffff;
+    [data-theme="dark"] .sort-bar .lg-glass {
+      background-color: rgb(28 28 31);
+    }
   }
 
   .gallery-grid {
@@ -463,6 +429,17 @@ const sqliteGalleryPayload = JSON.stringify(sqliteGallery).replace(/</g, "\\u003
 
   .gallery-grid.is-single {
     max-width: 520px;
+  }
+
+  /* 排序切换时的网格刷新：容器级 Fade in，一次渲染只画一帧。 */
+  .gallery-grid.is-refreshing {
+    animation: grid-refresh 140ms var(--motion-ease-out);
+  }
+
+  @keyframes grid-refresh {
+    from {
+      opacity: 0.4;
+    }
   }
 
   .gallery-item {
@@ -494,7 +471,6 @@ const sqliteGalleryPayload = JSON.stringify(sqliteGallery).replace(/</g, "\\u003
   }
 
   .gallery-card:focus-visible,
-  .sort-chip:focus-visible,
   .lightbox-action:focus-visible,
   .lightbox-nav:focus-visible {
     outline: 2px solid #0071e3;
@@ -573,14 +549,28 @@ const sqliteGalleryPayload = JSON.stringify(sqliteGallery).replace(/</g, "\\u003
     margin: 0;
   }
 
+  /* 灯箱开合：Fade in + Scale in，不对称时长（开 200ms / 关 140ms），模式同 agent-chat-panel。
+     用专属 is-open 驱动而不用 .hidden——Tailwind 的全局 .hidden 是 display:none，
+     display 直切不播过渡。 */
   #lightbox-root {
     inset: 0;
     position: fixed;
     z-index: 100;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition:
+      opacity 140ms var(--motion-ease-out),
+      visibility 0s linear 140ms;
   }
 
-  #lightbox-root.hidden {
-    display: none;
+  #lightbox-root.is-open {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transition:
+      opacity 200ms var(--motion-ease-out),
+      visibility 0s linear 0s;
   }
 
   .lightbox-backdrop {
@@ -675,6 +665,17 @@ const sqliteGalleryPayload = JSON.stringify(sqliteGallery).replace(/</g, "\\u003
     max-height: 76vh;
     max-width: 100%;
     object-fit: contain;
+    opacity: 1;
+    transform: scale(1);
+    transition:
+      transform 200ms var(--motion-ease-lift),
+      opacity 200ms var(--motion-ease-out);
+  }
+
+  /* 只在开合时缩放；图片间导航（键盘/箭头）保持瞬时，避免连按迟滞。 */
+  #lightbox-root:not(.is-open) .lightbox-image {
+    opacity: 0;
+    transform: scale(0.96);
   }
 
   .lightbox-title {
@@ -690,12 +691,20 @@ const sqliteGalleryPayload = JSON.stringify(sqliteGallery).replace(/</g, "\\u003
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .sort-chip,
     .gallery-card,
     .gallery-image,
     .lightbox-action,
     .lightbox-nav {
       transition: none !important;
+    }
+
+    /* 降低动态偏好下：灯箱保留温和的 opacity 淡入，去掉缩放位移。 */
+    .lightbox-image {
+      transform: none !important;
+    }
+
+    .gallery-grid.is-refreshing {
+      animation: none;
     }
   }
 
@@ -725,14 +734,6 @@ const sqliteGalleryPayload = JSON.stringify(sqliteGallery).replace(/</g, "\\u003
 
     .gallery-toolbar-title {
       font-size: 30px;
-    }
-
-    .sort-bar {
-      width: 100%;
-    }
-
-    .sort-chip {
-      flex: 1;
     }
 
     .gallery-grid {
