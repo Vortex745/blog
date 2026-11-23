@@ -4,6 +4,7 @@ import {
   getAuth,
   getClientKeyFromRequest,
   jsonResponse,
+  log,
   SlidingWindowRateLimiter,
 } from "@blog/core";
 import type { RouteHandlerInput } from "../../../lib/server/route-utils";
@@ -28,6 +29,10 @@ async function handleSignIn(request: Request): Promise<Response> {
     // Blocked attempts count too, so sustained hammering stays blocked until
     // the key goes quiet for a full window.
     const blocked = signInFailureLimiter.check(key);
+    log("warn", "login rate limited", {
+      ip: key,
+      retryAfterSeconds: blocked.retryAfterSeconds,
+    });
     return jsonResponse(
       {
         ok: false,
@@ -47,7 +52,12 @@ async function handleSignIn(request: Request): Promise<Response> {
   }
 
   const response = await getAuth().handler(request);
-  if (!response.ok) signInFailureLimiter.check(key);
+  if (!response.ok) {
+    log("warn", "login failed", { ip: key, status: response.status });
+    signInFailureLimiter.check(key);
+  } else {
+    log("info", "login ok", { ip: key });
+  }
   return response;
 }
 

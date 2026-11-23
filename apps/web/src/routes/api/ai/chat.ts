@@ -3,6 +3,7 @@ import {
   aiChatSchema,
   getClientKeyFromRequest,
   jsonResponse,
+  log,
   readContentArticles,
   readContentProjects,
   readServerEnv,
@@ -22,8 +23,18 @@ async function gatherRetrievalContent(): Promise<{
   projects: RetrievalItem[];
 }> {
   const [sqliteArticles, sqliteProjects] = await Promise.all([
-    readContentArticles().catch(() => []),
-    readContentProjects().catch(() => []),
+    readContentArticles().catch((e) => {
+      log("warn", "content read failed", {
+        err: e instanceof Error ? `${e.name}: ${e.message}` : String(e),
+      });
+      return [];
+    }),
+    readContentProjects().catch((e) => {
+      log("warn", "content read failed", {
+        err: e instanceof Error ? `${e.name}: ${e.message}` : String(e),
+      });
+      return [];
+    }),
   ]);
 
   return {
@@ -48,9 +59,11 @@ async function gatherRetrievalContent(): Promise<{
 
 export async function POST(input: RouteHandlerInput): Promise<Response> {
   const request = toRequest(input);
+  const ip = getClientKeyFromRequest(request);
   // 限流在 body 解析之前：无效请求同样计数。
-  const limit = chatLimiter.check(getClientKeyFromRequest(request));
+  const limit = chatLimiter.check(ip);
   if (!limit.allowed) {
+    log("warn", "chat rate limited", { ip });
     return new Response(JSON.stringify({ ok: false, message: "请求过于频繁，请稍后再试。" }), {
       status: 429,
       headers: {
@@ -64,6 +77,7 @@ export async function POST(input: RouteHandlerInput): Promise<Response> {
   try {
     payload = await request.json();
   } catch {
+    log("warn", "chat body parse failed", { ip });
     return jsonResponse({ ok: false, message: "请求内容不是有效的 JSON" }, 400);
   }
 
@@ -102,6 +116,7 @@ export async function POST(input: RouteHandlerInput): Promise<Response> {
       signal: AbortSignal.any([request.signal, AbortSignal.timeout(300_000)]),
     });
     if (!upstream.ok || !upstream.body) {
+      log("error", "bridge upstream error", { status: upstream.status });
       return jsonResponse({ ok: false, message: "AI 助手暂时不可用，请稍后再试。" }, 502);
     }
     // bridge 的 SSE 响应体字节级透传，不重新序列化。
@@ -112,7 +127,14 @@ export async function POST(input: RouteHandlerInput): Promise<Response> {
         "cache-control": "no-cache",
       },
     });
-  } catch {
+  } catch (e) {
+    if (request.signal.aborted) {
+      log("info", "chat aborted by client", { ip });
+    } else {
+      log("error", "chat fetch failed", {
+        err: e instanceof Error ? `${e.name}: ${e.message}` : String(e),
+      });
+    }
     return jsonResponse({ ok: false, message: "AI 助手暂时不可用，请稍后再试。" }, 502);
   }
 }

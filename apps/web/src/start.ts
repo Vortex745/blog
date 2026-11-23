@@ -1,13 +1,17 @@
 import { createMiddleware, createStart } from "@tanstack/react-start";
+import { logRequest } from "@blog/core";
 
 /**
  * Performance/security middleware (ported from src/middleware.ts):
- * 1. Adds Cache-Control headers for static assets (immutable) and admin pages (no-cache)
- * 2. Adds security headers
+ * 1. Logs one structured line per non-static response
+ * 2. Adds Cache-Control headers for static assets (immutable) and admin pages (no-cache)
+ * 3. Adds security headers
  */
-const securityHeaders = createMiddleware().server(async ({ next, pathname }) => {
+const securityHeaders = createMiddleware().server(async ({ next, pathname, request }) => {
+  const startedAt = Date.now();
   const result = await next();
   const response = result.response;
+  logRequest({ request, status: response.status, startedAt });
   const headers = new Headers(response.headers);
 
   // Cache static assets aggressively
