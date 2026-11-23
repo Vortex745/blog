@@ -183,11 +183,11 @@ docker compose exec nginx nginx -s reload
 
 Nginx 在博客健康检查通过后启动；单独重建博客容器后，可用 `docker compose restart nginx` 重新解析博客容器的地址。
 
-| 宿主机路径         | 容器路径                       | 用途                                |
-| ------------------ | ------------------------------ | ----------------------------------- |
-| `./data`           | `/app/data`                    | SQLite 数据库及 WAL/SHM 文件        |
+| 宿主机路径                  | 容器路径                       | 用途                                |
+| --------------------------- | ------------------------------ | ----------------------------------- |
+| `./data`                    | `/app/data`                    | SQLite 数据库及 WAL/SHM 文件        |
 | `./apps/web/public/uploads` | `/app/apps/web/public/uploads` | 上传图片，由生产入口逐请求提供访问  |
-| `./.env`           | `/app/.env`                    | 管理员认证、AI 配置及后台设置持久化 |
+| `./.env`                    | `/app/.env`                    | 管理员认证、AI 配置及后台设置持久化 |
 
 容器固定使用 `/app/data/blog.sqlite` 和 `/app/apps/web/public/uploads`，覆盖 `.env` 中的 `SQLITE_DB_PATH` 和 `UPLOAD_DIR`。生产入口（`apps/web/server.mjs`）把构建产物 `dist/client` 作为静态资源、`UPLOAD_DIR` 作为 /uploads 目录，运行时写入的图片文件即时可访问。如需沿用其他位置的数据，调整 Compose 的挂载源路径。备份时应同时保存数据库目录、图片目录和 `.env`；建议先停止服务再复制数据库目录。
 
