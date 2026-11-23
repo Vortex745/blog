@@ -1,24 +1,42 @@
 import {
+  Link,
   Outlet,
   createRootRoute,
   HeadContent,
   Scripts,
   useRouterState,
 } from "@tanstack/react-router";
-import { useEffect, type ReactNode } from "react";
-import { AgentChat } from "@blog/ui";
-import { initAnimations, initDockPill } from "../scripts/animations";
-import { initLiquidGlass } from "../scripts/liquid-glass";
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { AgentChat, AnchoredToastProvider, ToastProvider } from "@blog/ui";
+import { Button } from "@blog/ui/ui/button";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@blog/ui/ui/input-group";
+import { Separator } from "@blog/ui/ui/separator";
+import {
+  Sheet,
+  SheetDescription,
+  SheetHeader,
+  SheetPanel,
+  SheetPopup,
+  SheetTitle,
+  SheetTrigger,
+} from "@blog/ui/ui/sheet";
+import { MenuIcon, MoonIcon, SearchIcon, SunIcon } from "lucide-react";
 import { NotFoundPage } from "../components/not-found";
 import "../styles/globals.css";
-import "../styles/base-layout.css";
 
 const themeScript = `(function () {
-  const theme = localStorage.getItem("theme");
-  const dark = theme === "dark" || (!theme && window.matchMedia("(prefers-color-scheme: dark)").matches);
+  var theme = localStorage.getItem("theme");
+  var dark = theme === "dark" || (!theme && window.matchMedia("(prefers-color-scheme: dark)").matches);
   if (dark) document.documentElement.classList.add("dark");
-  // glisse 组件读 data-theme（博客的 .dark class 它不认识），一并桥接。
-  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  // 若页面完成 React hydration 前浏览器就通过 popstate 后退到上一条记录，改用整页刷新避免用新 URL 去 hydrate 旧 SSR DOM
+  window.__TSR_HYDRATION_PENDING__ = true;
+  window.addEventListener("popstate", function onEarlyPopstate() {
+    if (!window.__TSR_HYDRATION_PENDING__) {
+      window.removeEventListener("popstate", onEarlyPopstate);
+      return;
+    }
+    window.location.reload();
+  });
 })();`;
 
 const navLinks = [
@@ -28,7 +46,7 @@ const navLinks = [
   { href: "/gallery", label: "图库" },
   { href: "/archive", label: "归档" },
   { href: "/about", label: "关于" },
-];
+] as const;
 
 export const Route = createRootRoute({
   head: () => ({
@@ -58,14 +76,10 @@ function RootComponent() {
   const isAdmin = pathname.startsWith("/admin");
 
   useEffect(() => {
-    // 每次导航重跑（对齐原 astro:page-load 行为）；liquid-glass 内部自带 started 守卫。
-    initLiquidGlass();
-    initAnimations();
-    initDockPill();
-  }, [pathname]);
+    (window as Window & { __TSR_HYDRATION_PENDING__?: boolean }).__TSR_HYDRATION_PENDING__ = false;
+  }, []);
 
   if (isAdmin) {
-    // 后台路由不套前台导航壳（后台布局由 routes/admin/route.tsx 提供）。
     return (
       <AdminDocument>
         <Outlet />
@@ -86,169 +100,204 @@ function AdminDocument({ children }: Readonly<{ children: ReactNode }>) {
       <head>
         <HeadContent />
       </head>
-      <body suppressHydrationWarning>
-        {children}
+      <body className="relative" suppressHydrationWarning>
+        <div className="isolate relative flex min-h-svh flex-col">
+          <ToastProvider position="top-center">
+            <AnchoredToastProvider>{children}</AnchoredToastProvider>
+          </ToastProvider>
+        </div>
         <Scripts />
       </body>
     </html>
   );
 }
 
+function subscribeTheme(onStoreChange: () => void) {
+  window.addEventListener("theme-change", onStoreChange);
+  return () => window.removeEventListener("theme-change", onStoreChange);
+}
+
 function PublicDocument({
   children,
   pathname,
 }: Readonly<{ children: ReactNode; pathname: string }>) {
-  useEffect(() => {
-    // Mobile menu
-    const toggle = document.getElementById("menu-toggle");
-    const menu = document.getElementById("mobile-menu");
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const isDark = useSyncExternalStore(
+    subscribeTheme,
+    () => document.documentElement.classList.contains("dark"),
+    () => false,
+  );
 
-    if (toggle && menu) {
-      const menuPanel = menu.querySelector(".mobile-menu__content");
-      const iconSwap = toggle.querySelector(".t-icon-swap");
-
-      function setMenuOpen(open: boolean) {
-        menu!.classList.toggle("is-open", open);
-        menu!.setAttribute("aria-hidden", String(!open));
-        menuPanel?.setAttribute("data-open", String(open));
-        toggle!.setAttribute("aria-expanded", String(open));
-        toggle!.setAttribute("aria-label", open ? "关闭菜单" : "打开菜单");
-        iconSwap?.setAttribute("data-state", open ? "b" : "a");
-      }
-
-      const onToggleClick = () => {
-        const isOpen = menu!.classList.contains("is-open");
-        setMenuOpen(!isOpen);
-      };
-      const onLinkClick = (event: Event) => {
-        const link = event.target instanceof Element ? event.target.closest("a") : null;
-        if (link) setMenuOpen(false);
-      };
-
-      toggle.addEventListener("click", onToggleClick);
-      menu.querySelectorAll("a").forEach((link) => link.addEventListener("click", onLinkClick));
-      return () => {
-        toggle.removeEventListener("click", onToggleClick);
-        menu
-          .querySelectorAll("a")
-          .forEach((link) => link.removeEventListener("click", onLinkClick));
-      };
-    }
-  }, [pathname]);
+  function toggleTheme() {
+    const nextDark = !document.documentElement.classList.contains("dark");
+    document.documentElement.classList.toggle("dark", nextDark);
+    try {
+      localStorage.setItem("theme", nextDark ? "dark" : "light");
+    } catch {}
+    window.dispatchEvent(new Event("theme-change"));
+  }
 
   return (
     <html lang="zh-CN" suppressHydrationWarning>
       <head>
         <HeadContent />
       </head>
-      <body className="editorial-body" lang="zh-CN" suppressHydrationWarning>
-        {/* Navigation */}
-        <nav className="editorial-nav">
-          <div className="editorial-nav-inner glass">
-            {/* Logo */}
-            <a href="/" className="editorial-logo" aria-label="子衿的个人博客网站">
-              <img src="/logo.jpg" alt="子衿的个人博客网站" className="editorial-logo-img" />
-            </a>
-
-            {/* Desktop nav links with jelly pill */}
-            <ul className="editorial-nav-links" id="desktop-nav">
-              {navLinks.map((link, idx) => {
-                const isActive =
-                  pathname === link.href || (link.href !== "/" && pathname.startsWith(link.href));
-                return (
-                  <li key={link.href}>
-                    <a
-                      href={link.href}
-                      className={`editorial-nav-link ${isActive ? "is-active" : ""}`}
-                      data-index={idx}
+      <body className="relative min-h-svh" lang="zh-CN" suppressHydrationWarning>
+        <div className="isolate relative flex min-h-svh flex-1 flex-col">
+          <ToastProvider position="top-center">
+            <AnchoredToastProvider>
+              <header className="sticky top-0 z-30 border-b bg-background/95 backdrop-blur-sm">
+                <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
+                  <div className="flex items-center gap-6">
+                    <Link
+                      to="/"
+                      className="flex items-center gap-2.5 font-heading font-semibold tracking-tight text-foreground hover:opacity-80"
+                      aria-label="子衿的个人博客网站"
                     >
-                      {link.label}
-                    </a>
-                  </li>
-                );
-              })}
-              {/* Jelly sliding pill */}
-              <li className="nav-pill" id="nav-pill" aria-hidden="true"></li>
-            </ul>
+                      <img
+                        src="/logo.jpg"
+                        alt="子衿的个人博客网站"
+                        className="size-7 rounded-lg border object-cover"
+                      />
+                      <span className="text-sm">子衿</span>
+                    </Link>
 
-            {/* Right actions */}
-            <div className="editorial-nav-actions">
-              {/* Search input */}
-              <form className="nav-search-form" action="/search" method="get" role="search">
-                <div className="nav-search-group">
-                  <input
-                    type="text"
-                    name="q"
-                    className="nav-search-input"
-                    placeholder="搜索…"
-                    aria-label="搜索内容"
-                  />
-                  <div className="nav-search-addon">
-                    <button type="submit" className="nav-search-icon-btn" aria-label="搜索">
-                      <svg
-                        width="16"
-                        height="16"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      >
-                        <circle cx="11" cy="11" r="8" />
-                        <path d="m21 21-4.3-4.3" />
-                      </svg>
-                    </button>
+                    <nav aria-label="主导航" className="hidden items-center gap-1 md:flex">
+                      {navLinks.map((link) => {
+                        const isActive =
+                          pathname === link.href ||
+                          (link.href !== "/" && pathname.startsWith(link.href));
+                        return (
+                          <Button
+                            key={link.href}
+                            variant={isActive ? "secondary" : "ghost"}
+                            size="sm"
+                            render={<Link to={link.href} />}
+                          >
+                            {link.label}
+                          </Button>
+                        );
+                      })}
+                    </nav>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <form
+                      action="/search"
+                      method="get"
+                      role="search"
+                      className="hidden w-48 sm:block lg:w-56"
+                    >
+                      <InputGroup>
+                        <InputGroupInput
+                          type="search"
+                          name="q"
+                          size="sm"
+                          placeholder="搜索…"
+                          aria-label="搜索内容"
+                        />
+                        <InputGroupAddon align="inline-end">
+                          <Button type="submit" variant="ghost" size="icon-xs" aria-label="搜索">
+                            <SearchIcon className="size-3.5" />
+                          </Button>
+                        </InputGroupAddon>
+                      </InputGroup>
+                    </form>
+
+                    <Button
+                      id="theme-toggle"
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={isDark ? "切换到浅色模式" : "切换到深色模式"}
+                      aria-pressed={isDark}
+                      onClick={toggleTheme}
+                    >
+                      {isDark ? <SunIcon className="size-4" /> : <MoonIcon className="size-4" />}
+                    </Button>
+
+                    <div className="md:hidden">
+                      <Sheet open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
+                        <SheetTrigger
+                          render={
+                            <Button
+                              id="menu-toggle"
+                              type="button"
+                              variant="ghost"
+                              size="icon-sm"
+                              aria-label={mobileNavOpen ? "关闭菜单" : "打开菜单"}
+                            />
+                          }
+                        >
+                          <MenuIcon className="size-4" />
+                        </SheetTrigger>
+                        <SheetPopup id="mobile-menu" side="right" className="w-72 sm:max-w-xs">
+                          <SheetHeader>
+                            <SheetTitle>导航菜单</SheetTitle>
+                            <SheetDescription>浏览文章、项目、图库与搜索</SheetDescription>
+                          </SheetHeader>
+                          <SheetPanel className="flex flex-col gap-4">
+                            <form action="/search" method="get" role="search" className="w-full">
+                              <InputGroup>
+                                <InputGroupInput
+                                  type="search"
+                                  name="q"
+                                  placeholder="搜索文章或项目…"
+                                  aria-label="搜索内容"
+                                />
+                                <InputGroupAddon align="inline-end">
+                                  <Button
+                                    type="submit"
+                                    variant="ghost"
+                                    size="icon-xs"
+                                    aria-label="搜索"
+                                    onClick={() => setMobileNavOpen(false)}
+                                  >
+                                    <SearchIcon className="size-3.5" />
+                                  </Button>
+                                </InputGroupAddon>
+                              </InputGroup>
+                            </form>
+
+                            <Separator />
+
+                            <nav aria-label="移动端导航" className="flex flex-col gap-1">
+                              {navLinks.map((link) => {
+                                const isActive =
+                                  pathname === link.href ||
+                                  (link.href !== "/" && pathname.startsWith(link.href));
+                                return (
+                                  <Button
+                                    key={link.href}
+                                    variant={isActive ? "secondary" : "ghost"}
+                                    className="justify-start"
+                                    render={
+                                      <Link
+                                        to={link.href}
+                                        onClick={() => setMobileNavOpen(false)}
+                                      />
+                                    }
+                                  >
+                                    {link.label}
+                                  </Button>
+                                );
+                              })}
+                            </nav>
+                          </SheetPanel>
+                        </SheetPopup>
+                      </Sheet>
+                    </div>
                   </div>
                 </div>
-              </form>
+              </header>
 
-              {/* Mobile menu toggle */}
-              <button
-                id="menu-toggle"
-                className="editorial-icon-btn md:hidden"
-                aria-label="打开菜单"
-                aria-expanded="false"
-              >
-                <span className="t-icon-swap" data-state="a" aria-hidden="true">
-                  <span className="t-icon" data-icon="a">
-                    <svg width="18" height="18" viewBox="0 0 18 18" fill="none">
-                      <rect x="2" y="5" width="14" height="1.5" rx="0.75" fill="currentColor" />
-                      <rect x="2" y="11" width="14" height="1.5" rx="0.75" fill="currentColor" />
-                    </svg>
-                  </span>
-                  <span className="t-icon" data-icon="b">
-                    <svg width="18" height="18" viewBox="0 0 18 18" fill="none">
-                      <path
-                        d="M4 4L14 14M14 4L4 14"
-                        stroke="currentColor"
-                        strokeWidth="1.5"
-                        strokeLinecap="round"
-                      />
-                    </svg>
-                  </span>
-                </span>
-              </button>
-            </div>
-          </div>
-        </nav>
+              <main className="flex-1">{children}</main>
 
-        {/* Mobile menu overlay */}
-        <div id="mobile-menu" className="mobile-menu glass" aria-hidden="true">
-          <div className="mobile-menu__content t-panel-slide" data-open="false">
-            {navLinks.map((link) => (
-              <a key={link.href} href={link.href} className="mobile-menu__link">
-                {link.label}
-              </a>
-            ))}
-          </div>
+              {/* 悬浮 AI 助手：挂在 outlet 外，跨路由不卸载 */}
+              <AgentChat />
+            </AnchoredToastProvider>
+          </ToastProvider>
         </div>
-
-        {/* Main content */}
-        <main className="editorial-main">{children}</main>
-
-        {/* Floating AI chat — mounted outside the outlet, never unmounts across navigation */}
-        <AgentChat />
 
         <Scripts />
       </body>

@@ -1,11 +1,19 @@
-import { useEffect, useRef } from "react";
-import "../styles/agent-chat.css";
+import { useCallback, useRef, useState, useSyncExternalStore } from "react";
+import {
+  AlertCircleIcon,
+  ArrowUpIcon,
+  MessageCircleIcon,
+  RotateCcwIcon,
+  SquareIcon,
+  XIcon,
+} from "lucide-react";
+import { Alert, AlertDescription } from "../ui/alert";
+import { Button } from "../ui/button";
+import { Card, CardAction, CardFooter, CardHeader, CardPanel, CardTitle } from "../ui/card";
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "../ui/empty";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
+import { ScrollArea } from "../ui/scroll-area";
 
-// 访客侧悬浮 AI 聊天：面板 + 触发按钮（原 agent-chat.astro + agent-chat.ts 的 React 化）。
-// 状态机 closed/idle/streaming 与 SSE 消费逻辑保持原实现；组件挂在 outlet 外，
-// 跨导航永不卸载（替代 astro transition:persist）。
-
-type ChatPhase = "closed" | "idle" | "streaming";
 type ChatMessage = { role: "user" | "assistant"; content: string };
 type ChatEvent =
   | { type: "text.delta"; delta: string }
@@ -19,31 +27,18 @@ const SESSION_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-
 const FALLBACK_ERROR = "AI 助手暂时不可用，请稍后再试。";
 const INTERRUPTED_ERROR = "连接中断，请稍后重试";
 
-let phase: ChatPhase = "closed";
-let busy = false;
-let controller: AbortController | null = null;
-let messages: ChatMessage[] = [];
-let els: {
-  root: HTMLElement;
-  panel: HTMLElement;
-  fab: HTMLButtonElement;
-  list: HTMLElement;
-  error: HTMLElement;
-  form: HTMLFormElement;
-  input: HTMLInputElement;
-  send: HTMLButtonElement;
-  sendSwap: HTMLElement | null;
-} | null = null;
-
 function ensureSessionId(): string {
-  const existing = localStorage.getItem(SESSION_KEY);
-  if (existing && SESSION_ID_PATTERN.test(existing)) return existing;
-  const id = crypto.randomUUID();
-  localStorage.setItem(SESSION_KEY, id);
-  return id;
+  try {
+    const existing = localStorage.getItem(SESSION_KEY);
+    if (existing && SESSION_ID_PATTERN.test(existing)) return existing;
+    const id = crypto.randomUUID();
+    localStorage.setItem(SESSION_KEY, id);
+    return id;
+  } catch {
+    return crypto.randomUUID();
+  }
 }
 
-// localStorage 是外部数据，只在读取入口校验一次
 function loadHistory(): ChatMessage[] {
   try {
     const raw = localStorage.getItem(HISTORY_KEY);
@@ -57,7 +52,6 @@ function loadHistory(): ChatMessage[] {
         ((item as ChatMessage).role === "user" || (item as ChatMessage).role === "assistant") &&
         typeof (item as ChatMessage).content === "string",
     );
-    // 空的助手消息是中断留下的占位，恢复时丢弃
     return valid
       .filter((item) => !(item.role === "assistant" && !item.content))
       .slice(-HISTORY_LIMIT);
@@ -66,371 +60,437 @@ function loadHistory(): ChatMessage[] {
   }
 }
 
-function saveHistory() {
+function saveHistory(messages: ChatMessage[]) {
   try {
-    localStorage.setItem(HISTORY_KEY, JSON.stringify(messages.slice(-HISTORY_LIMIT)));
-  } catch {
-    // 存储不可用（隐私模式等）时聊天仍可继续
+    localStorage.setItem(
+      HISTORY_KEY,
+      JSON.stringify(
+        messages
+          .filter((item) => !(item.role === "assistant" && !item.content))
+          .slice(-HISTORY_LIMIT),
+      ),
+    );
+  } catch {}
+}
+
+const EMPTY_MESSAGES: ChatMessage[] = [];
+let cachedHistory: ChatMessage[] | null = null;
+const historyListeners = new Set<() => void>();
+
+function getHistorySnapshot(): ChatMessage[] {
+  if (typeof window === "undefined") return EMPTY_MESSAGES;
+  if (cachedHistory === null) {
+    cachedHistory = loadHistory();
   }
+  return cachedHistory;
 }
 
-function scrollToEnd() {
-  if (!els) return;
-  els.list.scrollTop = els.list.scrollHeight;
+function getHistoryServerSnapshot(): ChatMessage[] {
+  return EMPTY_MESSAGES;
 }
 
-function appendBubble(msg: ChatMessage): HTMLElement {
-  const bubble = document.createElement("div");
-  bubble.className = `agent-chat-msg ${msg.role === "user" ? "agent-chat-msg-user" : "agent-chat-msg-bot"}`;
-  bubble.textContent = msg.content;
-  els!.list.appendChild(bubble);
-  scrollToEnd();
-  return bubble;
-}
-
-function renderAll() {
-  if (!els) return;
-  els.list.textContent = "";
-  messages.forEach(appendBubble);
-}
-
-function showError(text: string) {
-  if (!els) return;
-  els.error.textContent = text;
-  els.error.hidden = false;
-}
-
-function clearError() {
-  if (!els) return;
-  els.error.hidden = true;
-  els.error.textContent = "";
-}
-
-// 去掉尚未产出内容的助手占位（失败/中断/手动停止时调用）
-function dropPlaceholder(bubble: HTMLElement | null) {
-  if (!bubble || bubble.textContent) return;
-  const last = messages[messages.length - 1];
-  if (last && last.role === "assistant" && !last.content) messages.pop();
-  bubble.remove();
-}
-
-// 状态机：closed（只有按钮）→ idle（面板开，输入可用）→ streaming（输入禁用，发送键变停止）
-function setPhase(next: ChatPhase) {
-  phase = next;
-  if (!els) return;
-  const open = next !== "closed";
-  els.panel.classList.toggle("is-open", open);
-  els.panel.setAttribute("aria-hidden", String(!open));
-  els.fab.hidden = open;
-  els.input.disabled = next === "streaming";
-  els.sendSwap?.setAttribute("data-state", next === "streaming" ? "b" : "a");
-}
-
-function openPanel() {
-  setPhase(busy ? "streaming" : "idle");
-  els?.input.focus();
-}
-
-function closePanel() {
-  // 流式进行中关闭面板不打断请求，重开时按 busy 恢复 streaming
-  setPhase("closed");
-  els?.fab.focus();
-}
-
-async function sendMessage(text: string) {
-  if (!els) return;
-  const sessionId = ensureSessionId();
-  messages.push({ role: "user", content: text }, { role: "assistant", content: "" });
-  appendBubble(messages[messages.length - 2]);
-  const assistantMsg = messages[messages.length - 1];
-  const assistantBubble = appendBubble(assistantMsg);
-  clearError();
-
-  busy = true;
-  setPhase("streaming");
-  controller = new AbortController();
-  let completed = false;
-  let failed = false;
-
-  try {
-    const response = await fetch("/api/ai/chat", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ sessionId, message: text }),
-      signal: controller.signal,
-    });
-
-    const contentType = response.headers.get("content-type") || "";
-    if (!response.ok || !response.body || !contentType.includes("text/event-stream")) {
-      // 未开流的失败：取 JSON 里的 message 展示
-      let message = FALLBACK_ERROR;
-      try {
-        const data: unknown = await response.json();
-        const text2 = (data as { message?: unknown })?.message;
-        if (typeof text2 === "string" && text2) message = text2;
-      } catch {
-        // 响应体不是 JSON，用默认文案
-      }
-      showError(message);
-      dropPlaceholder(assistantBubble);
-      return;
+function subscribeHistory(listener: () => void): () => void {
+  historyListeners.add(listener);
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === HISTORY_KEY) {
+      cachedHistory = null;
+      listener();
     }
-
-    // SSE：逐块解码，事件以空行分隔，data: 后为 JSON
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = "";
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      let sep = buffer.indexOf("\n\n");
-      while (sep !== -1) {
-        const event = buffer.slice(0, sep);
-        buffer = buffer.slice(sep + 2);
-        sep = buffer.indexOf("\n\n");
-        for (const line of event.split("\n")) {
-          if (!line.startsWith("data:")) continue;
-          let payload: ChatEvent;
-          try {
-            payload = JSON.parse(line.slice(5).trim()) as ChatEvent;
-          } catch {
-            continue;
-          }
-          if (payload.type === "text.delta" && typeof payload.delta === "string") {
-            assistantMsg.content += payload.delta;
-            assistantBubble.textContent = assistantMsg.content;
-            scrollToEnd();
-          } else if (payload.type === "run.completed" && typeof payload.content === "string") {
-            // 以最终 content 校准累计的 delta，防丢块
-            assistantMsg.content = payload.content;
-            assistantBubble.textContent = payload.content;
-            scrollToEnd();
-            completed = true;
-          } else if (payload.type === "run.failed" && typeof payload.message === "string") {
-            failed = true;
-            showError(payload.message || FALLBACK_ERROR);
-            dropPlaceholder(assistantBubble);
-          }
-        }
-      }
-    }
-
-    if (!completed && !failed) {
-      // 流中断：保留已收到的部分文本
-      showError(INTERRUPTED_ERROR);
-      dropPlaceholder(assistantBubble);
-    }
-  } catch (error) {
-    if ((error as Error)?.name === "AbortError") {
-      // 用户点停止：不算错误，保留已有文本
-      dropPlaceholder(assistantBubble);
-    } else {
-      showError(INTERRUPTED_ERROR);
-      dropPlaceholder(assistantBubble);
-    }
-  } finally {
-    busy = false;
-    controller = null;
-    saveHistory();
-    if (phase !== "closed") setPhase("idle");
-  }
-}
-
-function startNewChat() {
-  if (busy) controller?.abort();
-  localStorage.removeItem(SESSION_KEY);
-  localStorage.removeItem(HISTORY_KEY);
-  messages = [];
-  renderAll();
-  clearError();
-  ensureSessionId();
-  setPhase("idle");
-  els?.input.focus();
-}
-
-function bindAgentChat(): () => void {
-  const root = document.getElementById("agent-chat-root");
-  if (!root || root.dataset.agentChatBound) return () => {};
-
-  const panel = document.getElementById("agent-chat-panel");
-  const fab = document.getElementById("agent-chat-fab");
-  const list = document.getElementById("agent-chat-messages");
-  const error = document.getElementById("agent-chat-error");
-  const form = document.getElementById("agent-chat-form");
-  const input = document.getElementById("agent-chat-input");
-  const send = document.getElementById("agent-chat-send");
-  if (
-    !(panel instanceof HTMLElement) ||
-    !(fab instanceof HTMLButtonElement) ||
-    !(list instanceof HTMLElement) ||
-    !(error instanceof HTMLElement) ||
-    !(form instanceof HTMLFormElement) ||
-    !(input instanceof HTMLInputElement) ||
-    !(send instanceof HTMLButtonElement)
-  ) {
-    return () => {};
-  }
-
-  root.dataset.agentChatBound = "1";
-  panel.hidden = false;
-  els = {
-    root,
-    panel,
-    fab,
-    list,
-    error,
-    form,
-    input,
-    send,
-    sendSwap: send.querySelector<HTMLElement>(".t-icon-swap"),
   };
-
-  messages = loadHistory();
-  renderAll();
-  ensureSessionId();
-  setPhase("closed");
-
-  const onFabClick = () => openPanel();
-  const onCloseClick = () => closePanel();
-  const onNewClick = () => startNewChat();
-  const onSubmit = (event: Event) => {
-    event.preventDefault();
-    if (busy) {
-      controller?.abort();
-      return;
-    }
-    const text = input.value.trim();
-    if (!text) return;
-    input.value = "";
-    void sendMessage(text);
-  };
-  const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key !== "Escape" || phase === "closed") return;
-    closePanel();
-  };
-
-  fab.addEventListener("click", onFabClick);
-  document.getElementById("agent-chat-close")?.addEventListener("click", onCloseClick);
-  document.getElementById("agent-chat-new")?.addEventListener("click", onNewClick);
-  form.addEventListener("submit", onSubmit);
-  document.addEventListener("keydown", onKeyDown);
-
+  window.addEventListener("storage", onStorage);
   return () => {
-    fab.removeEventListener("click", onFabClick);
-    document.getElementById("agent-chat-close")?.removeEventListener("click", onCloseClick);
-    document.getElementById("agent-chat-new")?.removeEventListener("click", onNewClick);
-    form.removeEventListener("submit", onSubmit);
-    document.removeEventListener("keydown", onKeyDown);
-    delete root.dataset.agentChatBound;
-    els = null;
+    historyListeners.delete(listener);
+    window.removeEventListener("storage", onStorage);
   };
+}
+
+function commitHistory(updater: (current: ChatMessage[]) => ChatMessage[]): void {
+  const prev = getHistorySnapshot();
+  const next = updater(prev);
+  if (next === prev) return;
+  cachedHistory = next;
+  saveHistory(next);
+  for (const listener of historyListeners) {
+    listener();
+  }
 }
 
 export function AgentChat() {
-  const unbindRef = useRef<(() => void) | null>(null);
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [input, setInput] = useState("");
+  const messages = useSyncExternalStore(
+    subscribeHistory,
+    getHistorySnapshot,
+    getHistoryServerSnapshot,
+  );
+  const [error, setError] = useState("");
 
-  useEffect(() => {
-    unbindRef.current = bindAgentChat();
-    return () => {
-      unbindRef.current?.();
-      unbindRef.current = null;
-    };
+  const controllerRef = useRef<AbortController | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const fabRef = useRef<HTMLButtonElement | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const bottomRef = useRef<HTMLDivElement | null>(null);
+  const mountedRef = useRef(true);
+  const escapeHandlerRef = useRef<((event: KeyboardEvent) => void) | null>(null);
+
+  const scrollBottom = useCallback(() => {
+    window.requestAnimationFrame(() => {
+      if (mountedRef.current && panelRef.current?.hasAttribute("data-open")) {
+        bottomRef.current?.scrollIntoView({ block: "end" });
+      }
+    });
   }, []);
 
+  const detachEscape = useCallback(() => {
+    if (escapeHandlerRef.current) {
+      document.removeEventListener("keydown", escapeHandlerRef.current);
+      escapeHandlerRef.current = null;
+    }
+  }, []);
+
+  const closePanel = useCallback(() => {
+    setOpen(false);
+    detachEscape();
+    window.requestAnimationFrame(() => fabRef.current?.focus());
+  }, [detachEscape]);
+
+  const openPanel = useCallback(() => {
+    setOpen(true);
+    if (!escapeHandlerRef.current) {
+      const onKeyDown = (event: KeyboardEvent) => {
+        if (event.key === "Escape") closePanel();
+      };
+      escapeHandlerRef.current = onKeyDown;
+      document.addEventListener("keydown", onKeyDown);
+    }
+    window.requestAnimationFrame(() => {
+      inputRef.current?.focus();
+      bottomRef.current?.scrollIntoView({ block: "end" });
+    });
+  }, [closePanel]);
+
+  const rootRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      if (!node) return;
+      mountedRef.current = true;
+      return () => {
+        mountedRef.current = false;
+        controllerRef.current?.abort();
+        detachEscape();
+      };
+    },
+    [detachEscape],
+  );
+
+  function startNewChat() {
+    controllerRef.current?.abort();
+    controllerRef.current = null;
+    try {
+      localStorage.removeItem(SESSION_KEY);
+      localStorage.removeItem(HISTORY_KEY);
+    } catch {}
+    ensureSessionId();
+    commitHistory(() => []);
+    setError("");
+    setBusy(false);
+    openPanel();
+  }
+
+  async function sendMessage(text: string) {
+    const sessionId = ensureSessionId();
+    setError("");
+    setBusy(true);
+    commitHistory((current) => [
+      ...current,
+      { role: "user", content: text },
+      { role: "assistant", content: "" },
+    ]);
+    scrollBottom();
+
+    const controller = new AbortController();
+    controllerRef.current = controller;
+    let completed = false;
+    let failed = false;
+
+    const patchLastAssistant = (updater: (current: string) => string) => {
+      if (!mountedRef.current) return;
+      commitHistory((current) => {
+        if (current.length === 0) return current;
+        const lastIdx = current.length - 1;
+        const last = current[lastIdx];
+        if (last.role !== "assistant") return current;
+        const next = current.slice();
+        next[lastIdx] = { role: "assistant", content: updater(last.content) };
+        return next;
+      });
+      scrollBottom();
+    };
+
+    const dropEmptyAssistant = () => {
+      if (!mountedRef.current) return;
+      commitHistory((current) => {
+        if (current.length === 0) return current;
+        const last = current[current.length - 1];
+        if (last.role === "assistant" && !last.content) {
+          return current.slice(0, -1);
+        }
+        return current;
+      });
+    };
+
+    const processEventBlock = (eventBlock: string) => {
+      for (const line of eventBlock.split("\n")) {
+        if (!line.startsWith("data:")) continue;
+        let payload: ChatEvent;
+        try {
+          payload = JSON.parse(line.slice(5).trim()) as ChatEvent;
+        } catch {
+          continue;
+        }
+
+        if (payload.type === "text.delta" && typeof payload.delta === "string") {
+          patchLastAssistant((current) => current + payload.delta);
+        } else if (payload.type === "run.completed" && typeof payload.content === "string") {
+          patchLastAssistant(() => payload.content);
+          completed = true;
+        } else if (payload.type === "run.failed" && typeof payload.message === "string") {
+          failed = true;
+          if (mountedRef.current) setError(payload.message || FALLBACK_ERROR);
+          dropEmptyAssistant();
+        }
+      }
+    };
+
+    try {
+      const response = await fetch("/api/ai/chat", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ sessionId, message: text }),
+        signal: controller.signal,
+      });
+
+      const contentType = response.headers.get("content-type") || "";
+      if (!response.ok || !response.body || !contentType.includes("text/event-stream")) {
+        let message = FALLBACK_ERROR;
+        try {
+          const data: unknown = await response.json();
+          const serverMsg = (data as { message?: unknown })?.message;
+          if (typeof serverMsg === "string" && serverMsg) message = serverMsg;
+        } catch {}
+        if (mountedRef.current) setError(message);
+        dropEmptyAssistant();
+        return;
+      }
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true }).replaceAll("\r\n", "\n");
+        let sep = buffer.indexOf("\n\n");
+        while (sep !== -1) {
+          const eventBlock = buffer.slice(0, sep);
+          buffer = buffer.slice(sep + 2);
+          sep = buffer.indexOf("\n\n");
+          processEventBlock(eventBlock);
+        }
+      }
+
+      buffer += decoder.decode().replaceAll("\r\n", "\n");
+      if (buffer.trim()) {
+        processEventBlock(buffer);
+      }
+
+      if (!completed && !failed) {
+        if (mountedRef.current) setError(INTERRUPTED_ERROR);
+      }
+      dropEmptyAssistant();
+    } catch (err) {
+      if ((err as Error)?.name !== "AbortError" && mountedRef.current) {
+        setError(INTERRUPTED_ERROR);
+      }
+      dropEmptyAssistant();
+    } finally {
+      if (controllerRef.current === controller) {
+        controllerRef.current = null;
+      }
+      if (mountedRef.current) {
+        setBusy(false);
+        window.requestAnimationFrame(() => inputRef.current?.focus());
+      }
+    }
+  }
+
+  function handleSubmit(event: React.FormEvent) {
+    event.preventDefault();
+    if (busy) {
+      controllerRef.current?.abort();
+      return;
+    }
+    const text = input.trim();
+    if (!text) return;
+    setInput("");
+    void sendMessage(text);
+  }
+
   return (
-    <div id="agent-chat-root">
-      <div
+    <div
+      ref={rootRef}
+      id="agent-chat-root"
+      className="fixed right-4 bottom-4 z-40 sm:right-6 sm:bottom-6"
+    >
+      <Card
+        ref={panelRef}
         id="agent-chat-panel"
-        className="agent-chat-panel glass"
         role="dialog"
         aria-label="AI 助手"
-        aria-hidden="true"
-        hidden
+        data-open={open ? "" : undefined}
+        inert={!open}
+        aria-hidden={!open || undefined}
+        className={
+          open
+            ? "visible pointer-events-auto flex h-[min(34rem,calc(100svh-5.5rem))] w-[min(calc(100vw-2rem),24rem)] origin-bottom-right translate-y-0 scale-100 flex-col opacity-100 shadow-xl/10 transition-[transform,opacity,visibility] duration-[220ms,180ms,0ms] ease-(--ease-out) motion-reduce:transition-opacity motion-reduce:duration-150"
+            : "invisible pointer-events-none absolute right-0 bottom-0 flex h-[min(34rem,calc(100svh-5.5rem))] w-[min(calc(100vw-2rem),24rem)] origin-bottom-right translate-y-2 scale-95 flex-col opacity-0 shadow-xl/10 transition-[transform,opacity,visibility] [transition-delay:0ms,0ms,160ms] duration-[160ms,140ms,0ms] ease-(--ease-out) motion-reduce:translate-y-0 motion-reduce:scale-100 motion-reduce:[transition-delay:0ms,0ms,150ms] motion-reduce:transition-opacity motion-reduce:duration-150"
+        }
       >
-        <header className="agent-chat-head">
-          <span className="agent-chat-title">AI 助手</span>
-          <button id="agent-chat-new" type="button" className="agent-chat-new">
-            新对话
-          </button>
-          <button
-            id="agent-chat-close"
-            type="button"
-            className="agent-chat-close"
-            aria-label="关闭"
-          >
-            <svg
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
+        <CardHeader className="flex flex-row items-center justify-between gap-2 border-b px-4 py-3">
+          <CardTitle className="flex items-center gap-2 text-sm font-semibold">
+            <MessageCircleIcon className="size-4 text-muted-foreground" />
+            <span>AI 助手</span>
+          </CardTitle>
+          <CardAction className="row-span-1 flex items-center gap-1">
+            <Button
+              id="agent-chat-new"
+              type="button"
+              variant="ghost"
+              size="xs"
+              onClick={startNewChat}
             >
-              <path d="M18 6 6 18"></path>
-              <path d="m6 6 12 12"></path>
-            </svg>
-          </button>
-        </header>
-        <div id="agent-chat-messages" className="agent-chat-messages" aria-live="polite"></div>
-        <p id="agent-chat-error" className="agent-chat-error" role="alert" hidden></p>
-        <form id="agent-chat-form" className="agent-chat-form">
-          <input
-            id="agent-chat-input"
-            className="agent-chat-input"
-            type="text"
-            maxLength={4000}
-            placeholder="输入消息…"
-            aria-label="输入消息"
-            autoComplete="off"
-          />
-          <button id="agent-chat-send" type="submit" className="agent-chat-send" aria-label="发送">
-            <span className="t-icon-swap" data-state="a" aria-hidden="true">
-              <span className="t-icon" data-icon="a">
-                <svg
-                  width="18"
-                  height="18"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
+              <RotateCcwIcon className="size-3.5" />
+              <span>新对话</span>
+            </Button>
+            <Button
+              id="agent-chat-close"
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              aria-label="关闭"
+              onClick={closePanel}
+            >
+              <XIcon className="size-4" />
+            </Button>
+          </CardAction>
+        </CardHeader>
+
+        <CardPanel className="min-h-0 flex-1 overflow-hidden p-0">
+          <ScrollArea overscrollContain className="h-full px-4 py-3">
+            <div id="agent-chat-messages" className="flex flex-col gap-3" aria-live="polite">
+              {messages.length === 0 ? (
+                <Empty className="px-2 py-12">
+                  <EmptyMedia variant="icon">
+                    <MessageCircleIcon />
+                  </EmptyMedia>
+                  <EmptyHeader>
+                    <EmptyTitle className="text-base">向 AI 助手提问</EmptyTitle>
+                    <EmptyDescription>可询问博客文章、项目详情或站点信息。</EmptyDescription>
+                  </EmptyHeader>
+                </Empty>
+              ) : (
+                messages.map((msg, idx) => (
+                  <div
+                    key={`${msg.role}-${idx}`}
+                    className={
+                      msg.role === "user"
+                        ? "max-w-[85%] self-end rounded-2xl rounded-br-sm bg-primary px-3.5 py-2 text-sm break-words whitespace-pre-wrap text-primary-foreground"
+                        : "max-w-[88%] self-start rounded-2xl rounded-bl-sm border bg-muted/60 px-3.5 py-2 text-sm break-words whitespace-pre-wrap text-foreground"
+                    }
+                  >
+                    {msg.content ? (
+                      msg.content
+                    ) : busy && idx === messages.length - 1 ? (
+                      <span
+                        className="agent-chat-thinking inline-flex items-center gap-1 py-1"
+                        role="status"
+                        aria-label="正在思考"
+                      >
+                        <span className="agent-chat-thinking-dot" />
+                        <span className="agent-chat-thinking-dot" />
+                        <span className="agent-chat-thinking-dot" />
+                      </span>
+                    ) : (
+                      ""
+                    )}
+                  </div>
+                ))
+              )}
+              <div ref={bottomRef} />
+            </div>
+          </ScrollArea>
+        </CardPanel>
+
+        {error && (
+          <div className="px-3 pb-2">
+            <Alert id="agent-chat-error" variant="error">
+              <AlertCircleIcon />
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
+          </div>
+        )}
+
+        <CardFooter className="border-t p-3">
+          <form id="agent-chat-form" className="w-full" onSubmit={handleSubmit}>
+            <InputGroup>
+              <InputGroupInput
+                ref={inputRef}
+                id="agent-chat-input"
+                type="text"
+                maxLength={4000}
+                disabled={busy}
+                value={input}
+                onChange={(event) => setInput(event.target.value)}
+                placeholder="输入消息…"
+                aria-label="输入消息"
+                autoComplete="off"
+              />
+              <InputGroupAddon align="inline-end">
+                <Button
+                  id="agent-chat-send"
+                  type="submit"
+                  size="icon-xs"
+                  variant={busy ? "destructive-outline" : "default"}
+                  disabled={!busy && !input.trim()}
+                  aria-label={busy ? "停止生成" : "发送"}
                 >
-                  <path d="m5 12 7-7 7 7"></path>
-                  <path d="M12 19V5"></path>
-                </svg>
-              </span>
-              <span className="t-icon" data-icon="b">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
-                  <rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"></rect>
-                </svg>
-              </span>
-            </span>
-          </button>
-        </form>
-      </div>
-      <button
+                  {busy ? <SquareIcon className="size-3.5" /> : <ArrowUpIcon className="size-4" />}
+                </Button>
+              </InputGroupAddon>
+            </InputGroup>
+          </form>
+        </CardFooter>
+      </Card>
+
+      <Button
+        ref={fabRef}
         id="agent-chat-fab"
-        className="agent-chat-fab"
         type="button"
+        size="icon-xl"
+        onClick={openPanel}
         aria-label="打开 AI 助手"
+        inert={open}
+        aria-hidden={open || undefined}
+        tabIndex={open ? -1 : undefined}
+        className={
+          open
+            ? "invisible pointer-events-none absolute right-0 bottom-0 scale-90 rounded-full opacity-0 shadow-lg transition-[transform,opacity,visibility] [transition-delay:0ms,0ms,140ms] duration-140 ease-(--ease-out) motion-reduce:scale-100"
+            : "visible pointer-events-auto scale-100 rounded-full opacity-100 shadow-lg transition-[transform,opacity,visibility] duration-160 ease-(--ease-out)"
+        }
       >
-        <svg
-          width="24"
-          height="24"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.8"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
-          <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"></path>
-        </svg>
-      </button>
+        <MessageCircleIcon className="size-5" />
+      </Button>
     </div>
   );
 }

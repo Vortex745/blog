@@ -1,8 +1,25 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { toastManager } from "@blog/ui";
+import { Alert, AlertDescription } from "@blog/ui/ui/alert";
+import {
+  Autocomplete,
+  AutocompleteEmpty,
+  AutocompleteInput,
+  AutocompleteItem,
+  AutocompleteList,
+  AutocompletePopup,
+} from "@blog/ui/ui/autocomplete";
+import { Badge } from "@blog/ui/ui/badge";
+import { Button } from "@blog/ui/ui/button";
+import { Card, CardAction, CardFooter, CardHeader, CardPanel, CardTitle } from "@blog/ui/ui/card";
+import { Field, FieldLabel } from "@blog/ui/ui/field";
+import { Input } from "@blog/ui/ui/input";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@blog/ui/ui/input-group";
+import { EyeIcon, EyeOffIcon } from "lucide-react";
+import { useCallback, useRef, useState } from "react";
 import { requestLlmChat } from "../../scripts/admin-llm";
 import { buildHead } from "../../lib/seo";
-import "../../styles/pages/admin-api.css";
 
 export const Route = createFileRoute("/admin/api")({
   head: () => buildHead({ title: "子衿的个人博客后台", description: "API 管理" }),
@@ -15,398 +32,308 @@ type ConfigResponse = {
   message?: string;
 };
 
+type BadgeState = {
+  text: string;
+  variant: "secondary" | "success" | "error";
+};
+
+type StatusState = {
+  text: string;
+  variant: "info" | "success" | "error";
+};
+
 function AdminApiPage() {
-  useEffect(() => {
-    const statusEl = document.getElementById("status-llm");
+  const queryClient = useQueryClient();
+  const [baseUrl, setBaseUrl] = useState("");
+  const [apiKey, setApiKey] = useState("");
+  const [model, setModel] = useState("");
+  const [models, setModels] = useState<string[]>([]);
+  const [showPassword, setShowPassword] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [badge, setBadge] = useState<BadgeState>({ text: "检测中", variant: "secondary" });
+  const [status, setStatus] = useState<StatusState | null>(null);
 
-    async function fetchConfig() {
+  const detectTimerRef = useRef<number | undefined>(undefined);
+  const statusTimerRef = useRef<number | undefined>(undefined);
+
+  const envConfigQuery = useQuery({
+    queryKey: ["admin-env-config"],
+    queryFn: async (): Promise<Record<string, string> | null> => {
       try {
-        const res = await fetch("/api/env-config");
+        const res = await fetch("/api/env-config", { cache: "no-store" });
         const data = (await res.json()) as ConfigResponse;
-        if (data.ok && data.config) {
-          const conf = data.config;
-
-          (document.getElementById("llm-base-url") as HTMLInputElement).value =
-            conf.LLM_BASE_URL || "";
-          (document.getElementById("llm-model") as HTMLInputElement).value = conf.LLM_MODEL || "";
-          if (conf.LLM_API_KEY === "true") {
-            (document.getElementById("llm-api-key") as HTMLInputElement).value = "********";
-          }
-          updateBadge(
-            "llm",
-            conf.LLM_API_KEY === "true" && !!conf.LLM_BASE_URL && !!conf.LLM_MODEL,
-          );
-        }
+        return data.ok && data.config ? data.config : null;
       } catch (err) {
         console.error("Failed to load env config", err);
+        return null;
       }
+    },
+  });
+
+  const [lastSyncedConfig, setLastSyncedConfig] = useState<
+    Record<string, string> | null | undefined
+  >(undefined);
+  if (envConfigQuery.isFetched && envConfigQuery.data !== lastSyncedConfig) {
+    const conf = envConfigQuery.data ?? null;
+    setLastSyncedConfig(conf);
+    if (conf) {
+      const isOk = conf.LLM_API_KEY === "true" && !!conf.LLM_BASE_URL && !!conf.LLM_MODEL;
+      setBaseUrl(conf.LLM_BASE_URL || "");
+      setModel(conf.LLM_MODEL || "");
+      if (conf.LLM_API_KEY === "true") {
+        setApiKey("********");
+      }
+      setBadge({
+        text: isOk ? "已配置" : "未配置",
+        variant: isOk ? "success" : "secondary",
+      });
+    } else {
+      setBadge({ text: "未配置", variant: "secondary" });
     }
+  }
 
-    function updateBadge(prefix: string, isOk: boolean) {
-      const badge = document.getElementById(`badge-${prefix}`);
-      if (badge) {
-        badge.textContent = isOk ? "已配置" : "未配置";
-        badge.className = isOk ? "section-badge is-ok" : "section-badge";
-      }
-    }
+  const isConfigured = Boolean(
+    lastSyncedConfig &&
+    lastSyncedConfig.LLM_API_KEY === "true" &&
+    lastSyncedConfig.LLM_BASE_URL &&
+    lastSyncedConfig.LLM_MODEL,
+  );
 
-    async function saveConfig() {
-      if (statusEl) {
-        statusEl.textContent = "保存中...";
-        statusEl.className = "save-status is-info";
-      }
-
-      const baseUrl = (document.getElementById("llm-base-url") as HTMLInputElement).value.trim();
-      const apiKey = (document.getElementById("llm-api-key") as HTMLInputElement).value.trim();
-      const model = (document.getElementById("llm-model") as HTMLInputElement).value.trim();
-
-      const updates: Record<string, string> = {
-        LLM_BASE_URL: baseUrl,
-        LLM_MODEL: model,
-      };
-      if (apiKey && apiKey !== "********") {
-        updates.LLM_API_KEY = apiKey;
-      }
-
-      try {
-        const res = await fetch("/api/env-config", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(updates),
-        });
-        const data = (await res.json()) as ConfigResponse;
-
-        if (data.ok) {
-          if (statusEl) {
-            statusEl.textContent = "保存成功，正在测试连接...";
-            statusEl.className = "save-status is-info";
-          }
-          const conf = data.config;
-          if (conf) {
-            updateBadge(
-              "llm",
-              conf.LLM_API_KEY === "true" && !!conf.LLM_BASE_URL && !!conf.LLM_MODEL,
-            );
-          }
-
-          if (apiKey && apiKey !== "********") {
-            (document.getElementById("llm-api-key") as HTMLInputElement).value = "********";
-          }
-
-          try {
-            const reply = await requestLlmChat({
-              baseUrl,
-              model,
-              apiKey: apiKey === "********" ? "" : apiKey,
-              messages: [{ role: "user", content: "Hello, reply with OK only." }],
-              maxTokens: 100,
-            });
-            if (statusEl) {
-              statusEl.textContent = `保存并连接成功: ${reply.trim().substring(0, 50)}`;
-              statusEl.className = "save-status is-success";
-            }
-          } catch (testErr) {
-            if (statusEl) {
-              statusEl.textContent =
-                "保存成功，但连接失败: " +
-                (testErr instanceof Error ? testErr.message : String(testErr));
-              statusEl.className = "save-status is-error";
-            }
-          }
-        } else {
-          throw new Error(data.message || "保存失败");
-        }
-      } catch (err) {
-        if (statusEl) {
-          statusEl.textContent = String(err);
-          statusEl.className = "save-status is-error";
-        }
-      }
-      setTimeout(() => {
-        if (statusEl) statusEl.textContent = "";
-      }, 5000);
-    }
-
-    document.getElementById("btn-save-llm")?.addEventListener("click", saveConfig);
-
-    let detectTimeout: number | undefined;
-
-    async function detectModels(prefix: string) {
-      const baseUrl = (
-        document.getElementById(`${prefix}-base-url`) as HTMLInputElement
-      ).value.trim();
-      let apiKey = (document.getElementById(`${prefix}-api-key`) as HTMLInputElement).value.trim();
-      if (apiKey === "********") apiKey = "";
-
-      const badge = document.getElementById(`badge-${prefix}`);
-      if (!baseUrl) {
-        if (badge && badge.textContent !== "已配置") badge.textContent = "未配置";
-        return;
-      }
-
-      if (badge) {
-        badge.textContent = "检测中...";
-        badge.className = "section-badge";
-      }
-
-      try {
-        const res = await fetch("/api/llm-models", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ baseUrl, apiKey, type: prefix }),
-        });
-        const data = (await res.json()) as { ok: boolean; models?: Array<{ id: string }> };
-
-        if (data.ok && data.models) {
-          const listId = `${prefix}-model-list`;
-          const list = document.getElementById(listId);
-          if (list) {
-            list.innerHTML = data.models
-              .map((m) => `<li class="combobox-item">${m.id}</li>`)
-              .join("");
-          }
-
-          // Auto-select first model if empty
-          const input = document.getElementById(`${prefix}-model`) as HTMLInputElement;
-          if (input && !input.value && data.models.length > 0) {
-            input.value = data.models[0].id;
-          }
-
-          if (badge) {
-            badge.textContent = `已检测到 ${data.models.length} 个模型`;
-            badge.className = "section-badge is-ok";
-          }
-        } else {
-          if (badge) {
-            badge.textContent = "获取模型失败";
-            badge.className = "section-badge is-error";
-          }
-        }
-      } catch {
-        if (badge) {
-          badge.textContent = "获取模型失败";
-          badge.className = "section-badge is-error";
-        }
-      }
-    }
-
-    const triggerDetect = () => {
-      clearTimeout(detectTimeout);
-      detectTimeout = window.setTimeout(() => detectModels("llm"), 800);
-    };
-    const baseUrlInput = document.getElementById("llm-base-url");
-    const apiKeyInput = document.getElementById("llm-api-key");
-    baseUrlInput?.addEventListener("input", triggerDetect);
-    apiKeyInput?.addEventListener("input", triggerDetect);
-
-    // Custom Combobox Logic
-    let documentClickListener: ((e: MouseEvent) => void) | null = null;
-    function setupCombobox() {
-      const input = document.getElementById("llm-model") as HTMLInputElement;
-      const toggle = input?.nextElementSibling as HTMLButtonElement;
-      const list = document.getElementById("llm-model-list") as HTMLUListElement;
-
-      if (!input || !toggle || !list) return;
-
-      let selecting = false;
-
-      // Toggle list
-      const onToggle = (e: MouseEvent) => {
-        e.stopPropagation();
-        const isShowing = list.classList.contains("show");
-        document.querySelectorAll(".combobox-list").forEach((el) => el.classList.remove("show"));
-        if (!isShowing && list.children.length > 0) {
-          list
-            .querySelectorAll(".combobox-item")
-            .forEach((item) => ((item as HTMLElement).style.display = "block"));
-          list.classList.add("show");
-        }
-      };
-      toggle.addEventListener("click", onToggle);
-
-      // Select item
-      const onListClick = (e: MouseEvent) => {
-        const item = (e.target as HTMLElement).closest(".combobox-item");
-        if (item) {
-          selecting = true;
-          input.value = item.textContent || "";
-          list.classList.remove("show");
-          // Allow other listeners (e.g. outside change handlers) to react,
-          // but suppress the filter handler from re-opening the list.
-          setTimeout(() => {
-            selecting = false;
-          }, 0);
-        }
-      };
-      list.addEventListener("click", onListClick);
-
-      // Close on outside click
-      documentClickListener = (e: MouseEvent) => {
-        const wrapper = input.closest(".model-combobox");
-        if (wrapper && !wrapper.contains(e.target as Node)) {
-          list.classList.remove("show");
-        }
-      };
-      document.addEventListener("click", documentClickListener);
-
-      // Filter on typing (user-initiated only)
-      const onInput = () => {
-        if (selecting) return;
-        const val = input.value.toLowerCase();
-        const items = list.querySelectorAll(".combobox-item");
-        let hasVisible = false;
-        items.forEach((item) => {
-          const match = (item.textContent || "").toLowerCase().includes(val);
-          (item as HTMLElement).style.display = match ? "block" : "none";
-          if (match) hasVisible = true;
-        });
-        if (hasVisible) {
-          list.classList.add("show");
-        } else {
-          list.classList.remove("show");
-        }
-      };
-      input.addEventListener("input", onInput);
-
-      // Show full list on focus (only if items exist)
-      const onFocus = () => {
-        if (list.children.length > 0) {
-          list
-            .querySelectorAll(".combobox-item")
-            .forEach((item) => ((item as HTMLElement).style.display = "block"));
-          list.classList.add("show");
-        }
-      };
-      input.addEventListener("focus", onFocus);
-    }
-
-    setupCombobox();
-
-    // Password toggle
-    const toggleButtons = Array.from(
-      document.querySelectorAll<HTMLElement>(".btn-toggle-password"),
-    );
-    const onTogglePassword = (btn: HTMLElement) => {
-      const input = btn.previousElementSibling as HTMLInputElement;
-      if (input.type === "password") {
-        input.type = "text";
-      } else {
-        input.type = "password";
-      }
-    };
-    const toggleListeners: Array<() => void> = [];
-    toggleButtons.forEach((btn) => {
-      const listener = () => onTogglePassword(btn);
-      btn.addEventListener("click", listener);
-      toggleListeners.push(() => btn.removeEventListener("click", listener));
-    });
-
-    // Initial load
-    void fetchConfig();
-
+  const pageRef = useCallback((node: HTMLDivElement | null) => {
+    if (!node) return;
     return () => {
-      document.getElementById("btn-save-llm")?.removeEventListener("click", saveConfig);
-      baseUrlInput?.removeEventListener("input", triggerDetect);
-      apiKeyInput?.removeEventListener("input", triggerDetect);
-      if (documentClickListener) document.removeEventListener("click", documentClickListener);
-      toggleListeners.forEach((off) => off());
+      window.clearTimeout(detectTimerRef.current);
+      window.clearTimeout(statusTimerRef.current);
     };
   }, []);
 
+  async function detectModels(nextBaseUrl: string, nextApiKey: string) {
+    const trimmedUrl = nextBaseUrl.trim();
+    const cleanedKey = nextApiKey.trim() === "********" ? "" : nextApiKey.trim();
+
+    if (!trimmedUrl) {
+      if (!isConfigured) {
+        setBadge({ text: "未配置", variant: "secondary" });
+      }
+      return;
+    }
+
+    setBadge({ text: "检测中...", variant: "secondary" });
+
+    try {
+      const res = await fetch("/api/llm-models", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ baseUrl: trimmedUrl, apiKey: cleanedKey, type: "llm" }),
+      });
+      const data = (await res.json()) as { ok: boolean; models?: Array<{ id: string }> };
+
+      if (data.ok && data.models) {
+        const modelIds = data.models.map((item) => item.id);
+        setModels(modelIds);
+        if (!model && modelIds.length > 0) {
+          setModel(modelIds[0]);
+        }
+        setBadge({ text: `已检测到 ${modelIds.length} 个模型`, variant: "success" });
+      } else {
+        setBadge({ text: "获取模型失败", variant: "error" });
+      }
+    } catch {
+      setBadge({ text: "获取模型失败", variant: "error" });
+    }
+  }
+
+  function scheduleDetect(nextBaseUrl: string, nextApiKey: string) {
+    window.clearTimeout(detectTimerRef.current);
+    detectTimerRef.current = window.setTimeout(() => {
+      void detectModels(nextBaseUrl, nextApiKey);
+    }, 800);
+  }
+
+  async function saveConfig() {
+    window.clearTimeout(statusTimerRef.current);
+    setSaving(true);
+    setStatus({ text: "保存中...", variant: "info" });
+
+    const trimmedBaseUrl = baseUrl.trim();
+    const trimmedApiKey = apiKey.trim();
+    const trimmedModel = model.trim();
+
+    const updates: Record<string, string> = {
+      LLM_BASE_URL: trimmedBaseUrl,
+      LLM_MODEL: trimmedModel,
+    };
+    if (trimmedApiKey && trimmedApiKey !== "********") {
+      updates.LLM_API_KEY = trimmedApiKey;
+    }
+
+    try {
+      const res = await fetch("/api/env-config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(updates),
+      });
+      const data = (await res.json()) as ConfigResponse;
+
+      if (!data.ok) {
+        throw new Error(data.message || "保存失败");
+      }
+
+      setStatus({ text: "保存成功，正在测试连接...", variant: "info" });
+
+      if (data.config) {
+        const conf = data.config;
+        const isOk = conf.LLM_API_KEY === "true" && !!conf.LLM_BASE_URL && !!conf.LLM_MODEL;
+        setLastSyncedConfig(conf);
+        queryClient.setQueryData(["admin-env-config"], conf);
+        setBadge({
+          text: isOk ? "已配置" : "未配置",
+          variant: isOk ? "success" : "secondary",
+        });
+      }
+
+      if (trimmedApiKey && trimmedApiKey !== "********") {
+        setApiKey("********");
+      }
+
+      try {
+        const reply = await requestLlmChat({
+          baseUrl: trimmedBaseUrl,
+          model: trimmedModel,
+          apiKey: trimmedApiKey === "********" ? "" : trimmedApiKey,
+          messages: [{ role: "user", content: "Hello, reply with OK only." }],
+          maxTokens: 100,
+        });
+        const msg = `保存并连接成功: ${reply.trim().substring(0, 50)}`;
+        setStatus({ text: msg, variant: "success" });
+        toastManager.add({ title: "LLM 配置已保存并测试通过", type: "success" });
+      } catch (testErr) {
+        setStatus({
+          text:
+            "保存成功，但连接失败: " +
+            (testErr instanceof Error ? testErr.message : String(testErr)),
+          variant: "error",
+        });
+      }
+    } catch (err) {
+      setStatus({ text: err instanceof Error ? err.message : String(err), variant: "error" });
+    } finally {
+      setSaving(false);
+      statusTimerRef.current = window.setTimeout(() => {
+        setStatus(null);
+      }, 5000);
+    }
+  }
+
   return (
-    <div>
-      <div className="admin-page-header">
-        <h1 className="admin-page-title">API 管理</h1>
-        <p className="admin-page-desc">配置 LLM API 连接信息，供后台 AI 功能调用。</p>
+    <div ref={pageRef} className="flex flex-col gap-6">
+      <div className="flex flex-col gap-1">
+        <h1 className="font-heading text-2xl font-semibold tracking-tight text-foreground">
+          API 管理
+        </h1>
+        <p className="text-muted-foreground text-sm">配置 LLM API 连接信息，供后台 AI 功能调用。</p>
       </div>
 
-      <section className="form-section" id="card-llm">
-        <div className="section-header">
-          <h2 className="section-title">LLM API 设置</h2>
-          <span className="section-badge" id="badge-llm">
-            检测中
-          </span>
-        </div>
-        <div className="llm-fields">
-          <div className="field-group">
-            <label htmlFor="llm-base-url" className="field-label">
-              Base URL
-            </label>
-            <input
+      <Card id="card-llm">
+        <CardHeader>
+          <CardTitle className="text-base">LLM API 设置</CardTitle>
+          <CardAction>
+            <Badge id="badge-llm" variant={badge.variant}>
+              {badge.text}
+            </Badge>
+          </CardAction>
+        </CardHeader>
+
+        <CardPanel className="flex flex-col gap-4">
+          <Field className="w-full">
+            <FieldLabel htmlFor="llm-base-url">Base URL</FieldLabel>
+            <Input
               id="llm-base-url"
               type="url"
-              className="field-input"
               placeholder="https://api.openai.com/v1"
+              value={baseUrl}
+              onChange={(event) => {
+                const next = event.target.value;
+                setBaseUrl(next);
+                scheduleDetect(next, apiKey);
+              }}
             />
-          </div>
-          <div className="field-group">
-            <label htmlFor="llm-api-key" className="field-label">
-              API Key
-            </label>
-            <div className="password-input-wrapper">
-              <input
+          </Field>
+
+          <Field className="w-full">
+            <FieldLabel htmlFor="llm-api-key">API Key</FieldLabel>
+            <InputGroup>
+              <InputGroupInput
                 id="llm-api-key"
-                type="password"
-                className="field-input"
+                type={showPassword ? "text" : "password"}
                 placeholder="输入 API Key (留空表示不修改)"
+                value={apiKey}
+                onChange={(event) => {
+                  const next = event.target.value;
+                  setApiKey(next);
+                  scheduleDetect(baseUrl, next);
+                }}
               />
-              <button type="button" className="btn-toggle-password" tabIndex={-1}>
-                <svg
-                  className="icon-eye"
-                  xmlns="http://www.w3.org/2000/svg"
-                  width="16"
-                  height="16"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
+              <InputGroupAddon align="inline-end">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label={showPassword ? "隐藏 API Key" : "显示 API Key"}
+                  onClick={() => setShowPassword((prev) => !prev)}
                 >
-                  <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z" />
-                  <circle cx="12" cy="12" r="3" />
-                </svg>
-              </button>
-            </div>
-          </div>
-          <div className="field-group">
-            <label htmlFor="llm-model" className="field-label">
-              模型名称
-            </label>
-            <div className="model-combobox">
-              <input
+                  {showPassword ? <EyeOffIcon /> : <EyeIcon />}
+                </Button>
+              </InputGroupAddon>
+            </InputGroup>
+          </Field>
+
+          <Field className="w-full">
+            <FieldLabel htmlFor="llm-model">模型名称</FieldLabel>
+            <Autocomplete
+              items={models}
+              value={model}
+              onValueChange={(nextValue) => setModel(nextValue)}
+              openOnInputClick={models.length > 0}
+            >
+              <AutocompleteInput
                 id="llm-model"
-                type="text"
-                className="field-input"
                 placeholder="gpt-4o-mini"
+                showTrigger={models.length > 0}
                 autoComplete="off"
               />
-              <button type="button" className="combobox-toggle" tabIndex={-1}>
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  width="16"
-                  height="16"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <path d="m6 9 6 6 6-6" />
-                </svg>
-              </button>
-              <ul id="llm-model-list" className="combobox-list"></ul>
-            </div>
-          </div>
-          <div className="llm-actions">
-            <button type="button" id="btn-save-llm" className="btn-primary btn-small">
-              保存并测试
-            </button>
-            <span id="status-llm" className="save-status"></span>
-          </div>
-        </div>
-      </section>
+              <AutocompletePopup>
+                <AutocompleteEmpty>暂无可选模型，可直接输入模型名称</AutocompleteEmpty>
+                <AutocompleteList>
+                  {(item: string) => (
+                    <AutocompleteItem key={item} value={item}>
+                      {item}
+                    </AutocompleteItem>
+                  )}
+                </AutocompleteList>
+              </AutocompletePopup>
+            </Autocomplete>
+          </Field>
+
+          {status && (
+            <Alert id="status-llm" variant={status.variant}>
+              <AlertDescription>{status.text}</AlertDescription>
+            </Alert>
+          )}
+        </CardPanel>
+
+        <CardFooter className="border-t pt-4">
+          <Button
+            type="button"
+            id="btn-save-llm"
+            size="sm"
+            loading={saving}
+            onClick={() => void saveConfig()}
+          >
+            保存并测试
+          </Button>
+        </CardFooter>
+      </Card>
     </div>
   );
 }

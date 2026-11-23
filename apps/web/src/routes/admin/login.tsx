@@ -1,18 +1,36 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
-import { initLiquidGlass } from "../../scripts/liquid-glass";
-import "../../styles/pages/admin-login.css";
+import { Alert, AlertDescription } from "@blog/ui/ui/alert";
+import { Button } from "@blog/ui/ui/button";
+import {
+  Card,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardPanel,
+  CardTitle,
+} from "@blog/ui/ui/card";
+import { Field, FieldLabel } from "@blog/ui/ui/field";
+import { Input } from "@blog/ui/ui/input";
+import { AlertCircleIcon, ArrowLeftIcon, LogInIcon } from "lucide-react";
+import { useState } from "react";
 
 export const Route = createFileRoute("/admin/login")({
   head: () => ({
     meta: [{ title: "子衿的个人博客后台" }],
   }),
-  beforeLoad: async () => {
-    // 已登录的访客直接进后台（原 login.astro 的 checkSession 语义）。
+  validateSearch: (search: Record<string, unknown>): { redirect?: string } => ({
+    redirect:
+      typeof search.redirect === "string" &&
+      search.redirect.startsWith("/admin") &&
+      !search.redirect.startsWith("//")
+        ? search.redirect
+        : undefined,
+  }),
+  beforeLoad: async ({ search }) => {
     const { adminSessionCheck } = await import("./route");
     const authed = await adminSessionCheck();
     if (authed) {
-      throw redirect({ to: "/admin" });
+      throw redirect({ href: search.redirect || "/admin" });
     }
   },
   component: AdminLoginPage,
@@ -22,50 +40,13 @@ function AdminLoginPage() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [errorVisible, setErrorVisible] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    (async function checkSession() {
-      try {
-        const res = await fetch("/api/auth/get-session");
-        const session = await res.json();
-        if (cancelled) return;
-        if (session) {
-          localStorage.setItem("admin-auth", "1");
-          const redirectTarget =
-            new URLSearchParams(window.location.search).get("redirect") || "/admin";
-          window.location.replace(redirectTarget);
-        } else {
-          localStorage.removeItem("admin-auth");
-          localStorage.removeItem("admin-auth-time");
-        }
-      } catch {}
-    })();
-
-    const prefersReduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const card = document.querySelector(".login-card");
-    if (card && !prefersReduced) {
-      (card as HTMLElement).style.opacity = "0";
-      (card as HTMLElement).style.transform = "translateY(16px) scale(0.97)";
-      requestAnimationFrame(() => {
-        const el = card as HTMLElement;
-        el.style.transition =
-          "opacity 0.5s cubic-bezier(0.23, 1, 0.32, 1), transform 0.5s cubic-bezier(0.23, 1, 0.32, 1)";
-        el.style.opacity = "1";
-        el.style.transform = "translateY(0) scale(1)";
-      });
-    }
-
-    initLiquidGlass();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  const [submitting, setSubmitting] = useState(false);
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     const trimmedUsername = username.trim();
     const trimmedPassword = password.trim();
+    setSubmitting(true);
 
     try {
       const res = await fetch("/api/auth/sign-in/username", {
@@ -89,86 +70,76 @@ function AdminLoginPage() {
       setErrorVisible(true);
       setPassword("");
       document.getElementById("password")?.focus();
+    } finally {
+      setSubmitting(false);
     }
   }
 
   return (
-    <div className="login-body">
-      <div className="login-card glass">
-        <div className="login-brand">
-          <h1>子衿的个人博客后台</h1>
-          <p>管理后台登录</p>
-        </div>
+    <div className="flex min-h-svh items-center justify-center bg-muted/40 p-4 sm:p-6">
+      <Card className="w-full max-w-sm">
+        <CardHeader className="text-center">
+          <CardTitle className="text-xl">子衿的个人博客后台</CardTitle>
+          <CardDescription>管理后台登录</CardDescription>
+        </CardHeader>
 
-        <form id="login-form" className="login-form" onSubmit={submit}>
-          <div id="login-error" className={`login-error ${errorVisible ? "is-visible" : ""}`}>
-            账号或密码错误，请重试。
-          </div>
+        <CardPanel>
+          <form id="login-form" className="flex flex-col gap-4" onSubmit={submit}>
+            {errorVisible && (
+              <Alert id="login-error" variant="error">
+                <AlertCircleIcon />
+                <AlertDescription>账号或密码错误，请重试。</AlertDescription>
+              </Alert>
+            )}
 
-          <div className="field-group">
-            <label htmlFor="username" className="field-label">
-              账号
-            </label>
-            <input
-              id="username"
-              name="username"
-              type="text"
-              className="field-input"
-              placeholder="请输入账号"
-              autoComplete="username"
-              required
-              value={username}
-              onChange={(event) => {
-                setUsername(event.target.value);
-                setErrorVisible(false);
-              }}
-            />
-          </div>
+            <Field className="w-full">
+              <FieldLabel htmlFor="username">账号</FieldLabel>
+              <Input
+                id="username"
+                name="username"
+                type="text"
+                placeholder="请输入账号"
+                autoComplete="username"
+                required
+                value={username}
+                onChange={(event) => {
+                  setUsername(event.target.value);
+                  setErrorVisible(false);
+                }}
+              />
+            </Field>
 
-          <div className="field-group">
-            <label htmlFor="password" className="field-label">
-              密码
-            </label>
-            <input
-              id="password"
-              name="password"
-              type="password"
-              className="field-input"
-              placeholder="请输入密码"
-              autoComplete="current-password"
-              required
-              value={password}
-              onChange={(event) => {
-                setPassword(event.target.value);
-                setErrorVisible(false);
-              }}
-            />
-          </div>
+            <Field className="w-full">
+              <FieldLabel htmlFor="password">密码</FieldLabel>
+              <Input
+                id="password"
+                name="password"
+                type="password"
+                placeholder="请输入密码"
+                autoComplete="current-password"
+                required
+                value={password}
+                onChange={(event) => {
+                  setPassword(event.target.value);
+                  setErrorVisible(false);
+                }}
+              />
+            </Field>
 
-          <button type="submit" className="btn-login">
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              width="18"
-              height="18"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
-              <polyline points="10 17 15 12 10 7" />
-              <line x1="15" x2="3" y1="12" y2="12" />
-            </svg>
-            登录
-          </button>
-        </form>
+            <Button type="submit" className="mt-1 w-full" loading={submitting}>
+              <LogInIcon />
+              <span>登录</span>
+            </Button>
+          </form>
+        </CardPanel>
 
-        <div className="login-footer">
-          <a href="/">← 返回网站首页</a>
-        </div>
-      </div>
+        <CardFooter className="justify-center border-t pt-4">
+          <Button variant="link" size="sm" render={<a href="/" />}>
+            <ArrowLeftIcon />
+            <span>返回网站首页</span>
+          </Button>
+        </CardFooter>
+      </Card>
     </div>
   );
 }

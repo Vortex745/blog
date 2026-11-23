@@ -1,5 +1,5 @@
-import { SegmentedControl } from "glisse";
-import "glisse/styles.css";
+import { RadioGroupPrimitive, RadioPrimitive } from "../ui/radio-group";
+import { SegmentedControl, SegmentedControlItem } from "../ui/segmented-control";
 
 export type GallerySortMode = "latest" | "downloads";
 
@@ -11,14 +11,21 @@ export function GallerySort({
   return (
     <SegmentedControl
       aria-label="图库排序"
-      defaultValue="latest"
-      onValueChange={(value) => {
-        onValueChange?.(value === "downloads" ? "downloads" : "latest");
-      }}
-      items={[
-        { value: "latest", label: "最新" },
-        { value: "downloads", label: "下载量" },
-      ]}
-    />
+      render={
+        <RadioGroupPrimitive
+          defaultValue="latest"
+          onValueChange={(value) => {
+            onValueChange?.(value === "downloads" ? "downloads" : "latest");
+          }}
+        />
+      }
+    >
+      <SegmentedControlItem render={<RadioPrimitive.Root value="latest" />}>
+        最新
+      </SegmentedControlItem>
+      <SegmentedControlItem render={<RadioPrimitive.Root value="downloads" />}>
+        下载量
+      </SegmentedControlItem>
+    </SegmentedControl>
   );
 }

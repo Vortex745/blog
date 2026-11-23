@@ -1,6 +1,20 @@
-import { createFileRoute, notFound } from "@tanstack/react-router";
-import { getProjectDetail, type ProjectDetailPayload } from "../../lib/server/data";
+import { Link, createFileRoute, notFound } from "@tanstack/react-router";
+import { Badge } from "@blog/ui/ui/badge";
+import {
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbLink,
+  BreadcrumbList,
+  BreadcrumbPage,
+  BreadcrumbSeparator,
+} from "@blog/ui/ui/breadcrumb";
+import { Button } from "@blog/ui/ui/button";
+import { Card, CardDescription, CardHeader, CardPanel, CardTitle } from "@blog/ui/ui/card";
+import { Frame, FramePanel } from "@blog/ui/ui/frame";
+import { Separator } from "@blog/ui/ui/separator";
+import { ArrowLeftIcon, ExternalLinkIcon } from "lucide-react";
 import { buildHead } from "../../lib/seo";
+import { getProjectDetail, type ProjectDetailPayload } from "../../lib/server/data";
 
 export const Route = createFileRoute("/projects/$slug")({
   head: ({ match }) => {
@@ -27,101 +41,129 @@ function ProjectDetailPage() {
   const detail = Route.useLoaderData() as ProjectDetailPayload;
 
   return (
-    <section className="section-light min-h-[100dvh] px-5 py-16 md:py-24">
-      <div className="mx-auto max-w-[1120px]">
-        <a
-          href="/projects"
-          className="link-text mb-8 inline-block text-[var(--color-link-blue)] no-underline hover:underline"
-        >
-          ← 返回项目列表
-        </a>
+    <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:py-14">
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+        <Breadcrumb>
+          <BreadcrumbList>
+            <BreadcrumbItem>
+              <BreadcrumbLink render={<Link to="/" />}>首页</BreadcrumbLink>
+            </BreadcrumbItem>
+            <BreadcrumbSeparator />
+            <BreadcrumbItem>
+              <BreadcrumbLink render={<Link to="/projects" />}>项目</BreadcrumbLink>
+            </BreadcrumbItem>
+            <BreadcrumbSeparator />
+            <BreadcrumbItem>
+              <BreadcrumbPage>{detail.title || "未命名项目"}</BreadcrumbPage>
+            </BreadcrumbItem>
+          </BreadcrumbList>
+        </Breadcrumb>
 
-        <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_320px]">
-          <div>
-            {detail.cover && (
-              <div
-                className="mb-10 overflow-hidden rounded-[30px] border border-black/[0.08] bg-[var(--card)]"
-                data-animate="fade-up"
-              >
-                <div className="flex gap-2 border-b border-black/[0.06] px-[18px] py-[14px]">
-                  <span className="h-2.5 w-2.5 rounded-full bg-black/20" />
-                  <span className="h-2.5 w-2.5 rounded-full bg-black/20" />
-                  <span className="h-2.5 w-2.5 rounded-full bg-black/20" />
-                </div>
-                <div className="front-cover front-cover--project-hero">
-                  <img src={detail.cover} alt={`${detail.title || "项目"} 封面`} />
-                </div>
-              </div>
-            )}
+        <Button variant="ghost" size="sm" render={<Link to="/projects" />}>
+          <ArrowLeftIcon />
+          <span>返回项目列表</span>
+        </Button>
+      </div>
 
-            <header className="mb-12 max-w-3xl" data-animate="hero">
-              <h1 className="display-hero text-[var(--color-near-black)]" data-animate="hero-item">
-                {detail.title || "未命名项目"}
-              </h1>
-              <div className="mb-5 mt-4 flex flex-wrap gap-2" data-animate="hero-item">
-                {detail.tags.map((tag) => (
-                  <span key={tag} className="apple-badge">
-                    {tag}
-                  </span>
-                ))}
-              </div>
-              <div
-                className="caption-text mt-5 flex flex-wrap gap-x-4 gap-y-2 text-[var(--color-text-secondary)]"
-                data-animate="hero-item"
-              >
-                <time>{formatDateZh(detail.date)}</time>
-                <span>{detail.tags.length} 个标签</span>
-              </div>
-            </header>
+      <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_18rem]">
+        <div className="flex min-w-0 flex-col gap-6">
+          {detail.cover && (
+            <Frame>
+              <FramePanel className="overflow-hidden p-0">
+                <img
+                  src={detail.cover}
+                  alt={`${detail.title || "项目"} 封面`}
+                  className="max-h-96 w-full object-cover"
+                />
+              </FramePanel>
+            </Frame>
+          )}
 
-            <article
-              className="prose prose-apple max-w-none rounded-[28px] bg-[var(--card)] p-6 md:p-10"
-              data-animate="fade-up"
-              dangerouslySetInnerHTML={{ __html: detail.html }}
-            />
-          </div>
+          <header className="flex flex-col gap-4">
+            <h1 className="font-heading text-3xl font-bold tracking-tight text-foreground sm:text-4xl lg:text-5xl">
+              {detail.title || "未命名项目"}
+            </h1>
 
-          <aside className="space-y-5" data-animate="fade-up">
-            <div className="apple-card">
-              <h2 className="card-title text-[var(--color-near-black)]">项目操作</h2>
-              <div className="mt-6 flex flex-col gap-3">
-                {detail.url && (
-                  <a href={detail.url} className="btn-primary" target="_blank" rel="noreferrer">
-                    访问项目
-                  </a>
-                )}
-              </div>
-            </div>
-
-            <div className="apple-card">
-              <h2 className="card-title text-[var(--color-near-black)]">技术栈</h2>
-              <div className="mt-5 flex flex-wrap gap-2">
-                {detail.tags.map((tag) => (
-                  <span key={tag} className="apple-badge">
-                    {tag}
-                  </span>
-                ))}
-              </div>
-            </div>
-          </aside>
-        </div>
-
-        {detail.related.length > 0 && (
-          <section className="mt-14" data-animate="fade-up">
-            <h2 className="section-heading mb-6 text-[var(--color-near-black)]">相关项目</h2>
-            <div className="grid gap-5 md:grid-cols-2" data-animate="stagger">
-              {detail.related.map((item) => (
-                <a key={item.href} href={item.href} className="apple-card no-underline">
-                  <h3 className="card-title text-[var(--color-near-black)]">{item.title}</h3>
-                  <p className="caption-text mt-3 text-[var(--color-text-secondary)]">
-                    {item.description}
-                  </p>
-                </a>
+            <div className="flex flex-wrap gap-1.5">
+              {detail.tags.map((tag) => (
+                <Badge key={tag} variant="secondary">
+                  {tag}
+                </Badge>
               ))}
             </div>
-          </section>
-        )}
+
+            <div className="flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground text-sm">
+              <time>{formatDateZh(detail.date)}</time>
+              <span>{detail.tags.length} 个标签</span>
+            </div>
+          </header>
+
+          <Separator />
+
+          <Card>
+            <CardPanel className="p-6 sm:p-8">
+              <article
+                className="prose prose-coss max-w-none"
+                dangerouslySetInnerHTML={{ __html: detail.html }}
+              />
+            </CardPanel>
+          </Card>
+        </div>
+
+        <aside className="flex flex-col gap-4">
+          {detail.url && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">项目操作</CardTitle>
+              </CardHeader>
+              <CardPanel>
+                <Button
+                  className="w-full"
+                  render={<a href={detail.url} target="_blank" rel="noreferrer" />}
+                >
+                  <span>访问项目</span>
+                  <ExternalLinkIcon />
+                </Button>
+              </CardPanel>
+            </Card>
+          )}
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">技术栈</CardTitle>
+            </CardHeader>
+            <CardPanel className="flex flex-wrap gap-1.5">
+              {detail.tags.map((tag) => (
+                <Badge key={tag} variant="secondary">
+                  {tag}
+                </Badge>
+              ))}
+            </CardPanel>
+          </Card>
+        </aside>
       </div>
-    </section>
+
+      {detail.related.length > 0 && (
+        <section className="mt-12 flex flex-col gap-4">
+          <h2 className="font-heading text-xl font-semibold tracking-tight text-foreground">
+            相关项目
+          </h2>
+          <div className="grid gap-4 md:grid-cols-2">
+            {detail.related.map((item) => (
+              <Card
+                key={item.href}
+                render={<a href={item.href} />}
+                className="transition-colors hover:border-ring/40 hover:bg-accent/25"
+              >
+                <CardHeader>
+                  <CardTitle className="text-base">{item.title}</CardTitle>
+                  <CardDescription className="line-clamp-2">{item.description}</CardDescription>
+                </CardHeader>
+              </Card>
+            ))}
+          </div>
+        </section>
+      )}
+    </div>
   );
 }

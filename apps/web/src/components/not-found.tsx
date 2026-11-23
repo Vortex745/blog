@@ -1,19 +1,25 @@
+import { Badge } from "@blog/ui/ui/badge";
+import { Button } from "@blog/ui/ui/button";
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@blog/ui/ui/empty";
+
 export function NotFoundPage() {
   return (
-    <section className="section-dark flex min-h-[calc(100vh-48px)] items-center justify-center px-5">
-      <div className="mx-auto max-w-[980px] text-center">
-        <p className="display-hero mb-2 text-white/20">404</p>
-        <h1 className="section-heading mb-4 text-white">页面未找到</h1>
-        <p className="body-text mb-8 text-white/60">您访问的页面不存在或已被移除。</p>
-        <div className="flex items-center justify-center gap-3">
-          <a href="/" className="btn-primary">
-            返回首页
-          </a>
-          <a href="/articles" className="pill-link pill-link-dark">
+    <section className="mx-auto flex min-h-[calc(100svh-8rem)] max-w-2xl items-center justify-center px-4 py-16">
+      <Empty>
+        <Badge variant="outline" size="lg">
+          404
+        </Badge>
+        <EmptyHeader>
+          <EmptyTitle>页面未找到</EmptyTitle>
+          <EmptyDescription>您访问的页面不存在或已被移除。</EmptyDescription>
+        </EmptyHeader>
+        <div className="flex flex-wrap items-center justify-center gap-3">
+          <Button render={<a href="/" />}>返回首页</Button>
+          <Button variant="outline" render={<a href="/articles" />}>
             浏览文章
-          </a>
+          </Button>
         </div>
-      </div>
+      </Empty>
     </section>
   );
 }

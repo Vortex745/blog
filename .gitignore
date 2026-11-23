@@ -55,6 +55,17 @@ pnpm-debug.log*
 # Local smoke-test artifacts
 .scratch/
 
+# verify-blog 技能的验证产物（实例数据、截图、运行记录），由技能自己清理
+verification-artifacts/
+
+# 形式化验证的构建缓存与 TLC 状态转储（spec/cfg/日志之外的中间物）
+verification/lean/.lake/
+verification/out/
+verification/states/
+verification/mutations/states/
+verification/**/*.st
+verification/**/*.fp
+
 # Auto-generated docs (not README)
 FRONTEND_MOTION_GUIDELINES.md
 

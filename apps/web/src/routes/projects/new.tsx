@@ -1,4 +1,13 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { Link, createFileRoute } from "@tanstack/react-router";
+import { useCopyToClipboard } from "@blog/ui";
+import { Badge } from "@blog/ui/ui/badge";
+import { Button } from "@blog/ui/ui/button";
+import { Card, CardPanel } from "@blog/ui/ui/card";
+import { Field, FieldLabel } from "@blog/ui/ui/field";
+import { Frame, FramePanel } from "@blog/ui/ui/frame";
+import { Input } from "@blog/ui/ui/input";
+import { Textarea } from "@blog/ui/ui/textarea";
+import { ArrowLeftIcon, CheckIcon, CopyIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 import { buildHead } from "../../lib/seo";
 
@@ -29,149 +38,169 @@ function ProjectNewPage() {
   const [slug, setSlug] = useState("new-project");
   const [description, setDescription] = useState("写下这个项目解决的问题。");
   const [date, setDate] = useState(today);
-  const [tags, setTags] = useState("Astro, TypeScript");
+  const [tags, setTags] = useState("TanStack, TypeScript");
   const [githubUrl, setGithubUrl] = useState("");
   const [demoUrl, setDemoUrl] = useState("");
   const [body, setBody] = useState("## 项目简介\n\n描述项目目标、技术栈和关键功能。");
-  const [copyStatus, setCopyStatus] = useState("");
+  const { copyToClipboard, isCopied } = useCopyToClipboard();
 
   const output = useMemo(() => {
     const parsedTags = parseTags(tags);
     return `---\ntitle: ${quote(title)}\ndescription: ${quote(description)}\ndate: ${date}\ntags: [${parsedTags.map(quote).join(", ")}]\n${optionalUrlLine("githubUrl", githubUrl.trim())}${optionalUrlLine("demoUrl", demoUrl.trim())}featured: false\n---\n\n${body}\n`;
   }, [title, description, date, tags, githubUrl, demoUrl, body]);
 
-  async function copyOutput() {
-    if (!output) return;
-    await navigator.clipboard.writeText(output);
-    setCopyStatus("已复制。请保存到 src/content/projects/ 对应文件。");
-  }
-
   return (
-    <section className="section-dark min-h-[100dvh] px-5 py-16 md:py-24">
-      <div className="mx-auto grid max-w-[1120px] gap-8 lg:grid-cols-[0.9fr_1.1fr]">
-        <div>
-          <a href="/projects" className="pill-link pill-link-dark mb-8 inline-flex">
-            ← 返回项目
-          </a>
-          <p className="eyebrow mb-3 text-[var(--color-bright-blue)]">New Project</p>
-          <h1 className="display-hero text-white">添加项目</h1>
-          <p className="body-text mt-4 text-white/60">
-            填写后复制右侧内容，新建到 <code>src/content/projects/你的-slug.md</code>。GitHub 和
-            Demo 可以留空。
+    <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:py-14">
+      <div className="grid gap-8 lg:grid-cols-[0.85fr_1.15fr]">
+        <div className="flex flex-col items-start gap-4">
+          <Button variant="outline" size="sm" render={<Link to="/projects" />}>
+            <ArrowLeftIcon />
+            <span>返回项目</span>
+          </Button>
+          <Badge variant="outline">NEW PROJECT</Badge>
+          <h1 className="font-heading text-3xl font-bold tracking-tight text-foreground sm:text-4xl">
+            添加项目
+          </h1>
+          <p className="text-muted-foreground text-sm leading-relaxed">
+            填写后复制右侧内容，新建到{" "}
+            <code className="rounded bg-muted px-1.5 py-0.5 text-xs">
+              src/content/projects/{slug || "your-slug"}.md
+            </code>{" "}
+            。GitHub 和 Demo 可以留空。
           </p>
         </div>
 
-        <div className="dark-card">
-          <form
-            id="project-form"
-            className="content-form content-form-dark space-y-5"
-            onSubmit={(event) => event.preventDefault()}
-          >
-            <label className="content-field">
-              <span>标题</span>
-              <input
-                name="title"
-                type="text"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                required
-              />
-            </label>
-            <label className="content-field">
-              <span>Slug</span>
-              <input
-                name="slug"
-                type="text"
-                value={slug}
-                onChange={(e) => setSlug(e.target.value)}
-                required
-              />
-            </label>
-            <label className="content-field">
-              <span>摘要</span>
-              <textarea
-                name="description"
-                rows={3}
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                required
-              />
-            </label>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <label className="content-field">
-                <span>日期</span>
-                <input
-                  name="date"
-                  type="date"
-                  value={date}
-                  onChange={(e) => setDate(e.target.value)}
+        <Card>
+          <CardPanel className="flex flex-col gap-6 p-6">
+            <form
+              id="project-form"
+              className="flex flex-col gap-4"
+              onSubmit={(event) => event.preventDefault()}
+            >
+              <Field className="w-full">
+                <FieldLabel htmlFor="project-new-title">标题</FieldLabel>
+                <Input
+                  id="project-new-title"
+                  name="title"
+                  type="text"
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
                   required
                 />
-              </label>
-              <label className="content-field">
-                <span>标签（逗号分隔）</span>
-                <input
-                  name="tags"
+              </Field>
+              <Field className="w-full">
+                <FieldLabel htmlFor="project-new-slug">Slug</FieldLabel>
+                <Input
+                  id="project-new-slug"
+                  name="slug"
                   type="text"
-                  value={tags}
-                  onChange={(e) => setTags(e.target.value)}
+                  value={slug}
+                  onChange={(e) => setSlug(e.target.value)}
+                  required
                 />
-              </label>
-            </div>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <label className="content-field">
-                <span>GitHub 地址</span>
-                <input
-                  name="githubUrl"
-                  type="url"
-                  placeholder="https://github.com/..."
-                  value={githubUrl}
-                  onChange={(e) => setGithubUrl(e.target.value)}
+              </Field>
+              <Field className="w-full">
+                <FieldLabel htmlFor="project-new-desc">摘要</FieldLabel>
+                <Textarea
+                  id="project-new-desc"
+                  name="description"
+                  rows={3}
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  required
                 />
-              </label>
-              <label className="content-field">
-                <span>Demo 地址</span>
-                <input
-                  name="demoUrl"
-                  type="url"
-                  placeholder="https://..."
-                  value={demoUrl}
-                  onChange={(e) => setDemoUrl(e.target.value)}
+              </Field>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field className="w-full">
+                  <FieldLabel htmlFor="project-new-date">日期</FieldLabel>
+                  <Input
+                    id="project-new-date"
+                    name="date"
+                    type="date"
+                    value={date}
+                    onChange={(e) => setDate(e.target.value)}
+                    required
+                  />
+                </Field>
+                <Field className="w-full">
+                  <FieldLabel htmlFor="project-new-tags">标签（逗号分隔）</FieldLabel>
+                  <Input
+                    id="project-new-tags"
+                    name="tags"
+                    type="text"
+                    value={tags}
+                    onChange={(e) => setTags(e.target.value)}
+                  />
+                </Field>
+              </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field className="w-full">
+                  <FieldLabel htmlFor="project-new-github">GitHub 地址</FieldLabel>
+                  <Input
+                    id="project-new-github"
+                    name="githubUrl"
+                    type="url"
+                    placeholder="https://github.com/..."
+                    value={githubUrl}
+                    onChange={(e) => setGithubUrl(e.target.value)}
+                  />
+                </Field>
+                <Field className="w-full">
+                  <FieldLabel htmlFor="project-new-demo">Demo 地址</FieldLabel>
+                  <Input
+                    id="project-new-demo"
+                    name="demoUrl"
+                    type="url"
+                    placeholder="https://..."
+                    value={demoUrl}
+                    onChange={(e) => setDemoUrl(e.target.value)}
+                  />
+                </Field>
+              </div>
+              <Field className="w-full">
+                <FieldLabel htmlFor="project-new-body">正文</FieldLabel>
+                <Textarea
+                  id="project-new-body"
+                  name="body"
+                  rows={8}
+                  value={body}
+                  onChange={(e) => setBody(e.target.value)}
                 />
-              </label>
-            </div>
-            <label className="content-field">
-              <span>正文</span>
-              <textarea
-                name="body"
-                rows={8}
-                value={body}
-                onChange={(e) => setBody(e.target.value)}
-              />
-            </label>
-          </form>
+              </Field>
+            </form>
 
-          <div className="mt-8 rounded-[20px] bg-white/[0.06] p-4">
-            <div className="mb-3 flex items-center justify-between gap-3">
-              <p className="eyebrow text-white/55">Markdown</p>
-              <button
-                id="copy-output"
-                className="filter-chip-dark"
-                type="button"
-                onClick={copyOutput}
-              >
-                复制
-              </button>
-            </div>
-            <pre className="content-output content-output-dark">
-              <code id="project-output">{output}</code>
-            </pre>
-            <p id="copy-status" className="micro-text mt-3 text-white/55" aria-live="polite">
-              {copyStatus}
-            </p>
-          </div>
-        </div>
+            <Frame>
+              <FramePanel className="flex flex-col gap-3 p-4">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="font-mono font-medium text-xs text-muted-foreground uppercase">
+                    Markdown
+                  </span>
+                  <Button
+                    id="copy-output"
+                    type="button"
+                    variant="outline"
+                    size="xs"
+                    onClick={() => copyToClipboard(output)}
+                  >
+                    {isCopied ? (
+                      <CheckIcon className="size-3.5" />
+                    ) : (
+                      <CopyIcon className="size-3.5" />
+                    )}
+                    <span>{isCopied ? "已复制" : "复制"}</span>
+                  </Button>
+                </div>
+                <pre className="overflow-x-auto rounded-lg border bg-muted/40 p-3 font-mono text-xs text-foreground">
+                  <code id="project-output">{output}</code>
+                </pre>
+                <p id="copy-status" className="text-muted-foreground text-xs" aria-live="polite">
+                  {isCopied ? "已复制。请保存到 src/content/projects/ 对应文件。" : ""}
+                </p>
+              </FramePanel>
+            </Frame>
+          </CardPanel>
+        </Card>
       </div>
-    </section>
+    </div>
   );
 }

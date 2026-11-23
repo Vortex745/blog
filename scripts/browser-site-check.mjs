@@ -213,54 +213,65 @@ async function expectText(label, text) {
   }
 }
 
-async function checkGlasswork() {
-  await page.locator(".result-item.glass").first().waitFor({ state: "visible", timeout: 8000 });
-  await page.waitForFunction(() => {
-    const result = document.querySelector(".result-item.glass");
-    return result && getComputedStyle(result).backdropFilter.includes("url(");
-  });
-  check("Glasswork：动态搜索结果显示 Chromium 边缘折射", true);
+async function checkCossThemeAndSearch() {
+  await page
+    .locator('.search-result-card[data-slot="card"]')
+    .first()
+    .waitFor({ state: "visible", timeout: 8000 });
+  check("coss ui：动态搜索结果 Card 渲染", true);
 
-  await page.evaluate(() => document.documentElement.classList.add("dark"));
-  await page.waitForTimeout(700);
-  const dark = await page.locator(".editorial-nav-inner.glass").evaluate((el) => {
-    const style = getComputedStyle(el);
-    return {
-      tint: style.getPropertyValue("--m-tint").trim(),
-      ink: style.getPropertyValue("--ink").trim(),
-    };
-  });
+  const lightBg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  await page.click("#theme-toggle");
+  await page.waitForFunction(() => document.documentElement.classList.contains("dark"));
+  const darkBg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
   check(
-    "Glasswork：深色主题切换玻璃与文字",
-    /(?:#1e1e22|rgb\(30,\s*30,\s*34\))/i.test(dark.tint) && dark.ink.includes("255, 255, 255"),
-    JSON.stringify(dark),
+    "coss ui：主题切换按钮切换深色模式",
+    darkBg !== lightBg,
+    `light=${lightBg} -> dark=${darkBg}`,
   );
-  await page.screenshot({ path: "screenshots/site-搜索页深色玻璃.png" });
-  await page.evaluate(() => document.documentElement.classList.remove("dark"));
+  await page.screenshot({ path: "screenshots/site-搜索页深色模式.png" });
+  await page.click("#theme-toggle");
+  await page.waitForFunction(() => !document.documentElement.classList.contains("dark"));
+}
 
-  const cdp = await page.context().newCDPSession(page);
-  await cdp.send("Emulation.setEmulatedMedia", {
-    features: [{ name: "prefers-reduced-transparency", value: "reduce" }],
-  });
-  await page.waitForFunction(() => {
-    const result = document.querySelector(".result-item.glass");
-    return (
-      result &&
-      getComputedStyle(result).backdropFilter === "none" &&
-      !result.style.getPropertyValue("--glass-lens")
-    );
-  });
-  check("Glasswork：减少透明度时使用实色并移除折射", true);
-  await cdp.send("Emulation.setEmulatedMedia", {
-    features: [{ name: "prefers-reduced-transparency", value: "no-preference" }],
-  });
-  await cdp.detach();
+async function checkQuoteLayout(label, authorId) {
+  const layout = await page.evaluate((id) => {
+    const author = document.getElementById(id);
+    const panel = author?.closest('[data-slot="frame-panel"]');
+    const sep = author?.previousElementSibling;
+    if (!author || !panel || !sep) return null;
+    const aRect = author.getBoundingClientRect();
+    const pRect = panel.getBoundingClientRect();
+    const sRect = sep.getBoundingClientRect();
+    return {
+      sepWidth: sRect.width,
+      authorRight: aRect.right,
+      panelRight: pRect.right,
+      authorLeft: aRect.left,
+      panelLeft: pRect.left,
+    };
+  }, authorId);
+  const ok =
+    layout !== null &&
+    layout.sepWidth <= 32 &&
+    layout.authorRight <= layout.panelRight + 1 &&
+    layout.authorLeft >= layout.panelLeft - 1;
+  check(
+    `${label}：引言分隔线与署名在卡片边界内`,
+    ok,
+    layout
+      ? `sep=${layout.sepWidth.toFixed(1)}px author=[${layout.authorLeft.toFixed(1)},${layout.authorRight.toFixed(1)}] panel=[${layout.panelLeft.toFixed(1)},${layout.panelRight.toFixed(1)}]`
+      : "缺少元素",
+  );
 }
 
 try {
   await visit("/", "首页");
   await expectText("首页", "全站巡检种子标题 XYZ42");
   await expectText("首页", "葡萄种植指南");
+  await checkQuoteLayout("首页", "quote-author");
+  const footerCount = await page.locator("footer").count();
+  check("首页：无底部 footer 横条", footerCount === 0, `footer count=${footerCount}`);
 
   await visit("/articles", "文章列表");
   await expectText("文章列表", "葡萄种植指南");
@@ -282,18 +293,16 @@ try {
   await visit("/gallery", "图库页");
   await expectText("图库页", "巡检截图");
   await page.locator(".gallery-card").first().click();
-  await page.locator("#lightbox-root").waitFor({ state: "visible" });
-  await page.waitForFunction(() => {
-    const close = document.querySelector("#lightbox-close");
-    return close && getComputedStyle(close).backdropFilter.includes("url(");
-  });
-  check("Glasswork：lightbox 控件显示深色玻璃与边缘折射", true);
-  await page.screenshot({ path: "screenshots/site-图库液态玻璃.png" });
+  await page.locator("#lightbox-root[data-open]").waitFor({ state: "visible" });
+  await page.locator("#lightbox-image").waitFor({ state: "visible" });
+  check("coss ui：图库灯箱 Dialog 打开并展示图片", true);
+  await page.screenshot({ path: "screenshots/site-图库灯箱.png" });
   await page.locator("#lightbox-close").click();
+  await page.locator("#lightbox-root").waitFor({ state: "hidden" });
 
   await visit("/search?q=%E8%91%A1%E8%90%84", "搜索页");
   await expectText("搜索页", "葡萄种植指南");
-  await checkGlasswork();
+  await checkCossThemeAndSearch();
 
   const searchApi = await (await api("/api/search?q=%E8%91%A1%E8%90%84")).json();
   check(
@@ -330,33 +339,28 @@ try {
   await expectText("后台总览", "选择左侧菜单开始管理您的网站内容。");
   await visit("/admin/home", "后台首页管理");
   await expectText("后台首页管理", "引导 AI 为首页自动生成每日前言和引言。");
+  await checkQuoteLayout("后台首页管理", "preview-quote-author");
   await visit("/admin/projects", "后台项目管理");
   await expectText("后台项目管理", "PI 终端助手");
   await visit("/admin/articles", "后台文章管理");
   await expectText("后台文章管理", "葡萄种植指南");
   await page.click("#btn-add");
-  await page.locator("#article-modal.is-open .modal-panel.glass").waitFor({ state: "visible" });
-  await page.waitForFunction(() => {
-    const panel = document.querySelector("#article-modal .modal-panel.glass");
-    return panel && getComputedStyle(panel).backdropFilter.includes("url(");
-  });
-  check("Glasswork：后台文章弹窗显示边缘折射", true);
-  await page.screenshot({ path: "screenshots/site-后台文章弹窗液态玻璃.png" });
+  await page.locator("#article-modal[data-open]").waitFor({ state: "visible" });
+  check("coss ui：后台文章弹窗打开", true);
+  await page.screenshot({ path: "screenshots/site-后台文章弹窗.png" });
   await page.click("#article-form button[type=submit]");
-  await page.locator("#admin-toast.glass.is-visible").waitFor({ state: "visible", timeout: 3000 });
-  check("Glasswork：后台 toast 使用玻璃材质", true);
-  await page.click("#btn-cancel");
-  await page.locator(".admin-list-card-actions .btn-delete").first().click();
   await page
-    .locator("#admin-confirm-dialog.is-open .admin-dialog-panel.glass")
-    .waitFor({ state: "visible" });
-  await page.waitForFunction(() => {
-    const panel = document.querySelector("#admin-confirm-dialog .admin-dialog-panel.glass");
-    return panel && getComputedStyle(panel).backdropFilter.includes("url(");
-  });
-  check("Glasswork：全局确认框显示边缘折射", true);
-  await page.screenshot({ path: "screenshots/site-后台确认框液态玻璃.png" });
+    .locator('[data-slot="toast-popup"]')
+    .first()
+    .waitFor({ state: "visible", timeout: 3000 });
+  check("coss ui：后台 Toast 提示弹出", true);
+  await page.click("#btn-cancel");
+  await page.locator('#article-list [data-action="delete"]').first().click();
+  await page.locator("#admin-confirm-dialog[data-open]").waitFor({ state: "visible" });
+  check("coss ui：全局确认框弹出", true);
+  await page.screenshot({ path: "screenshots/site-后台确认框.png" });
   await page.click("#admin-dialog-cancel");
+  await page.locator("#admin-confirm-dialog").waitFor({ state: "hidden" });
   await visit("/admin/gallery", "后台图库管理");
   await expectText("后台图库管理", "巡检截图");
   await visit("/admin/about", "后台关于管理");
@@ -375,7 +379,7 @@ try {
   // The browser's own session cookie must stop resolving afterwards (the seed
   // cookie above belongs to a different session row and stays untouched).
   await page.click("#admin-logout");
-  await page.locator("#admin-confirm-dialog.is-open").waitFor({ state: "visible" });
+  await page.locator("#admin-confirm-dialog[data-open]").waitFor({ state: "visible" });
   await page.click("#admin-dialog-confirm");
   await page.waitForURL((url) => url.pathname.endsWith("/admin/login"), { timeout: 10000 });
   check("后台登出跳转", page.url().endsWith("/admin/login"), page.url());
@@ -388,7 +392,7 @@ try {
   // Visitor chat against the mock agent bridge.
   await visit("/", "聊天前首页");
   await page.click("#agent-chat-fab");
-  await page.locator("#agent-chat-panel.is-open").waitFor({ state: "visible", timeout: 5000 });
+  await page.locator("#agent-chat-panel[data-open]").waitFor({ state: "visible", timeout: 5000 });
   await page.fill("#agent-chat-input", "这个博客讲什么？");
   await page.click("#agent-chat-send");
   await page

@@ -1,4 +1,13 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { Link, createFileRoute } from "@tanstack/react-router";
+import { useCopyToClipboard } from "@blog/ui";
+import { Badge } from "@blog/ui/ui/badge";
+import { Button } from "@blog/ui/ui/button";
+import { Card, CardPanel } from "@blog/ui/ui/card";
+import { Field, FieldLabel } from "@blog/ui/ui/field";
+import { Frame, FramePanel } from "@blog/ui/ui/frame";
+import { Input } from "@blog/ui/ui/input";
+import { Textarea } from "@blog/ui/ui/textarea";
+import { ArrowLeftIcon, CheckIcon, CopyIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 import { buildHead } from "../../lib/seo";
 
@@ -20,101 +29,114 @@ function GalleryNewPage() {
   const [alt, setAlt] = useState("新的图片");
   const [date, setDate] = useState(today);
   const [description, setDescription] = useState("写下这张图片的背景或情绪。");
-  const [copyStatus, setCopyStatus] = useState("");
+  const { copyToClipboard, isCopied } = useCopyToClipboard();
 
   const output = useMemo(() => {
     return `{ src: ${quote(src)}, alt: ${quote(alt)}, date: ${quote(date)}, description: ${quote(description)} },`;
   }, [src, alt, date, description]);
 
-  async function copyOutput() {
-    if (!output) return;
-    await navigator.clipboard.writeText(output);
-    setCopyStatus("已复制。请追加到 src/pages/gallery/index.astro 的 images 数组。");
-  }
-
   return (
-    <section className="section-light min-h-[100dvh] px-5 py-16 md:py-24">
-      <div className="mx-auto grid max-w-[1120px] gap-8 lg:grid-cols-[0.9fr_1.1fr]">
-        <div>
-          <a href="/gallery" className="pill-link mb-8 inline-flex">
-            ← 返回图片
-          </a>
-          <p className="eyebrow mb-3 text-[var(--color-link-blue)]">New Image</p>
-          <h1 className="display-hero text-[var(--color-near-black)]">添加图片</h1>
-          <p className="body-text mt-4 text-[var(--color-text-secondary)]">
-            当前图片列表写在 <code>src/pages/gallery/index.astro</code>。填写后复制右侧对象，追加到{" "}
-            <code>images</code> 数组即可。
+    <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:py-14">
+      <div className="grid gap-8 lg:grid-cols-[0.85fr_1.15fr]">
+        <div className="flex flex-col items-start gap-4">
+          <Button variant="outline" size="sm" render={<Link to="/gallery" />}>
+            <ArrowLeftIcon />
+            <span>返回图片</span>
+          </Button>
+          <Badge variant="outline">NEW IMAGE</Badge>
+          <h1 className="font-heading text-3xl font-bold tracking-tight text-foreground sm:text-4xl">
+            添加图片
+          </h1>
+          <p className="text-muted-foreground text-sm leading-relaxed">
+            填写后复制右侧对象，可在后台图库导入或追加到配置中。
           </p>
         </div>
 
-        <div className="apple-card">
-          <form
-            id="image-form"
-            className="content-form space-y-5"
-            onSubmit={(event) => event.preventDefault()}
-          >
-            <label className="content-field">
-              <span>图片地址</span>
-              <input
-                name="src"
-                type="url"
-                value={src}
-                onChange={(e) => setSrc(e.target.value)}
-                required
-              />
-            </label>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <label className="content-field">
-                <span>标题 / Alt</span>
-                <input
-                  name="alt"
-                  type="text"
-                  value={alt}
-                  onChange={(e) => setAlt(e.target.value)}
+        <Card>
+          <CardPanel className="flex flex-col gap-6 p-6">
+            <form
+              id="image-form"
+              className="flex flex-col gap-4"
+              onSubmit={(event) => event.preventDefault()}
+            >
+              <Field className="w-full">
+                <FieldLabel htmlFor="gallery-new-src">图片地址</FieldLabel>
+                <Input
+                  id="gallery-new-src"
+                  name="src"
+                  type="url"
+                  value={src}
+                  onChange={(e) => setSrc(e.target.value)}
                   required
                 />
-              </label>
-              <label className="content-field">
-                <span>日期</span>
-                <input
-                  name="date"
-                  type="date"
-                  value={date}
-                  onChange={(e) => setDate(e.target.value)}
+              </Field>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field className="w-full">
+                  <FieldLabel htmlFor="gallery-new-alt">标题 / Alt</FieldLabel>
+                  <Input
+                    id="gallery-new-alt"
+                    name="alt"
+                    type="text"
+                    value={alt}
+                    onChange={(e) => setAlt(e.target.value)}
+                    required
+                  />
+                </Field>
+                <Field className="w-full">
+                  <FieldLabel htmlFor="gallery-new-date">日期</FieldLabel>
+                  <Input
+                    id="gallery-new-date"
+                    name="date"
+                    type="date"
+                    value={date}
+                    onChange={(e) => setDate(e.target.value)}
+                  />
+                </Field>
+              </div>
+              <Field className="w-full">
+                <FieldLabel htmlFor="gallery-new-desc">描述</FieldLabel>
+                <Textarea
+                  id="gallery-new-desc"
+                  name="description"
+                  rows={4}
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
                 />
-              </label>
-            </div>
-            <label className="content-field">
-              <span>描述</span>
-              <textarea
-                name="description"
-                rows={4}
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-              />
-            </label>
-          </form>
+              </Field>
+            </form>
 
-          <div className="mt-8 rounded-[20px] bg-black/[0.04] p-4 dark:bg-white/[0.06]">
-            <div className="mb-3 flex items-center justify-between gap-3">
-              <p className="eyebrow text-[var(--color-text-secondary)]">Image Object</p>
-              <button id="copy-output" className="filter-chip" type="button" onClick={copyOutput}>
-                复制
-              </button>
-            </div>
-            <pre className="content-output">
-              <code id="image-output">{output}</code>
-            </pre>
-            <p
-              id="copy-status"
-              className="micro-text mt-3 text-[var(--color-text-secondary)]"
-              aria-live="polite"
-            >
-              {copyStatus}
-            </p>
-          </div>
-        </div>
+            <Frame>
+              <FramePanel className="flex flex-col gap-3 p-4">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="font-mono font-medium text-xs text-muted-foreground uppercase">
+                    Image Object
+                  </span>
+                  <Button
+                    id="copy-output"
+                    type="button"
+                    variant="outline"
+                    size="xs"
+                    onClick={() => copyToClipboard(output)}
+                  >
+                    {isCopied ? (
+                      <CheckIcon className="size-3.5" />
+                    ) : (
+                      <CopyIcon className="size-3.5" />
+                    )}
+                    <span>{isCopied ? "已复制" : "复制"}</span>
+                  </Button>
+                </div>
+                <pre className="overflow-x-auto rounded-lg border bg-muted/40 p-3 font-mono text-xs text-foreground">
+                  <code id="image-output">{output}</code>
+                </pre>
+                <p id="copy-status" className="text-muted-foreground text-xs" aria-live="polite">
+                  {isCopied ? "已复制配置片段。" : ""}
+                </p>
+              </FramePanel>
+            </Frame>
+          </CardPanel>
+        </Card>
       </div>
-    </section>
+    </div>
   );
 }

@@ -1,9 +1,15 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
-import { getSearchStats } from "../lib/server/data";
+import { Badge } from "@blog/ui/ui/badge";
+import { Button } from "@blog/ui/ui/button";
+import { Card, CardPanel } from "@blog/ui/ui/card";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@blog/ui/ui/collapsible";
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@blog/ui/ui/empty";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@blog/ui/ui/input-group";
+import { ChevronDownIcon, FilterIcon, SearchIcon, XIcon } from "lucide-react";
+import { useRef, useState } from "react";
 import { buildHead } from "../lib/seo";
-import "../styles/pages/search.css";
+import { getSearchStats } from "../lib/server/data";
 
 export const Route = createFileRoute("/search")({
   head: () => buildHead({ title: "子衿的个人博客网站", description: "搜索文章和项目内容。" }),
@@ -59,14 +65,19 @@ function SearchPage() {
   const [year, setYear] = useState("all");
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [debounced, setDebounced] = useState(initialQuery);
+  const debounceTimerRef = useRef<number | undefined>(undefined);
 
-  // Debounce the search input (200ms), same cadence as the vanilla version.
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setDebounced(query);
+  function updateQuery(next: string, immediate = false) {
+    setQuery(next);
+    window.clearTimeout(debounceTimerRef.current);
+    if (immediate) {
+      setDebounced(next);
+      return;
+    }
+    debounceTimerRef.current = window.setTimeout(() => {
+      setDebounced(next);
     }, 200);
-    return () => clearTimeout(timer);
-  }, [query]);
+  }
 
   const resultsQuery = useQuery({
     queryKey: ["search", debounced, type, year],
@@ -74,223 +85,190 @@ function SearchPage() {
   });
 
   const items = resultsQuery.data ?? [];
-  const resultsCount = items.length === 0 ? "找到 0 条结果" : `找到 ${items.length} 条结果`;
-  const showEmpty = items.length === 0;
+  const showAllCount = items.length === 0 && !debounced && type === "all" && year === "all";
+  const resultsCount = showAllCount
+    ? `显示全部 ${totalCount} 条结果`
+    : items.length === 0
+      ? "找到 0 条结果"
+      : `找到 ${items.length} 条结果`;
 
   return (
-    <div className="pg-search" style={{ display: "contents" }}>
-      <div className="editorial-container">
-        <div className="search-layout-grid">
-          <aside className="search-sidebar">
-            <div className="search-hero" data-animate="hero">
-              <h1 className="editorial-display" data-animate="hero-item">
-                搜索
-              </h1>
-              <p className="editorial-lead" data-animate="hero-item">
-                在 {totalCount} 条内容中查找你感兴趣的文章和项目。
-              </p>
-            </div>
+    <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:py-14">
+      <div className="grid gap-8 lg:grid-cols-[19rem_minmax(0,1fr)] lg:items-start">
+        <aside className="flex flex-col gap-4 lg:sticky lg:top-20">
+          <div className="flex flex-col gap-1">
+            <h1 className="font-heading text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
+              搜索
+            </h1>
+            <p className="text-muted-foreground text-sm">
+              在 {totalCount} 条内容中查找你感兴趣的文章和项目。
+            </p>
+          </div>
 
-            {/* Search Input */}
-            <div className="search-box" data-animate="fade-up">
-              <div className="search-input-wrap">
-                <svg
-                  className="search-icon"
-                  xmlns="http://www.w3.org/2000/svg"
-                  width="20"
-                  height="20"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <circle cx="11" cy="11" r="8" />
-                  <path d="m21 21-4.3-4.3" />
-                </svg>
-                <input
-                  type="text"
-                  id="search-input"
-                  className="search-input glass"
-                  placeholder="输入关键词搜索…"
-                  autoComplete="off"
-                  value={query}
-                  onChange={(event) => setQuery(event.target.value)}
-                />
-                <button
+          <InputGroup>
+            <InputGroupAddon align="inline-start">
+              <SearchIcon className="size-4 text-muted-foreground" />
+            </InputGroupAddon>
+            <InputGroupInput
+              id="search-input"
+              type="text"
+              placeholder="输入关键词搜索…"
+              autoComplete="off"
+              value={query}
+              onChange={(event) => updateQuery(event.target.value)}
+            />
+            {query && (
+              <InputGroupAddon align="inline-end">
+                <Button
                   id="search-clear"
-                  className={`search-clear ${query ? "" : "hidden"}`}
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
                   aria-label="清除搜索"
-                  onClick={() => {
-                    setQuery("");
-                  }}
+                  onClick={() => updateQuery("", true)}
                 >
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    width="16"
-                    height="16"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <path d="M18 6 6 18" />
-                    <path d="m6 6 12 12" />
-                  </svg>
-                </button>
-              </div>
-            </div>
+                  <XIcon className="size-3.5" />
+                </Button>
+              </InputGroupAddon>
+            )}
+          </InputGroup>
 
-            {/* Filters */}
-            <div className="search-filters glass" data-animate="fade-up">
-              <button
-                id="filter-toggle"
-                className="filter-toggle"
-                aria-expanded={filtersOpen}
-                aria-controls="filter-content"
-                onClick={() => setFiltersOpen(!filtersOpen)}
-              >
-                <svg
-                  className="filter-toggle-icon"
-                  xmlns="http://www.w3.org/2000/svg"
-                  width="16"
-                  height="16"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
+          <Card>
+            <CardPanel className="p-3">
+              <Collapsible open={filtersOpen} onOpenChange={setFiltersOpen}>
+                <CollapsibleTrigger
+                  id="filter-toggle"
+                  render={
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="w-full justify-between"
+                    />
+                  }
                 >
-                  <path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z" />
-                </svg>
-                <span>筛选</span>
-                <svg
-                  className="filter-chevron"
-                  xmlns="http://www.w3.org/2000/svg"
-                  width="14"
-                  height="14"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <path d="m6 9 6 6 6-6" />
-                </svg>
-              </button>
-              <div
-                id="filter-content"
-                className={`filter-content ${filtersOpen ? "is-open" : ""}`}
-                aria-hidden={!filtersOpen}
-              >
-                {/* Type Filter */}
-                <div className="filter-group">
-                  <span className="filter-label">类型</span>
-                  <div className="filter-options" id="type-filters">
-                    {[
-                      ["all", "全部"],
-                      ["article", "文章"],
-                      ["project", "项目"],
-                    ].map(([value, label]) => (
-                      <button
-                        key={value}
-                        className={`filter-chip ${type === value ? "active" : ""}`}
-                        data-type={value}
-                        onClick={() => setType(value)}
-                      >
-                        {label}
-                      </button>
-                    ))}
+                  <span className="inline-flex items-center gap-2">
+                    <FilterIcon className="size-3.5" />
+                    <span>筛选</span>
+                  </span>
+                  <ChevronDownIcon
+                    className={`size-4 transition-transform ${filtersOpen ? "rotate-180" : ""}`}
+                  />
+                </CollapsibleTrigger>
+
+                <CollapsiblePanel id="filter-content" className="pt-3">
+                  <div className="flex flex-col gap-4">
+                    <div className="flex flex-col gap-2">
+                      <span className="font-medium text-xs text-muted-foreground">类型</span>
+                      <div id="type-filters" className="flex flex-wrap gap-1.5">
+                        {[
+                          ["all", "全部"],
+                          ["article", "文章"],
+                          ["project", "项目"],
+                        ].map(([value, label]) => (
+                          <Button
+                            key={value}
+                            type="button"
+                            variant={type === value ? "default" : "outline"}
+                            size="xs"
+                            data-type={value}
+                            onClick={() => setType(value)}
+                          >
+                            {label}
+                          </Button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col gap-2">
+                      <span className="font-medium text-xs text-muted-foreground">年份</span>
+                      <div id="year-filters" className="flex flex-wrap gap-1.5">
+                        <Button
+                          type="button"
+                          variant={year === "all" ? "default" : "outline"}
+                          size="xs"
+                          data-year="all"
+                          onClick={() => setYear("all")}
+                        >
+                          全部
+                        </Button>
+                        {allYears.map((y) => (
+                          <Button
+                            key={y}
+                            type="button"
+                            variant={year === y ? "default" : "outline"}
+                            size="xs"
+                            data-year={y}
+                            onClick={() => setYear(y)}
+                          >
+                            {y}
+                          </Button>
+                        ))}
+                      </div>
+                    </div>
                   </div>
-                </div>
+                </CollapsiblePanel>
+              </Collapsible>
+            </CardPanel>
+          </Card>
+        </aside>
 
-                {/* Year Filter */}
-                <div className="filter-group">
-                  <span className="filter-label">年份</span>
-                  <div className="filter-options" id="year-filters">
-                    <button
-                      className={`filter-chip ${year === "all" ? "active" : ""}`}
-                      data-year="all"
-                      onClick={() => setYear("all")}
-                    >
-                      全部
-                    </button>
-                    {allYears.map((y) => (
-                      <button
-                        key={y}
-                        className={`filter-chip ${year === y ? "active" : ""}`}
-                        data-year={y}
-                        onClick={() => setYear(y)}
-                      >
-                        {y}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </div>
-          </aside>
+        <section className="flex min-w-0 flex-col gap-4">
+          <div className="flex items-center justify-between">
+            <Badge id="results-count" variant="secondary">
+              {resultsCount}
+            </Badge>
+          </div>
 
-          <main className="search-main">
-            {/* Results */}
-            <div className="search-results">
-              <div className="results-header" data-animate="fade-up">
-                <span id="results-count" className="results-count">
-                  {items.length === 0 && !debounced && type === "all" && year === "all"
-                    ? `显示全部 ${totalCount} 条结果`
-                    : resultsCount}
-                </span>
-              </div>
-              <div id="results-list" className="results-list" data-animate="stagger">
-                {items.map((item) => (
-                  <a key={item.url} href={item.url} className="result-item glass">
-                    <div className="result-meta">
-                      <span className={`result-type ${item.type}`}>
+          {items.length > 0 ? (
+            <div id="results-list" className="flex flex-col gap-3">
+              {items.map((item) => (
+                <Card
+                  key={item.url}
+                  render={<a href={item.url} />}
+                  className="search-result-card group transition-colors hover:border-ring/40 hover:bg-accent/25"
+                >
+                  <CardPanel className="flex flex-col gap-2 p-5">
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <Badge variant={item.type === "article" ? "default" : "outline"} size="sm">
                         {item.type === "article" ? "文章" : "项目"}
-                      </span>
-                      <span className="result-date">{formatDate(item.date)}</span>
+                      </Badge>
+                      <span className="text-muted-foreground">{formatDate(item.date)}</span>
                     </div>
-                    <h3 className="result-title">{item.title}</h3>
-                    <p className="result-desc">{item.description}</p>
-                    <div className="result-tags">
-                      {item.tags.map((tag) => (
-                        <span key={tag} className="result-tag">
-                          {tag}
-                        </span>
-                      ))}
-                    </div>
-                  </a>
-                ))}
-              </div>
-              <div id="results-empty" className={`results-empty ${showEmpty ? "" : "hidden"}`}>
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  width="48"
-                  height="48"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  className="empty-icon"
-                >
-                  <circle cx="11" cy="11" r="8" />
-                  <path d="m21 21-4.3-4.3" />
-                  <path d="M8 8l6 6" />
-                  <path d="M14 8l-6 6" />
-                </svg>
-                <p className="empty-title">未找到匹配结果</p>
-                <p className="empty-desc">尝试更换关键词或调整筛选条件</p>
-              </div>
+
+                    <h2 className="font-heading text-lg font-semibold tracking-tight text-foreground group-hover:text-primary">
+                      {item.title}
+                    </h2>
+
+                    <p className="line-clamp-2 text-muted-foreground text-sm leading-relaxed">
+                      {item.description}
+                    </p>
+
+                    {item.tags.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {item.tags.map((tag) => (
+                          <Badge key={tag} variant="secondary" size="sm">
+                            {tag}
+                          </Badge>
+                        ))}
+                      </div>
+                    )}
+                  </CardPanel>
+                </Card>
+              ))}
             </div>
-          </main>
-        </div>
+          ) : (
+            <Empty id="results-empty">
+              <EmptyMedia variant="icon">
+                <SearchIcon />
+              </EmptyMedia>
+              <EmptyHeader>
+                <EmptyTitle>未找到匹配结果</EmptyTitle>
+                <EmptyDescription>尝试更换关键词或调整筛选条件</EmptyDescription>
+              </EmptyHeader>
+            </Empty>
+          )}
+        </section>
       </div>
     </div>
   );

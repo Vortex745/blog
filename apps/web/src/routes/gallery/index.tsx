@@ -1,9 +1,20 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { GallerySort } from "@blog/ui";
-import { getGalleryPayload } from "../../lib/server/data";
+import { Button } from "@blog/ui/ui/button";
+import { Card, CardPanel } from "@blog/ui/ui/card";
+import {
+  Dialog,
+  DialogFooter,
+  DialogHeader,
+  DialogPanel,
+  DialogPopup,
+  DialogTitle,
+} from "@blog/ui/ui/dialog";
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@blog/ui/ui/empty";
+import { ChevronLeftIcon, ChevronRightIcon, DownloadIcon, ImagesIcon, XIcon } from "lucide-react";
+import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
 import { buildHead } from "../../lib/seo";
-import "../../styles/pages/gallery.css";
+import { getGalleryPayload } from "../../lib/server/data";
 
 export const Route = createFileRoute("/gallery/")({
   head: () =>
@@ -15,7 +26,6 @@ export const Route = createFileRoute("/gallery/")({
   component: GalleryPage,
 });
 
-// 本机下载计数 overlay（沿用 content-channel 删除前的存储 key 语义）。
 const DOWNLOADS_STORAGE_KEY = "admin-gallery-downloads";
 
 type GalleryImage = {
@@ -50,6 +60,37 @@ function loadDownloadOverlay(): DownloadOverlay {
   } catch {
     return {};
   }
+}
+
+const EMPTY_OVERLAY: DownloadOverlay = {};
+let cachedOverlay: DownloadOverlay | null = null;
+const overlayListeners = new Set<() => void>();
+
+function getOverlaySnapshot(): DownloadOverlay {
+  if (typeof window === "undefined") return EMPTY_OVERLAY;
+  if (cachedOverlay === null) {
+    cachedOverlay = loadDownloadOverlay();
+  }
+  return cachedOverlay;
+}
+
+function getOverlayServerSnapshot(): DownloadOverlay {
+  return EMPTY_OVERLAY;
+}
+
+function subscribeOverlay(listener: () => void): () => void {
+  overlayListeners.add(listener);
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === DOWNLOADS_STORAGE_KEY) {
+      cachedOverlay = null;
+      listener();
+    }
+  };
+  window.addEventListener("storage", onStorage);
+  return () => {
+    overlayListeners.delete(listener);
+    window.removeEventListener("storage", onStorage);
+  };
 }
 
 function saveDownloadOverlay(overlay: DownloadOverlay): void {
@@ -110,15 +151,13 @@ function triggerDownload(url: string, filename: string, openInNewTab = false) {
 function GalleryPage() {
   const loader = Route.useLoaderData();
   const [sortMode, setSortMode] = useState<"latest" | "downloads">("latest");
-  const [sortChanged, setSortChanged] = useState(false);
-  const [overlay, setOverlay] = useState<DownloadOverlay>({});
+  const overlay = useSyncExternalStore(
+    subscribeOverlay,
+    getOverlaySnapshot,
+    getOverlayServerSnapshot,
+  );
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
-  const overlayRef = useRef<DownloadOverlay>({});
-
-  useEffect(() => {
-    overlayRef.current = loadDownloadOverlay();
-    setOverlay(overlayRef.current);
-  }, []);
+  const [downloading, setDownloading] = useState(false);
 
   const images = useMemo(
     () =>
@@ -144,18 +183,22 @@ function GalleryPage() {
     if (!img) return;
     const targetId = img.id || img.url;
     if (!targetId) return;
-    overlayRef.current = {
-      ...overlayRef.current,
-      [String(targetId)]: Number(overlayRef.current[String(targetId)] || 0) + 1,
+    const current = getOverlaySnapshot();
+    const next: DownloadOverlay = {
+      ...current,
+      [String(targetId)]: Number(current[String(targetId)] || 0) + 1,
     };
-    saveDownloadOverlay(overlayRef.current);
-    setOverlay(overlayRef.current);
+    cachedOverlay = next;
+    saveDownloadOverlay(next);
+    for (const listener of overlayListeners) {
+      listener();
+    }
   }, []);
 
-  async function downloadImage(img: GalleryImage | undefined, trigger: HTMLButtonElement | null) {
+  async function downloadImage(img: GalleryImage | undefined) {
     if (!img?.url) return;
     const filename = getDownloadName(img);
-    trigger?.setAttribute("aria-busy", "true");
+    setDownloading(true);
 
     try {
       const response = await fetch(img.url, { mode: "cors" });
@@ -167,7 +210,7 @@ function GalleryPage() {
     } catch {
       triggerDownload(img.url, filename, true);
     } finally {
-      trigger?.removeAttribute("aria-busy");
+      setDownloading(false);
       bumpDownloadCount(img);
     }
   }
@@ -193,235 +236,147 @@ function GalleryPage() {
     setLightboxIndex(null);
   }, []);
 
-  // 灯箱开启时锁定页面滚动。
-  useEffect(() => {
-    if (lightboxOpen) {
-      document.body.style.overflow = "hidden";
-      return () => {
-        document.body.style.overflow = "";
-      };
-    }
-  }, [lightboxOpen]);
-
-  useEffect(() => {
-    function onKeyDown(event: KeyboardEvent) {
-      if (lightboxIndex === null) return;
-      if (event.key === "Escape") closeLightbox();
-      if (event.key === "ArrowRight") goNext();
-      if (event.key === "ArrowLeft") goPrev();
-    }
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, [lightboxIndex, closeLightbox, goNext, goPrev]);
-
-  const hasImages = sorted.length > 0;
-
   return (
-    <div className="pg-gallery" style={{ display: "contents" }}>
-      <section className="gallery-content">
-        <div className="editorial-container">
-          <div className="gallery-toolbar" data-animate="fade-up">
-            <h1 className="gallery-toolbar-title">图库展示</h1>
+    <div className="mx-auto flex max-w-6xl flex-col gap-8 px-4 py-10 sm:px-6 lg:py-14">
+      <header className="flex flex-wrap items-center justify-between gap-4">
+        <h1 className="font-heading text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
+          图库展示
+        </h1>
+        <GallerySort
+          onValueChange={(value) => {
+            setSortMode(value === "downloads" ? "downloads" : "latest");
+          }}
+        />
+      </header>
 
-            <div className="sort-bar">
-              <GallerySort
-                onValueChange={(value) => {
-                  setSortMode(value === "downloads" ? "downloads" : "latest");
-                  setSortChanged(true);
-                }}
-              />
-            </div>
-          </div>
-
-          <div
-            key={`${sortMode}-${sortChanged ? "sorted" : "initial"}`}
-            className={`gallery-grid ${hasImages ? "" : "is-empty"} ${sorted.length === 1 ? "is-single" : ""} ${sortChanged ? "is-refreshing" : ""}`}
-            id="gallery-grid"
-          >
-            {!hasImages && (
-              <div className="empty-placeholder" id="empty-initial">
-                <svg
-                  width="44"
-                  height="44"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  className="empty-icon"
-                  aria-hidden="true"
+      {sorted.length === 0 ? (
+        <Empty id="empty-initial">
+          <EmptyMedia variant="icon">
+            <ImagesIcon />
+          </EmptyMedia>
+          <EmptyHeader>
+            <EmptyTitle>暂无图片</EmptyTitle>
+            <EmptyDescription>请在后台图库管理中上传图片。</EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      ) : (
+        <div
+          id="gallery-grid"
+          className={
+            sorted.length === 1
+              ? "grid max-w-md grid-cols-1 gap-4"
+              : "grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
+          }
+        >
+          {sorted.map((img, idx) => {
+            const title = displayTitle(img);
+            return (
+              <Card
+                key={img.id || img.url}
+                data-index={idx}
+                className="group overflow-hidden transition-colors hover:border-ring/40"
+              >
+                <button
+                  type="button"
+                  aria-label={`查看 ${title}`}
+                  onClick={() => setLightboxIndex(idx)}
+                  className="gallery-card flex w-full cursor-pointer flex-col text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  <rect width="18" height="18" x="3" y="3" rx="2" ry="2" />
-                  <circle cx="9" cy="9" r="2" />
-                  <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />
-                </svg>
-                <p className="empty-title">暂无图片</p>
-                <p className="empty-desc">请在后台图库管理中上传图片。</p>
-              </div>
-            )}
-            {sorted.map((img, idx) => {
-              const title = displayTitle(img);
-              return (
-                <article key={img.id || img.url} className="gallery-item" data-index={idx}>
-                  <button
-                    className="gallery-card"
-                    type="button"
-                    aria-label={`查看 ${title}`}
-                    onClick={() => setLightboxIndex(idx)}
-                  >
-                    <span className="gallery-media">
-                      <img
-                        src={img.url}
-                        alt={title}
-                        className="gallery-image"
-                        loading="lazy"
-                        decoding="async"
-                      />
+                  <div className="aspect-[4/3] w-full overflow-hidden border-b bg-muted/40">
+                    <img
+                      src={img.url}
+                      alt={title}
+                      loading="lazy"
+                      decoding="async"
+                      className="size-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+                    />
+                  </div>
+                  <CardPanel className="p-3.5">
+                    <span className="block truncate font-medium text-sm text-foreground">
+                      {title}
                     </span>
-                    <span className="gallery-title">{title}</span>
-                  </button>
-                </article>
-              );
-            })}
-          </div>
+                  </CardPanel>
+                </button>
+              </Card>
+            );
+          })}
         </div>
-      </section>
+      )}
 
-      <div id="lightbox-root" className={lightboxOpen ? "is-open" : ""} aria-hidden={!lightboxOpen}>
-        <div className="lightbox-backdrop" id="lightbox-backdrop">
-          <div
-            className="lightbox-container"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="lightbox-title"
-          >
-            <div className="lightbox-toolbar" aria-label="图片操作">
-              <button
-                className="lightbox-action glass"
-                data-kind="dark"
+      <Dialog
+        open={lightboxOpen}
+        onOpenChange={(open) => {
+          if (!open) closeLightbox();
+        }}
+      >
+        <DialogPopup
+          id="lightbox-root"
+          className="max-w-4xl"
+          showCloseButton={false}
+          onKeyDown={(event) => {
+            if (event.key === "ArrowRight") {
+              event.preventDefault();
+              goNext();
+            } else if (event.key === "ArrowLeft") {
+              event.preventDefault();
+              goPrev();
+            }
+          }}
+        >
+          <DialogHeader className="flex flex-row items-center justify-between gap-4">
+            <DialogTitle id="lightbox-title" className="truncate text-base">
+              {currentLightboxImage ? displayTitle(currentLightboxImage) : ""}
+            </DialogTitle>
+            <div className="flex items-center gap-1.5">
+              <Button
                 id="lightbox-download"
                 type="button"
+                variant="outline"
+                size="icon-sm"
                 aria-label="下载当前图片"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  void downloadImage(currentLightboxImage, event.currentTarget);
-                }}
+                loading={downloading}
+                onClick={() => void downloadImage(currentLightboxImage)}
               >
-                <svg
-                  width="20"
-                  height="20"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M12 3v12" />
-                  <path d="m7 10 5 5 5-5" />
-                  <path d="M5 21h14" />
-                </svg>
-              </button>
-              <button
-                className="lightbox-action glass"
-                data-kind="dark"
+                <DownloadIcon className="size-4" />
+              </Button>
+              <Button
                 id="lightbox-close"
                 type="button"
+                variant="ghost"
+                size="icon-sm"
                 aria-label="关闭"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  closeLightbox();
-                }}
+                onClick={closeLightbox}
               >
-                <svg
-                  width="20"
-                  height="20"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M18 6 6 18" />
-                  <path d="m6 6 12 12" />
-                </svg>
-              </button>
+                <XIcon className="size-4" />
+              </Button>
             </div>
+          </DialogHeader>
 
-            <button
-              className="lightbox-nav glass lightbox-prev"
-              data-kind="dark"
-              id="lightbox-prev"
-              type="button"
-              aria-label="上一张"
-              hidden={sorted.length <= 1}
-              onClick={(event) => {
-                event.stopPropagation();
-                goPrev();
-              }}
-            >
-              <svg
-                width="24"
-                height="24"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="m15 18-6-6 6-6" />
-              </svg>
-            </button>
-
-            <figure className="lightbox-figure">
+          <DialogPanel>
+            {currentLightboxImage && (
               <img
                 id="lightbox-image"
-                className="lightbox-image"
-                src={currentLightboxImage?.url ?? ""}
-                alt={currentLightboxImage ? displayTitle(currentLightboxImage) : ""}
+                src={currentLightboxImage.url}
+                alt={displayTitle(currentLightboxImage)}
+                className="max-h-[68vh] w-full rounded-xl object-contain"
               />
-              <figcaption className="lightbox-info">
-                <p id="lightbox-title" className="lightbox-title">
-                  {currentLightboxImage ? displayTitle(currentLightboxImage) : ""}
-                </p>
-              </figcaption>
-            </figure>
+            )}
+          </DialogPanel>
 
-            <button
-              className="lightbox-nav glass lightbox-next"
-              data-kind="dark"
-              id="lightbox-next"
-              type="button"
-              aria-label="下一张"
-              hidden={sorted.length <= 1}
-              onClick={(event) => {
-                event.stopPropagation();
-                goNext();
-              }}
-            >
-              <svg
-                width="24"
-                height="24"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="m9 18 6-6-6-6" />
-              </svg>
-            </button>
-          </div>
-        </div>
-      </div>
+          {sorted.length > 1 && (
+            <DialogFooter className="justify-between">
+              <Button id="lightbox-prev" type="button" variant="outline" size="sm" onClick={goPrev}>
+                <ChevronLeftIcon />
+                <span>上一张</span>
+              </Button>
+              <Button id="lightbox-next" type="button" variant="outline" size="sm" onClick={goNext}>
+                <span>下一张</span>
+                <ChevronRightIcon />
+              </Button>
+            </DialogFooter>
+          )}
+        </DialogPopup>
+      </Dialog>
     </div>
   );
 }

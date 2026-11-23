@@ -1,10 +1,15 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
+import { Link, createFileRoute } from "@tanstack/react-router";
 import { stripMarkdown } from "@blog/core/markdown";
 import { COVER_IMAGE_PLACEHOLDER } from "@blog/core/placeholder-images";
-import { getProjectsPayload } from "../../lib/server/data";
+import { Badge } from "@blog/ui/ui/badge";
+import { Button } from "@blog/ui/ui/button";
+import { Card, CardFooter, CardPanel } from "@blog/ui/ui/card";
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@blog/ui/ui/empty";
+import { Separator } from "@blog/ui/ui/separator";
+import { ArrowRightIcon, ExternalLinkIcon, FolderKanbanIcon, GitBranchIcon } from "lucide-react";
+import { useState } from "react";
 import { buildHead } from "../../lib/seo";
-import "../../styles/pages/projects.css";
+import { getProjectsPayload } from "../../lib/server/data";
 
 export const Route = createFileRoute("/projects/")({
   head: () =>
@@ -31,178 +36,144 @@ function ProjectsPage() {
   const coverPlaceholder = COVER_IMAGE_PLACEHOLDER;
 
   return (
-    <div className="pg-projects" style={{ display: "contents" }}>
-      <section className="projects-hero" data-animate="hero">
-        <div className="editorial-container">
-          <h1 className="projects-title" data-animate="hero-item">
-            项目
-          </h1>
-          <p className="projects-subtitle" data-animate="hero-item">
-            开源作品与个人实践
-          </p>
-          <div className="projects-stats" data-animate="hero-item">
-            <span className="projects-stat">{projects.length} 个项目</span>
-            <span className="projects-stat-sep">·</span>
-            <span className="projects-stat">{allTags.length} 个技术标签</span>
-          </div>
+    <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:py-14">
+      <header className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge variant="outline">{projects.length} 个项目</Badge>
+          <Badge variant="outline">{allTags.length} 个技术标签</Badge>
         </div>
-      </section>
+        <h1 className="font-heading text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
+          项目
+        </h1>
+        <p className="text-muted-foreground text-base">开源作品与个人实践</p>
+      </header>
 
-      <section className="projects-content">
-        <div className="editorial-container">
-          {/* Tag Filters */}
-          <div className="filter-bar" data-animate="fade-up" id="tag-filters">
-            <button
-              className={`filter-chip ${currentTag === "all" ? "active" : ""}`}
-              data-tag="all"
-              onClick={() => setCurrentTag("all")}
-            >
-              全部
-            </button>
-            {allTags.map((tag) => (
-              <button
-                key={tag}
-                className={`filter-chip ${currentTag === tag ? "active" : ""}`}
-                data-tag={tag}
-                onClick={() => setCurrentTag(tag)}
-              >
-                {tag}
-              </button>
-            ))}
-          </div>
+      <Separator className="my-6" />
 
-          {/* Dense Project Grid */}
-          {projects.length > 0 ? (
-            <div className="projects-dense-grid" data-animate="stagger" id="projects-list">
-              {visibleProjects.map((project, idx) => (
-                <div
-                  key={project.href}
-                  className="project-item glass"
-                  data-tags={JSON.stringify(project.tags)}
-                >
-                  <a href={project.href} className="project-card">
-                    <div className="front-cover front-cover--card">
-                      <img
-                        src={project.coverImage || coverPlaceholder}
-                        alt={project.coverImage ? `${project.title} 封面` : ""}
-                        loading="lazy"
-                      />
-                    </div>
-                    <div className="project-card-header">
-                      <div className="project-card-num">{String(idx + 1).padStart(2, "0")}</div>
-                      <div className="project-card-meta">
-                        <span className="project-card-date">{formatDate(project.date)}</span>
-                        <div className="project-card-tags">
-                          {project.tags.slice(0, 3).map((tag) => (
-                            <span key={tag} className="project-card-tag">
-                              {tag}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-                    </div>
-                    <h3 className="project-card-title">{project.title}</h3>
-                    <p className="project-card-desc">{stripMarkdown(project.description)}</p>
-                  </a>
-                  <div className="project-card-links">
-                    {project.githubUrl && (
-                      <a
-                        href={project.githubUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="project-link"
-                      >
-                        <svg
-                          width="14"
-                          height="14"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="2"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        >
-                          <path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4" />
-                          <path d="M9 18c-4.51 2-5-2-7-2" />
-                        </svg>
-                        GitHub
-                      </a>
-                    )}
-                    {project.demoUrl && (
-                      <a
-                        href={project.demoUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="project-link"
-                      >
-                        <svg
-                          width="14"
-                          height="14"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="2"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        >
-                          <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
-                          <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
-                        </svg>
-                        演示
-                      </a>
-                    )}
-                    <a href={project.href} className="project-link project-link-primary">
-                      详情
-                      <svg
-                        width="14"
-                        height="14"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      >
-                        <path d="M5 12h14" />
-                        <path d="m12 5 7 7-7 7" />
-                      </svg>
-                    </a>
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="empty-placeholder">
-              <svg
-                width="48"
-                height="48"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                className="empty-icon"
-              >
-                <path d="M20 7H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2Z" />
-                <path d="M16 3v4" />
-                <path d="M8 3v4" />
-                <path d="M2 11h20" />
-              </svg>
-              <p className="empty-title">暂无项目</p>
-              <p className="empty-desc">还没有添加任何项目，请在后台添加内容。</p>
-            </div>
-          )}
-
-          {/* Empty State */}
-          <div
-            id="empty-state"
-            className={`empty-state ${currentTag !== "all" && visibleProjects.length === 0 ? "" : "hidden"}`}
+      {allTags.length > 0 && (
+        <div id="tag-filters" className="mb-8 flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant={currentTag === "all" ? "default" : "outline"}
+            size="sm"
+            data-tag="all"
+            onClick={() => setCurrentTag("all")}
           >
-            <p>该标签下暂无项目。</p>
-          </div>
+            全部
+          </Button>
+          {allTags.map((tag) => (
+            <Button
+              key={tag}
+              type="button"
+              variant={currentTag === tag ? "default" : "outline"}
+              size="sm"
+              data-tag={tag}
+              onClick={() => setCurrentTag(tag)}
+            >
+              {tag}
+            </Button>
+          ))}
         </div>
-      </section>
+      )}
+
+      {projects.length === 0 ? (
+        <Empty>
+          <EmptyMedia variant="icon">
+            <FolderKanbanIcon />
+          </EmptyMedia>
+          <EmptyHeader>
+            <EmptyTitle>暂无项目</EmptyTitle>
+            <EmptyDescription>还没有添加任何项目，请在后台添加内容。</EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      ) : visibleProjects.length === 0 ? (
+        <Empty id="empty-state">
+          <EmptyMedia variant="icon">
+            <FolderKanbanIcon />
+          </EmptyMedia>
+          <EmptyHeader>
+            <EmptyTitle>该标签下暂无项目</EmptyTitle>
+            <EmptyDescription>尝试切换到其他标签继续浏览。</EmptyDescription>
+          </EmptyHeader>
+          <Button variant="outline" size="sm" onClick={() => setCurrentTag("all")}>
+            查看全部项目
+          </Button>
+        </Empty>
+      ) : (
+        <div id="projects-list" className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          {visibleProjects.map((project, idx) => (
+            <Card key={project.href} className="group flex flex-col overflow-hidden">
+              <Link to={project.href} className="flex flex-1 flex-col">
+                <div className="aspect-[16/10] w-full overflow-hidden border-b bg-muted/40">
+                  <img
+                    src={project.coverImage || coverPlaceholder}
+                    alt={project.coverImage ? `${project.title} 封面` : ""}
+                    loading="lazy"
+                    className="size-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+                  />
+                </div>
+
+                <CardPanel className="flex flex-1 flex-col gap-2.5 p-5">
+                  <div className="flex items-center justify-between gap-2 text-muted-foreground text-xs">
+                    <span className="font-mono">{String(idx + 1).padStart(2, "0")}</span>
+                    <time>{formatDate(project.date)}</time>
+                  </div>
+
+                  <h2 className="font-heading text-lg font-semibold tracking-tight text-foreground group-hover:text-primary">
+                    {project.title}
+                  </h2>
+
+                  <p className="line-clamp-2 flex-1 text-muted-foreground text-sm leading-relaxed">
+                    {stripMarkdown(project.description)}
+                  </p>
+
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {project.tags.slice(0, 3).map((tag) => (
+                      <Badge key={tag} variant="secondary" size="sm">
+                        {tag}
+                      </Badge>
+                    ))}
+                  </div>
+                </CardPanel>
+              </Link>
+
+              <CardFooter className="flex flex-wrap items-center justify-between gap-2 border-t px-5 py-3">
+                <div className="flex items-center gap-1.5">
+                  {project.githubUrl && (
+                    <Button
+                      variant="ghost"
+                      size="xs"
+                      render={
+                        <a href={project.githubUrl} target="_blank" rel="noopener noreferrer" />
+                      }
+                    >
+                      <GitBranchIcon className="size-3.5" />
+                      <span>GitHub</span>
+                    </Button>
+                  )}
+                  {project.demoUrl && (
+                    <Button
+                      variant="ghost"
+                      size="xs"
+                      render={
+                        <a href={project.demoUrl} target="_blank" rel="noopener noreferrer" />
+                      }
+                    >
+                      <ExternalLinkIcon className="size-3.5" />
+                      <span>演示</span>
+                    </Button>
+                  )}
+                </div>
+
+                <Button variant="outline" size="xs" render={<Link to={project.href} />}>
+                  <span>详情</span>
+                  <ArrowRightIcon className="size-3.5" />
+                </Button>
+              </CardFooter>
+            </Card>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

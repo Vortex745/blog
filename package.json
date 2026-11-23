@@ -17,9 +17,15 @@
     "typecheck:tsc": "tsc --noEmit",
     "fmt": "oxfmt --write",
     "fmt:check": "oxfmt --check",
-    "site-check": "node scripts/browser-site-check.mjs"
+    "site-check": "node scripts/browser-site-check.mjs",
+    "bombadil-check": "node scripts/bombadil-check.mjs",
+    "verify:tla": "node verification/run-tlc.mjs",
+    "verify:tla:mutations": "node verification/run-tlc.mjs --mutations",
+    "verify:lean": "node verification/run-lean.mjs",
+    "verify:formal": "node verification/run-tlc.mjs --mutations && node verification/run-lean.mjs"
   },
   "devDependencies": {
+    "@antithesishq/bombadil": "0.8.0",
     "@types/better-sqlite3": "7.6.13",
     "@types/react": "19.2.14",
     "@types/react-dom": "19.2.3",

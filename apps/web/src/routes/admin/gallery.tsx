@@ -2,13 +2,36 @@ import { createFileRoute } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import { readContentGallery } from "@blog/core";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
-import { uploadImageWithProgress, validateImageUrl } from "../../scripts/admin-upload";
-import { showElementStatus } from "../../scripts/admin-status";
-import { showToast } from "../../scripts/admin-toast";
-import { escapeHtml } from "../../lib/admin-content";
+import { confirmDialog, toastManager } from "@blog/ui";
+import { Alert, AlertDescription } from "@blog/ui/ui/alert";
+import { Badge } from "@blog/ui/ui/badge";
+import { Button } from "@blog/ui/ui/button";
+import { Card, CardAction, CardFooter, CardHeader, CardPanel, CardTitle } from "@blog/ui/ui/card";
+import {
+  Dialog,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogPanel,
+  DialogPopup,
+  DialogTitle,
+} from "@blog/ui/ui/dialog";
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@blog/ui/ui/empty";
+import { Field, FieldDescription, FieldLabel } from "@blog/ui/ui/field";
+import { Frame, FramePanel } from "@blog/ui/ui/frame";
+import { Input } from "@blog/ui/ui/input";
+import {
+  Progress,
+  ProgressIndicator,
+  ProgressLabel,
+  ProgressTrack,
+  ProgressValue,
+} from "@blog/ui/ui/progress";
+import { Tabs, TabsList, TabsPanel, TabsTab } from "@blog/ui/ui/tabs";
+import { EyeIcon, ImagesIcon, Link2Icon, Trash2Icon, UploadIcon } from "lucide-react";
+import { useRef, useState } from "react";
 import { buildHead } from "../../lib/seo";
-import "../../styles/pages/admin-gallery.css";
+import { uploadImageWithProgress, validateImageUrl } from "../../scripts/admin-upload";
 
 export const Route = createFileRoute("/admin/gallery")({
   head: () => buildHead({ title: "子衿的个人博客后台", description: "图库管理" }),
@@ -30,6 +53,17 @@ type GalleryItem = {
 };
 
 type GalleryResponse = { ok: boolean; gallery?: GalleryItem[]; message?: string };
+
+type StatusBanner = {
+  text: string;
+  variant: "info" | "success" | "error";
+};
+
+type UploadProgressRow = {
+  id: string;
+  filename: string;
+  percent: number;
+};
 
 const getAdminGallery = createServerFn({ method: "GET" }).handler(async () => {
   const gallery = await readContentGallery().catch(() => []);
@@ -79,39 +113,10 @@ function getUrlFallbackTitle(url: string) {
   }
 }
 
-function renderGalleryHtml(gallery: GalleryItem[]): string {
-  if (gallery.length === 0) {
-    return '<div class="empty-state">暂无图片，使用上方上传功能添加。</div>';
-  }
-  return gallery
-    .map((img, idx) => {
-      const title = normalizeTitle(img.title, stripFileExtension(img.name));
-      const fileLabel = img.filename || img.name || title;
-      return `
-    <div class="gallery-item" data-index="${idx}">
-      <div class="gallery-item-thumb">
-        <img src="${escapeHtml(img.url)}" alt="${escapeHtml(title)}" loading="lazy" />
-        <div class="gallery-item-overlay">
-          <button type="button" class="gallery-btn-view glass" data-kind="dark" data-action="view" title="预览">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
-          </button>
-          <button type="button" class="gallery-btn-delete glass" data-kind="dark" data-action="delete" title="删除">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
-          </button>
-        </div>
-      </div>
-      <div class="gallery-item-info">
-        <span class="gallery-item-name" title="${escapeHtml(title)}">${escapeHtml(title)}</span>
-        <span class="gallery-item-meta">${escapeHtml(fileLabel)} · ${formatFileSize(img.size)}</span>
-      </div>
-    </div>
-  `;
-    })
-    .join("");
-}
-
 function AdminGalleryPage() {
   const queryClient = useQueryClient();
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const uploadNameInputRef = useRef<HTMLInputElement | null>(null);
 
   const galleryQuery = useQuery({
     queryKey: ["admin-gallery"],
@@ -124,653 +129,558 @@ function AdminGalleryPage() {
     staleTime: 0,
   });
 
-  const galleryRef = useRef<GalleryItem[]>([]);
+  const gallery = galleryQuery.data?.gallery ?? [];
 
-  useEffect(() => {
-    galleryRef.current = galleryQuery.data?.gallery ?? [];
-  }, [galleryQuery.data]);
+  const [dragOver, setDragOver] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<UploadProgressRow[]>([]);
+  const [uploadStatus, setUploadStatus] = useState<StatusBanner | null>(null);
 
-  const gridRef = useRef<HTMLDivElement | null>(null);
-  const countRef = useRef<HTMLSpanElement | null>(null);
+  // Local batch naming modal
+  const [pendingFiles, setPendingFiles] = useState<File[]>([]);
+  const [uploadBaseName, setUploadBaseName] = useState("");
 
-  // 数据到达 / 服务端归一化后重绘列表（唯一的列表渲染出口）。
-  useEffect(() => {
-    const grid = gridRef.current;
-    if (!grid) return;
-    const gallery = galleryRef.current;
-    if (countRef.current) countRef.current.textContent = `${gallery.length} 张图片`;
-    grid.innerHTML = renderGalleryHtml(gallery);
-  }, [galleryQuery.data]);
+  // URL import state
+  const [urlTitle, setUrlTitle] = useState("");
+  const [urlValue, setUrlValue] = useState("");
+  const [urlPreviewSrc, setUrlPreviewSrc] = useState("");
+  const [urlValidating, setUrlValidating] = useState(false);
+  const [urlValid, setUrlValid] = useState(false);
+  const [urlBadgeText, setUrlBadgeText] = useState("");
+  const [urlStatus, setUrlStatus] = useState<StatusBanner | null>(null);
 
-  useEffect(() => {
-    const galleryGrid = gridRef.current;
-    if (!galleryGrid) return;
+  // Lightbox preview dialog
+  const [previewItem, setPreviewItem] = useState<GalleryItem | null>(null);
 
-    const uploadStatus = document.getElementById("upload-status");
-    const uploadProgressList = document.getElementById("upload-progress-list");
-    const dropZone = document.getElementById("drop-zone") as HTMLElement | null;
-    const localFileInput = document.getElementById("local-file-input") as HTMLInputElement | null;
-    const urlInput = document.getElementById("gallery-url-input") as HTMLInputElement | null;
-    const urlTitleInput = document.getElementById(
-      "gallery-url-title-input",
-    ) as HTMLInputElement | null;
-    const btnAddUrl = document.getElementById("btn-add-url");
-    const urlImportPreview = document.getElementById("url-import-preview");
-    const urlImportImg = document.getElementById("url-import-img") as HTMLImageElement | null;
-    const urlImportStatus = document.getElementById("url-import-status");
-    const btnConfirmImport = document.getElementById(
-      "btn-confirm-import",
-    ) as HTMLButtonElement | null;
-    const urlImportStatusMsg = document.getElementById("url-import-status-msg");
-
-    // Preview modal
-    const previewModal = document.getElementById("preview-modal");
-    const previewImg = document.getElementById("preview-img") as HTMLImageElement | null;
-    const previewName = document.getElementById("preview-name");
-    const previewSize = document.getElementById("preview-size");
-    const uploadNameModal = document.getElementById("upload-name-modal");
-    const uploadNameInput = document.getElementById("upload-name-input") as HTMLInputElement | null;
-    const uploadNameSummary = document.getElementById("upload-name-summary");
-
-    function getGallery(): GalleryItem[] {
-      return galleryRef.current;
-    }
-
-    async function saveGallery(next: GalleryItem[]): Promise<boolean> {
-      try {
-        const response = await fetch("/api/gallery", {
-          method: "PUT",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ gallery: next }),
-        });
-        const result = (await response.json().catch(() => ({}))) as GalleryResponse;
-        if (!response.ok || !result.ok) {
-          throw new Error(result.message || "云端同步失败");
-        }
-        if (Array.isArray(result.gallery)) {
-          galleryRef.current = result.gallery;
-          queryClient.setQueryData(["admin-gallery"], { gallery: result.gallery });
-        }
-        await queryClient.invalidateQueries({ queryKey: ["admin-gallery"] });
-        return true;
-      } catch (err) {
-        const message = err instanceof Error ? err.message : "云端同步失败";
-        showToast(`云端同步失败：${message}`, "error");
-        showUploadStatus(`云端同步失败：${message}`, "error");
-        return false;
-      }
-    }
-
-    function showUploadStatus(text: string, type: string) {
-      showElementStatus(uploadStatus, text, type, { className: "upload-status", clearMs: 4000 });
-    }
-
-    function showUrlImportStatus(text: string, type: string) {
-      showElementStatus(urlImportStatusMsg, text, type, {
-        className: "upload-status",
-        clearMs: 4000,
+  async function saveGallery(next: GalleryItem[]): Promise<GalleryItem[] | null> {
+    try {
+      const response = await fetch("/api/gallery", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ gallery: next }),
       });
+      const result = (await response.json().catch(() => ({}))) as GalleryResponse;
+      if (!response.ok || !result.ok) {
+        throw new Error(result.message || "云端同步失败");
+      }
+      const normalized = Array.isArray(result.gallery) ? result.gallery : next;
+      queryClient.setQueryData(["admin-gallery"], { gallery: normalized });
+      await queryClient.invalidateQueries({ queryKey: ["admin-gallery"] });
+      return normalized;
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "云端同步失败";
+      toastManager.add({ title: `云端同步失败：${message}`, type: "error" });
+      setUploadStatus({ text: `云端同步失败：${message}`, variant: "error" });
+      return null;
     }
+  }
 
-    // ===== Upload Progress =====
-    function createProgressItem(id: string, filename: string) {
-      const item = document.createElement("div");
-      item.className = "progress-item";
-      item.dataset.id = id;
-      item.innerHTML = `
-        <span class="progress-item-name">${escapeHtml(filename)}</span>
-        <div class="progress-item-bar">
-          <div class="progress-item-fill" style="width: 0%"></div>
-        </div>
-        <span class="progress-item-text">0%</span>
-      `;
-      uploadProgressList?.appendChild(item);
-      return item;
+  function handleLocalFiles(files: File[]) {
+    const imageFiles = files.filter((file) => file.type.startsWith("image/"));
+    if (imageFiles.length === 0) {
+      setUploadStatus({ text: "请选择图片文件", variant: "error" });
+      return;
     }
+    setPendingFiles(imageFiles);
+    setUploadBaseName(imageFiles.length === 1 ? stripFileExtension(imageFiles[0]?.name) : "");
+    window.setTimeout(() => {
+      uploadNameInputRef.current?.focus();
+      uploadNameInputRef.current?.select();
+    }, 30);
+  }
 
-    function updateProgressItem(id: string, percent: number) {
-      const item = uploadProgressList?.querySelector(`[data-id="${id}"]`);
-      if (!item) return;
-      const fill = item.querySelector(".progress-item-fill") as HTMLElement | null;
-      const text = item.querySelector(".progress-item-text");
-      if (fill) fill.style.width = percent + "%";
-      if (text) text.textContent = percent + "%";
-    }
+  function closeUploadNameModal() {
+    setPendingFiles([]);
+    setUploadBaseName("");
+  }
 
-    function removeProgressItem(id: string) {
-      const item = uploadProgressList?.querySelector(`[data-id="${id}"]`);
-      if (item) item.remove();
-    }
+  async function uploadGalleryImage(file: File, title: string, currentList: GalleryItem[]) {
+    const rowId = "upload-" + Date.now() + "-" + Math.random().toString(36).slice(2, 6);
+    setUploadProgress((prev) => [...prev, { id: rowId, filename: file.name, percent: 0 }]);
 
-    // ===== Upload Logic =====
-    async function uploadGalleryImage(file: File, title: string) {
-      const id = "upload-" + Date.now() + "-" + Math.random().toString(36).slice(2, 6);
-      createProgressItem(id, file.name);
-
-      try {
-        const image = await uploadImageWithProgress("/api/upload/content", file, (p) =>
-          updateProgressItem(id, p),
+    try {
+      const image = await uploadImageWithProgress("/api/upload/content", file, (percent) => {
+        setUploadProgress((prev) =>
+          prev.map((row) => (row.id === rowId ? { ...row, percent } : row)),
         );
-        updateProgressItem(id, 100);
-        setTimeout(() => removeProgressItem(id), 800);
-
-        const item: GalleryItem = {
-          id: Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
-          url: image.url,
-          title,
-          name: title,
-          filename: file.name,
-          size: file.size,
-          type: file.type,
-          source: "local",
-          date: new Date().toISOString(),
-          downloadCount: 0,
-        };
-        const next = [item, ...getGallery()];
-        await saveGallery(next);
-        showUploadStatus(`「${title}」上传成功`, "success");
-        return item;
-      } catch (err) {
-        removeProgressItem(id);
-        showUploadStatus(err instanceof Error ? err.message : "上传失败", "error");
-        return null;
-      }
-    }
-
-    // ===== Local Upload Events =====
-    let pendingLocalUploadFiles: File[] = [];
-
-    function openUploadNameDialog(files: File[]) {
-      pendingLocalUploadFiles = files;
-      if (uploadNameSummary) {
-        uploadNameSummary.textContent =
-          files.length > 1 ? `已选择 ${files.length} 张图片` : `已选择 ${files[0]?.name || "图片"}`;
-      }
-      if (uploadNameInput) {
-        uploadNameInput.value = files.length === 1 ? stripFileExtension(files[0]?.name) : "";
-      }
-      uploadNameModal?.classList.add("is-open");
-      document.body.style.overflow = "hidden";
-      window.setTimeout(() => {
-        uploadNameInput?.focus();
-        uploadNameInput?.select();
-      }, 0);
-    }
-
-    function closeUploadNameDialog() {
-      uploadNameModal?.classList.remove("is-open");
-      document.body.style.overflow = "";
-      pendingLocalUploadFiles = [];
-      if (uploadNameInput) uploadNameInput.value = "";
-      if (uploadNameSummary) uploadNameSummary.textContent = "";
-    }
-
-    async function confirmLocalUpload() {
-      const files = pendingLocalUploadFiles.slice();
-      if (files.length === 0) return;
-
-      const baseTitle = String(uploadNameInput?.value || "").trim();
-      if (!baseTitle) {
-        showUploadStatus("请输入图片名称", "error");
-        uploadNameInput?.focus();
-        return;
-      }
-
-      closeUploadNameDialog();
-      for (const [index, file] of files.entries()) {
-        await uploadGalleryImage(
-          file,
-          getConfiguredUploadTitle(file, baseTitle, index, files.length),
-        );
-      }
-    }
-
-    function handleLocalFiles(files: File[]) {
-      const imageFiles = files.filter((f) => f.type.startsWith("image/"));
-      if (imageFiles.length === 0) {
-        showUploadStatus("请选择图片文件", "error");
-        return;
-      }
-      openUploadNameDialog(imageFiles);
-    }
-
-    const onDragover = (e: DragEvent) => {
-      e.preventDefault();
-      dropZone?.classList.add("is-dragover");
-    };
-    const onDragleave = () => dropZone?.classList.remove("is-dragover");
-    const onDrop = (e: DragEvent) => {
-      e.preventDefault();
-      dropZone?.classList.remove("is-dragover");
-      const files = Array.from(e.dataTransfer?.files || []).filter((f) =>
-        f.type.startsWith("image/"),
+      });
+      setUploadProgress((prev) =>
+        prev.map((row) => (row.id === rowId ? { ...row, percent: 100 } : row)),
       );
-      handleLocalFiles(files);
-    };
-    dropZone?.addEventListener("dragover", onDragover);
-    dropZone?.addEventListener("dragleave", onDragleave);
-    dropZone?.addEventListener("drop", onDrop);
-
-    const onFileChange = (e: Event) => {
-      const files = Array.from((e.target as HTMLInputElement).files || []);
-      handleLocalFiles(files);
-      if (localFileInput) localFileInput.value = "";
-    };
-    localFileInput?.addEventListener("change", onFileChange);
-
-    const onConfirmName = () => void confirmLocalUpload();
-    document.getElementById("btn-confirm-upload-name")?.addEventListener("click", onConfirmName);
-    const onCancelName = () => closeUploadNameDialog();
-    document.getElementById("btn-cancel-upload-name")?.addEventListener("click", onCancelName);
-    const onCloseName = () => closeUploadNameDialog();
-    document.getElementById("btn-close-upload-name")?.addEventListener("click", onCloseName);
-    const onBackdropName = () => closeUploadNameDialog();
-    uploadNameModal?.querySelector(".modal-backdrop")?.addEventListener("click", onBackdropName);
-
-    const onNameKeydown = (e: KeyboardEvent) => {
-      if (e.key === "Enter") {
-        e.preventDefault();
-        void confirmLocalUpload();
-      }
-      if (e.key === "Escape") {
-        closeUploadNameDialog();
-      }
-    };
-    uploadNameInput?.addEventListener("keydown", onNameKeydown);
-
-    // ===== URL Import =====
-    let currentImportUrl = "";
-    let currentImportValid = false;
-
-    const onAddUrl = async () => {
-      const url = urlInput?.value.trim();
-      if (!url) {
-        showUrlImportStatus("请输入图片 URL", "error");
-        return;
-      }
-      if (!url.match(/^https?:\/\/.+/i)) {
-        showUrlImportStatus("URL 必须以 http:// 或 https:// 开头", "error");
-        return;
-      }
-
-      currentImportUrl = "";
-      currentImportValid = false;
-      if (btnConfirmImport) btnConfirmImport.disabled = true;
-      if (urlImportPreview) urlImportPreview.classList.remove("hidden");
-      if (urlImportImg) urlImportImg.src = url;
-      if (urlImportStatus) {
-        urlImportStatus.textContent = "验证中...";
-        urlImportStatus.className = "url-import-status";
-      }
-      showUrlImportStatus("正在验证图片链接...", "info");
-
-      const result = await validateImageUrl(url);
-      if (result.valid) {
-        currentImportUrl = url;
-        currentImportValid = true;
-        if (btnConfirmImport) btnConfirmImport.disabled = false;
-        if (urlImportStatus) {
-          urlImportStatus.textContent = `验证通过 (${result.type})`;
-          urlImportStatus.className = "url-import-status is-success";
-        }
-        showUrlImportStatus("图片链接验证通过，可以导入", "success");
-      } else {
-        if (urlImportStatus) {
-          urlImportStatus.textContent = "验证失败: " + result.error;
-          urlImportStatus.className = "url-import-status is-error";
-        }
-        showUrlImportStatus("图片链接验证失败", "error");
-      }
-    };
-    btnAddUrl?.addEventListener("click", onAddUrl);
-
-    const onConfirmImport = () => {
-      if (!currentImportUrl || !currentImportValid) return;
-      const title = normalizeTitle(urlTitleInput?.value, getUrlFallbackTitle(currentImportUrl));
+      window.setTimeout(() => {
+        setUploadProgress((prev) => prev.filter((row) => row.id !== rowId));
+      }, 800);
 
       const item: GalleryItem = {
         id: Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
-        url: currentImportUrl,
+        url: image.url,
         title,
         name: title,
-        filename: getUrlFallbackTitle(currentImportUrl),
-        size: 0,
-        type: "image/unknown",
-        source: "url",
+        filename: file.name,
+        size: file.size,
+        type: file.type,
+        source: "local",
         date: new Date().toISOString(),
         downloadCount: 0,
       };
-      void saveGallery([item, ...getGallery()]);
-
-      // Reset
-      if (urlInput) urlInput.value = "";
-      if (urlTitleInput) urlTitleInput.value = "";
-      if (urlImportPreview) urlImportPreview.classList.add("hidden");
-      if (urlImportImg) urlImportImg.src = "";
-      currentImportUrl = "";
-      currentImportValid = false;
-      if (btnConfirmImport) btnConfirmImport.disabled = true;
-      showUrlImportStatus("图片导入成功", "success");
-    };
-    btnConfirmImport?.addEventListener("click", onConfirmImport);
-
-    // ===== Tab Switching =====
-    const uploadTabs = Array.from(document.querySelectorAll<HTMLElement>(".upload-tab"));
-    const uploadPanels = Array.from(document.querySelectorAll<HTMLElement>(".upload-panel"));
-    const tabListeners: Array<() => void> = [];
-    uploadTabs.forEach((tab) => {
-      const listener = () => {
-        const target = tab.dataset.tab;
-        uploadTabs.forEach((t) => t.classList.remove("active"));
-        tab.classList.add("active");
-        uploadPanels.forEach((p) => {
-          if (p.id === "panel-" + target) {
-            p.classList.remove("hidden");
-          } else {
-            p.classList.add("hidden");
-          }
-        });
-      };
-      tab.addEventListener("click", listener);
-      tabListeners.push(() => tab.removeEventListener("click", listener));
-    });
-
-    // ===== Gallery Actions =====
-    const onGridClick = async (e: MouseEvent) => {
-      const btn = e.target instanceof Element ? e.target.closest("[data-action]") : null;
-      if (!btn) return;
-      const gallery = getGallery();
-      const item = btn.closest(".gallery-item");
-      const idx = Number.parseInt(item?.getAttribute("data-index") ?? "-1", 10);
-      if (idx < 0 || idx >= gallery.length) return;
-
-      const img = gallery[idx];
-
-      if ((btn as HTMLElement).dataset.action === "view") {
-        if (previewImg) previewImg.src = img.url ?? "";
-        if (previewName)
-          previewName.textContent = normalizeTitle(img.title, stripFileExtension(img.name));
-        if (previewSize) previewSize.textContent = formatFileSize(img.size);
-        previewModal?.classList.add("is-open");
-        document.body.style.overflow = "hidden";
-      } else if ((btn as HTMLElement).dataset.action === "delete") {
-        if (await window.showConfirmDialog(`确定要删除「${img.name}」吗？`)) {
-          const next = gallery.slice();
-          next.splice(idx, 1);
-          await saveGallery(next);
-          showUploadStatus("图片已删除", "success");
-        }
+      const updated = await saveGallery([item, ...currentList]);
+      if (updated) {
+        setUploadStatus({ text: `「${title}」上传成功`, variant: "success" });
+        toastManager.add({ title: `「${title}」上传成功`, type: "success" });
       }
-    };
-    galleryGrid.addEventListener("click", onGridClick);
+      return updated;
+    } catch (err) {
+      setUploadProgress((prev) => prev.filter((row) => row.id !== rowId));
+      setUploadStatus({
+        text: err instanceof Error ? err.message : "上传失败",
+        variant: "error",
+      });
+      return null;
+    }
+  }
 
-    // ===== Preview Modal =====
-    function closePreviewModal() {
-      previewModal?.classList.remove("is-open");
-      document.body.style.overflow = "";
-      if (previewImg) previewImg.src = "";
+  async function confirmLocalUpload() {
+    const files = pendingFiles.slice();
+    if (files.length === 0) return;
+
+    const baseTitle = uploadBaseName.trim();
+    if (!baseTitle) {
+      setUploadStatus({ text: "请输入图片名称", variant: "error" });
+      uploadNameInputRef.current?.focus();
+      return;
     }
 
-    const onClosePreview = () => closePreviewModal();
-    document.getElementById("btn-close-preview")?.addEventListener("click", onClosePreview);
-    const onPreviewBackdrop = () => closePreviewModal();
-    previewModal?.querySelector(".modal-backdrop")?.addEventListener("click", onPreviewBackdrop);
+    closeUploadNameModal();
+    let latestGallery = gallery.slice();
+    for (const [index, file] of files.entries()) {
+      const updated = await uploadGalleryImage(
+        file,
+        getConfiguredUploadTitle(file, baseTitle, index, files.length),
+        latestGallery,
+      );
+      if (updated) {
+        latestGallery = updated;
+      }
+    }
+  }
 
-    return () => {
-      dropZone?.removeEventListener("dragover", onDragover);
-      dropZone?.removeEventListener("dragleave", onDragleave);
-      dropZone?.removeEventListener("drop", onDrop);
-      localFileInput?.removeEventListener("change", onFileChange);
-      document
-        .getElementById("btn-confirm-upload-name")
-        ?.removeEventListener("click", onConfirmName);
-      document.getElementById("btn-cancel-upload-name")?.removeEventListener("click", onCancelName);
-      document.getElementById("btn-close-upload-name")?.removeEventListener("click", onCloseName);
-      uploadNameModal
-        ?.querySelector(".modal-backdrop")
-        ?.removeEventListener("click", onBackdropName);
-      uploadNameInput?.removeEventListener("keydown", onNameKeydown);
-      btnAddUrl?.removeEventListener("click", onAddUrl);
-      btnConfirmImport?.removeEventListener("click", onConfirmImport);
-      galleryGrid.removeEventListener("click", onGridClick);
-      document.getElementById("btn-close-preview")?.removeEventListener("click", onClosePreview);
-      previewModal
-        ?.querySelector(".modal-backdrop")
-        ?.removeEventListener("click", onPreviewBackdrop);
-      tabListeners.forEach((off) => off());
+  async function handleValidateUrl() {
+    const trimmed = urlValue.trim();
+    if (!trimmed) {
+      setUrlStatus({ text: "请输入图片 URL", variant: "error" });
+      return;
+    }
+    if (!/^https?:\/\/.+/i.test(trimmed)) {
+      setUrlStatus({ text: "URL 必须以 http:// 或 https:// 开头", variant: "error" });
+      return;
+    }
+
+    setUrlValid(false);
+    setUrlValidating(true);
+    setUrlPreviewSrc(trimmed);
+    setUrlBadgeText("验证中...");
+    setUrlStatus({ text: "正在验证图片链接...", variant: "info" });
+
+    const result = await validateImageUrl(trimmed);
+    setUrlValidating(false);
+    if (result.valid) {
+      setUrlValid(true);
+      setUrlBadgeText(`验证通过 (${result.type})`);
+      setUrlStatus({ text: "图片链接验证通过，可以导入", variant: "success" });
+    } else {
+      setUrlValid(false);
+      setUrlBadgeText(`验证失败: ${result.error}`);
+      setUrlStatus({ text: "图片链接验证失败", variant: "error" });
+    }
+  }
+
+  async function handleConfirmUrlImport() {
+    const trimmed = urlValue.trim();
+    if (!trimmed || !urlValid) return;
+
+    const title = normalizeTitle(urlTitle, getUrlFallbackTitle(trimmed));
+    const item: GalleryItem = {
+      id: Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
+      url: trimmed,
+      title,
+      name: title,
+      filename: getUrlFallbackTitle(trimmed),
+      size: 0,
+      type: "image/unknown",
+      source: "url",
+      date: new Date().toISOString(),
+      downloadCount: 0,
     };
-  }, [queryClient]);
 
-  const gallery = galleryQuery.data?.gallery ?? [];
+    const updated = await saveGallery([item, ...gallery]);
+    if (updated) {
+      setUrlValue("");
+      setUrlTitle("");
+      setUrlPreviewSrc("");
+      setUrlValid(false);
+      setUrlBadgeText("");
+      setUrlStatus({ text: "图片导入成功", variant: "success" });
+      toastManager.add({ title: "图片导入成功", type: "success" });
+    }
+  }
+
+  async function handleDelete(index: number) {
+    const target = gallery[index];
+    if (!target) return;
+    const displayName = normalizeTitle(target.title, stripFileExtension(target.name));
+    if (!(await confirmDialog(`确定要删除「${displayName}」吗？`))) return;
+
+    const next = gallery.slice();
+    next.splice(index, 1);
+    const updated = await saveGallery(next);
+    if (updated) {
+      setUploadStatus({ text: "图片已删除", variant: "success" });
+      toastManager.add({ title: "图片已删除", type: "success" });
+    }
+  }
 
   return (
-    <div>
-      <div className="admin-page-header">
-        <h1 className="admin-page-title">图库管理</h1>
-        <p className="admin-page-desc">管理图片资源，支持本地上传和图床链接导入。</p>
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-col gap-1">
+        <h1 className="font-heading text-2xl font-semibold tracking-tight text-foreground">
+          图库管理
+        </h1>
+        <p className="text-muted-foreground text-sm">管理图片资源，支持本地上传和图床链接导入。</p>
       </div>
 
       {/* Upload Section */}
-      <section className="form-section upload-section">
-        <div className="section-header">
-          <h2 className="section-title">上传图片</h2>
-        </div>
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">上传图片</CardTitle>
+        </CardHeader>
+        <CardPanel>
+          <Tabs defaultValue="local">
+            <TabsList>
+              <TabsTab value="local">
+                <UploadIcon className="size-3.5" />
+                <span>本地上传</span>
+              </TabsTab>
+              <TabsTab value="url">
+                <Link2Icon className="size-3.5" />
+                <span>图床链接</span>
+              </TabsTab>
+            </TabsList>
 
-        {/* Upload Tabs */}
-        <div className="upload-tabs">
-          <button type="button" className="upload-tab active" data-tab="local">
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-            >
-              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-              <polyline points="17 8 12 3 7 8" />
-              <line x1="12" x2="12" y1="3" y2="15" />
-            </svg>
-            本地上传
-          </button>
-          <button type="button" className="upload-tab" data-tab="url">
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-            >
-              <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
-              <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
-            </svg>
-            图床链接
-          </button>
-        </div>
-
-        {/* Local Upload Panel */}
-        <div id="panel-local" className="upload-panel">
-          <div className="drop-zone" id="drop-zone">
-            <input
-              type="file"
-              id="local-file-input"
-              accept="image/jpeg,image/png,image/gif,image/webp,image/bmp,image/tiff"
-              multiple
-              className="file-input"
-            />
-            <div className="drop-zone-content">
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                width="40"
-                height="40"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                <polyline points="17 8 12 3 7 8" />
-                <line x1="12" x2="12" y1="3" y2="15" />
-              </svg>
-              <span className="drop-title">点击或拖拽图片到此处选择</span>
-              <span className="drop-hint">选择后填写图片名称并确认上传，单张最大 32MB</span>
-            </div>
-          </div>
-          {/* Upload Progress List */}
-          <div id="upload-progress-list" className="upload-progress-list"></div>
-          {/* Upload Status */}
-          <div id="upload-status" className="upload-status"></div>
-        </div>
-
-        {/* URL Import Panel */}
-        <div id="panel-url" className="upload-panel hidden">
-          <div className="url-import-form">
-            <div className="gallery-title-field">
-              <label htmlFor="gallery-url-title-input" className="field-label">
-                图片标题
-              </label>
-              <input
-                type="text"
-                id="gallery-url-title-input"
-                className="field-input"
-                placeholder="为这张图片添加标题"
-              />
-            </div>
-            <label htmlFor="gallery-url-input" className="field-label">
-              图片链接
-            </label>
-            <div className="url-input-row">
-              <input
-                type="url"
-                id="gallery-url-input"
-                className="field-input"
-                placeholder="输入图片 URL，如 https://example.com/image.jpg"
-              />
-              <button type="button" id="btn-add-url" className="btn-primary">
-                添加
-              </button>
-            </div>
-            <div id="url-import-preview" className="url-import-preview hidden">
-              <img id="url-import-img" src="" alt="预览" />
-              <div className="url-import-info">
-                <span id="url-import-status" className="url-import-status">
-                  验证中...
-                </span>
-                <button
-                  type="button"
-                  id="btn-confirm-import"
-                  className="btn-primary btn-small"
-                  disabled
+            <TabsPanel value="local" className="mt-4 flex flex-col gap-4">
+              <Frame className={dragOver ? "ring-2 ring-ring" : undefined}>
+                <FramePanel
+                  id="drop-zone"
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => fileInputRef.current?.click()}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" || event.key === " ") {
+                      event.preventDefault();
+                      fileInputRef.current?.click();
+                    }
+                  }}
+                  onDragOver={(event) => {
+                    event.preventDefault();
+                    setDragOver(true);
+                  }}
+                  onDragLeave={() => setDragOver(false)}
+                  onDrop={(event) => {
+                    event.preventDefault();
+                    setDragOver(false);
+                    const files = Array.from(event.dataTransfer.files || []).filter((f) =>
+                      f.type.startsWith("image/"),
+                    );
+                    handleLocalFiles(files);
+                  }}
+                  className="flex cursor-pointer flex-col items-center justify-center gap-2 border-dashed py-10 text-center"
                 >
-                  确认导入
-                </button>
-              </div>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    id="local-file-input"
+                    accept="image/jpeg,image/png,image/gif,image/webp,image/bmp,image/tiff"
+                    multiple
+                    className="sr-only"
+                    onChange={(event) => {
+                      const files = Array.from(event.target.files || []);
+                      if (files.length > 0) handleLocalFiles(files);
+                      event.target.value = "";
+                    }}
+                  />
+                  <UploadIcon className="size-8 text-muted-foreground" />
+                  <span className="font-medium text-sm text-foreground">
+                    点击或拖拽图片到此处选择
+                  </span>
+                  <span className="text-muted-foreground text-xs">
+                    选择后填写图片名称并确认上传，单张最大 32MB
+                  </span>
+                </FramePanel>
+              </Frame>
+
+              {uploadProgress.length > 0 && (
+                <div id="upload-progress-list" className="flex flex-col gap-2">
+                  {uploadProgress.map((item) => (
+                    <Progress key={item.id} value={item.percent} max={100}>
+                      <div className="flex items-center justify-between gap-2">
+                        <ProgressLabel className="truncate">{item.filename}</ProgressLabel>
+                        <ProgressValue />
+                      </div>
+                      <ProgressTrack>
+                        <ProgressIndicator />
+                      </ProgressTrack>
+                    </Progress>
+                  ))}
+                </div>
+              )}
+
+              {uploadStatus && (
+                <Alert id="upload-status" variant={uploadStatus.variant}>
+                  <AlertDescription>{uploadStatus.text}</AlertDescription>
+                </Alert>
+              )}
+            </TabsPanel>
+
+            <TabsPanel value="url" className="mt-4 flex flex-col gap-4">
+              <Field className="w-full">
+                <FieldLabel htmlFor="gallery-url-title-input">图片标题</FieldLabel>
+                <Input
+                  id="gallery-url-title-input"
+                  type="text"
+                  placeholder="为这张图片添加标题"
+                  value={urlTitle}
+                  onChange={(event) => setUrlTitle(event.target.value)}
+                />
+              </Field>
+
+              <Field className="w-full">
+                <FieldLabel htmlFor="gallery-url-input">图片链接</FieldLabel>
+                <div className="flex w-full items-center gap-2">
+                  <Input
+                    id="gallery-url-input"
+                    type="url"
+                    placeholder="输入图片 URL，如 https://example.com/image.jpg"
+                    value={urlValue}
+                    onChange={(event) => {
+                      setUrlValue(event.target.value);
+                      setUrlValid(false);
+                    }}
+                  />
+                  <Button
+                    type="button"
+                    id="btn-add-url"
+                    loading={urlValidating}
+                    onClick={() => void handleValidateUrl()}
+                  >
+                    添加
+                  </Button>
+                </div>
+              </Field>
+
+              {urlPreviewSrc && (
+                <Frame id="url-import-preview">
+                  <FramePanel className="flex flex-wrap items-center justify-between gap-4 p-4">
+                    <div className="flex items-center gap-3">
+                      <img
+                        id="url-import-img"
+                        src={urlPreviewSrc}
+                        alt="预览"
+                        className="size-16 rounded-lg border object-cover"
+                      />
+                      <Badge
+                        id="url-import-status"
+                        variant={urlValid ? "success" : urlValidating ? "secondary" : "error"}
+                      >
+                        {urlBadgeText || "验证中..."}
+                      </Badge>
+                    </div>
+                    <Button
+                      type="button"
+                      id="btn-confirm-import"
+                      size="sm"
+                      disabled={!urlValid}
+                      onClick={() => void handleConfirmUrlImport()}
+                    >
+                      确认导入
+                    </Button>
+                  </FramePanel>
+                </Frame>
+              )}
+
+              {urlStatus && (
+                <Alert id="url-import-status-msg" variant={urlStatus.variant}>
+                  <AlertDescription>{urlStatus.text}</AlertDescription>
+                </Alert>
+              )}
+            </TabsPanel>
+          </Tabs>
+        </CardPanel>
+      </Card>
+
+      {/* Gallery List */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">图片列表</CardTitle>
+          <CardAction>
+            <Badge id="image-count" variant="secondary">
+              {gallery.length} 张图片
+            </Badge>
+          </CardAction>
+        </CardHeader>
+
+        <CardPanel>
+          {gallery.length === 0 ? (
+            <Empty>
+              <EmptyMedia variant="icon">
+                <ImagesIcon />
+              </EmptyMedia>
+              <EmptyHeader>
+                <EmptyTitle>暂无图片</EmptyTitle>
+                <EmptyDescription>使用上方上传功能添加本地图片或导入图床链接。</EmptyDescription>
+              </EmptyHeader>
+            </Empty>
+          ) : (
+            <div
+              id="gallery-grid"
+              className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
+            >
+              {gallery.map((img, index) => {
+                const title = normalizeTitle(img.title, stripFileExtension(img.name));
+                const fileLabel = img.filename || img.name || title;
+                return (
+                  <Card key={img.id ?? `${title}-${index}`} className="overflow-hidden">
+                    <div className="aspect-[4/3] w-full overflow-hidden border-b bg-muted/40">
+                      <img
+                        src={img.url}
+                        alt={title}
+                        loading="lazy"
+                        className="size-full object-cover"
+                      />
+                    </div>
+                    <CardPanel className="flex flex-col gap-1 p-3">
+                      <div className="truncate font-medium text-sm text-foreground" title={title}>
+                        {title}
+                      </div>
+                      <div className="truncate text-muted-foreground text-xs">
+                        {fileLabel} · {formatFileSize(img.size)}
+                      </div>
+                    </CardPanel>
+                    <CardFooter className="justify-end gap-1.5 border-t px-3 py-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="icon-xs"
+                        aria-label={`预览 ${title}`}
+                        title="预览"
+                        onClick={() => setPreviewItem(img)}
+                      >
+                        <EyeIcon className="size-3.5" />
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="destructive-outline"
+                        size="icon-xs"
+                        data-action="delete"
+                        aria-label={`删除 ${title}`}
+                        title="删除"
+                        onClick={() => void handleDelete(index)}
+                      >
+                        <Trash2Icon className="size-3.5" />
+                      </Button>
+                    </CardFooter>
+                  </Card>
+                );
+              })}
             </div>
-            <div id="url-import-status-msg" className="upload-status"></div>
-          </div>
-        </div>
-      </section>
+          )}
+        </CardPanel>
+      </Card>
 
-      {/* Gallery Grid */}
-      <section className="form-section gallery-section">
-        <div className="section-header">
-          <h2 className="section-title">图片列表</h2>
-          <span id="image-count" className="section-badge" ref={countRef}>
-            {gallery.length} 张图片
-          </span>
-        </div>
-        {/* 网格内容完全由 data-effect 渲染（innerHTML），React 不管理其子节点。 */}
-        <div id="gallery-grid" className="gallery-grid" ref={gridRef} />
-      </section>
+      {/* Preview Dialog */}
+      <Dialog
+        open={previewItem !== null}
+        onOpenChange={(open) => {
+          if (!open) setPreviewItem(null);
+        }}
+      >
+        <DialogPopup id="preview-modal" className="max-w-3xl">
+          <DialogHeader>
+            <DialogTitle id="preview-name">
+              {previewItem
+                ? normalizeTitle(previewItem.title, stripFileExtension(previewItem.name))
+                : ""}
+            </DialogTitle>
+            <DialogDescription id="preview-size">
+              {previewItem ? formatFileSize(previewItem.size) : ""}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogPanel>
+            {previewItem && (
+              <img
+                id="preview-img"
+                src={previewItem.url}
+                alt="预览"
+                className="max-h-[65vh] w-full rounded-xl object-contain"
+              />
+            )}
+          </DialogPanel>
+        </DialogPopup>
+      </Dialog>
 
-      {/* Image Preview Modal */}
-      <div id="preview-modal" className="modal">
-        <div className="modal-backdrop"></div>
-        <div className="modal-panel modal-panel-image">
-          <button
-            type="button"
-            id="btn-close-preview"
-            className="btn-icon btn-close-modal glass"
-            data-kind="dark"
-          >
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              width="20"
-              height="20"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M18 6 6 18" />
-              <path d="m6 6 12 12" />
-            </svg>
-          </button>
-          <img id="preview-img" src="" alt="预览" />
-          <div className="preview-info">
-            <span id="preview-name" className="preview-name"></span>
-            <span id="preview-size" className="preview-size"></span>
-          </div>
-        </div>
-      </div>
-
-      {/* Local Upload Name Modal */}
-      <div id="upload-name-modal" className="modal upload-name-modal">
-        <div className="modal-backdrop"></div>
-        <div className="upload-name-panel glass">
-          <div className="upload-name-header">
-            <h3 className="upload-name-title">配置图片名称</h3>
-            <button
+      {/* Local Upload Naming Dialog */}
+      <Dialog
+        open={pendingFiles.length > 0}
+        onOpenChange={(open) => {
+          if (!open) closeUploadNameModal();
+        }}
+      >
+        <DialogPopup id="upload-name-modal" className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>配置图片名称</DialogTitle>
+            <DialogDescription id="upload-name-summary">
+              {pendingFiles.length > 1
+                ? `已选择 ${pendingFiles.length} 张图片`
+                : `已选择 ${pendingFiles[0]?.name || "图片"}`}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogPanel>
+            <Field className="w-full">
+              <FieldLabel htmlFor="upload-name-input">图片名称</FieldLabel>
+              <Input
+                ref={uploadNameInputRef}
+                id="upload-name-input"
+                type="text"
+                maxLength={80}
+                autoComplete="off"
+                value={uploadBaseName}
+                onChange={(event) => setUploadBaseName(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    void confirmLocalUpload();
+                  }
+                }}
+              />
+              <FieldDescription>多张图片会按输入名称自动追加序号。</FieldDescription>
+            </Field>
+          </DialogPanel>
+          <DialogFooter>
+            <Button
               type="button"
-              id="btn-close-upload-name"
-              className="upload-name-close"
-              aria-label="关闭"
+              id="btn-cancel-upload-name"
+              variant="outline"
+              onClick={closeUploadNameModal}
             >
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                width="18"
-                height="18"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="M18 6 6 18" />
-                <path d="m6 6 12 12" />
-              </svg>
-            </button>
-          </div>
-          <div className="upload-name-body">
-            <p id="upload-name-summary" className="upload-name-summary"></p>
-            <label htmlFor="upload-name-input" className="field-label">
-              图片名称
-            </label>
-            <input
-              type="text"
-              id="upload-name-input"
-              className="field-input"
-              maxLength={80}
-              autoComplete="off"
-            />
-            <p className="field-help">多张图片会按输入名称自动追加序号。</p>
-          </div>
-          <div className="upload-name-footer">
-            <button type="button" id="btn-cancel-upload-name" className="btn-secondary">
               取消
-            </button>
-            <button type="button" id="btn-confirm-upload-name" className="btn-primary">
+            </Button>
+            <Button
+              type="button"
+              id="btn-confirm-upload-name"
+              onClick={() => void confirmLocalUpload()}
+            >
               确认上传
-            </button>
-          </div>
-        </div>
-      </div>
+            </Button>
+          </DialogFooter>
+        </DialogPopup>
+      </Dialog>
     </div>
   );
 }

@@ -1,0 +1,11 @@
+name = "blog_verify"
+version = "0.1.0"
+defaultTargets = ["BlogVerify"]
+
+[[lean_lib]]
+name = "BlogVerify"
+globs = ["BlogVerify", "BlogVerify.+"]
+
+[[lean_exe]]
+name = "extract"
+root = "Extract"

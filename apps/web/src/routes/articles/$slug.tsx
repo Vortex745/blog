@@ -1,6 +1,20 @@
-import { createFileRoute, notFound } from "@tanstack/react-router";
-import { getArticleDetail, type ArticleDetailPayload } from "../../lib/server/data";
+import { Link, createFileRoute, notFound } from "@tanstack/react-router";
+import { Badge } from "@blog/ui/ui/badge";
+import {
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbLink,
+  BreadcrumbList,
+  BreadcrumbPage,
+  BreadcrumbSeparator,
+} from "@blog/ui/ui/breadcrumb";
+import { Button } from "@blog/ui/ui/button";
+import { Card, CardDescription, CardHeader, CardPanel, CardTitle } from "@blog/ui/ui/card";
+import { Frame, FramePanel } from "@blog/ui/ui/frame";
+import { Separator } from "@blog/ui/ui/separator";
+import { ArrowLeftIcon } from "lucide-react";
 import { buildHead } from "../../lib/seo";
+import { getArticleDetail, type ArticleDetailPayload } from "../../lib/server/data";
 
 export const Route = createFileRoute("/articles/$slug")({
   head: ({ match }) => {
@@ -28,116 +42,156 @@ function formatDateZh(dateIso: string) {
 }
 
 function ArticleDetailPage() {
-  // loader 在未命中时抛 notFound()，渲染时 detail 必然存在。
   const detail = Route.useLoaderData() as ArticleDetailPayload;
 
   return (
-    <section className="article-detail-section section-light min-h-[100dvh]">
-      <div className="article-detail-shell">
-        <a
-          href="/articles"
-          className="article-detail-back link-text text-[var(--color-link-blue)] no-underline hover:underline"
-        >
-          ← 返回文章列表
-        </a>
+    <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:py-14">
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+        <Breadcrumb>
+          <BreadcrumbList>
+            <BreadcrumbItem>
+              <BreadcrumbLink render={<Link to="/" />}>首页</BreadcrumbLink>
+            </BreadcrumbItem>
+            <BreadcrumbSeparator />
+            <BreadcrumbItem>
+              <BreadcrumbLink render={<Link to="/articles" />}>文章</BreadcrumbLink>
+            </BreadcrumbItem>
+            <BreadcrumbSeparator />
+            <BreadcrumbItem>
+              <BreadcrumbPage>{detail.title}</BreadcrumbPage>
+            </BreadcrumbItem>
+          </BreadcrumbList>
+        </Breadcrumb>
 
-        {detail.cover && (
-          <figure className="front-cover front-cover--article-detail" data-animate="fade-up">
-            <img src={detail.cover} alt={`${detail.title} 封面`} />
-          </figure>
-        )}
+        <Button variant="ghost" size="sm" render={<Link to="/articles" />}>
+          <ArrowLeftIcon />
+          <span>返回文章列表</span>
+        </Button>
+      </div>
 
-        <header className="article-detail-header" data-animate="hero">
-          <h1
-            className="article-detail-title text-[var(--color-near-black)]"
-            data-animate="hero-item"
-          >
-            {detail.title}
-          </h1>
-          <div className="article-detail-tags" data-animate="hero-item">
+      {detail.cover && (
+        <Frame className="mb-8">
+          <FramePanel className="overflow-hidden p-0">
+            <img
+              src={detail.cover}
+              alt={`${detail.title} 封面`}
+              className="max-h-96 w-full object-cover"
+            />
+          </FramePanel>
+        </Frame>
+      )}
+
+      <header className="mb-8 flex flex-col gap-4">
+        {detail.tags.length > 0 && (
+          <div className="flex flex-wrap gap-1.5">
             {detail.tags.map((tag) => (
-              <a
+              <Badge
                 key={tag}
-                href={`/articles?tag=${encodeURIComponent(tag)}`}
-                className="apple-badge no-underline"
+                variant="secondary"
+                render={<Link to="/articles" search={{ tag }} />}
               >
                 {tag}
-              </a>
+              </Badge>
             ))}
           </div>
-          <div
-            className="article-detail-meta caption-text text-[var(--color-text-secondary)]"
-            data-animate="hero-item"
-          >
-            <time>{formatDateZh(detail.date)}</time>
-            {detail.updatedAt && <span>更新于 {formatDateZh(detail.updatedAt)}</span>}
-            <span>{detail.readingMinutes} 分钟阅读</span>
-          </div>
-        </header>
+        )}
 
-        <div className="article-detail-layout">
-          <main className="article-detail-main">
+        <h1 className="font-heading text-3xl font-bold tracking-tight text-foreground sm:text-4xl lg:text-5xl">
+          {detail.title}
+        </h1>
+
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-muted-foreground text-sm">
+          <time>{formatDateZh(detail.date)}</time>
+          {detail.updatedAt && <span>更新于 {formatDateZh(detail.updatedAt)}</span>}
+          <span>{detail.readingMinutes} 分钟阅读</span>
+        </div>
+      </header>
+
+      <Separator className="mb-8" />
+
+      <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_16rem]">
+        <Card className="min-w-0">
+          <CardPanel className="p-6 sm:p-8">
             <article
               id="article-content"
-              className="article-detail-prose prose prose-apple max-w-none"
-              data-animate="fade-up"
+              className="prose prose-coss max-w-none"
               dangerouslySetInnerHTML={{ __html: detail.html }}
             />
-          </main>
+          </CardPanel>
+        </Card>
 
-          <aside className="article-detail-aside" data-animate="fade-up">
-            <div className="article-toc-panel">
-              <p className="article-toc-label">目录</p>
-              {detail.toc.length > 0 ? (
-                <nav className="article-toc-nav">
-                  {detail.toc.map((heading) => (
+        <aside className="lg:sticky lg:top-20 lg:self-start">
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-sm">目录</CardTitle>
+            </CardHeader>
+            <CardPanel className="pt-0">
+              <nav aria-label="文章目录" className="flex flex-col gap-1.5 text-sm">
+                {detail.toc.length > 0 ? (
+                  detail.toc.map((heading) => (
                     <a
                       key={heading.id}
                       href={`#${heading.id}`}
-                      className={`article-toc-link ${heading.depth === 3 ? "is-depth-3" : ""}`}
+                      className={`text-muted-foreground transition-colors hover:text-foreground ${
+                        heading.depth === 3 ? "pl-3 text-xs" : ""
+                      }`}
                     >
                       {heading.text}
                     </a>
-                  ))}
-                </nav>
-              ) : (
-                <nav className="article-toc-nav">
-                  <a href="#article-content" className="article-toc-link">
+                  ))
+                ) : (
+                  <a
+                    href="#article-content"
+                    className="text-muted-foreground transition-colors hover:text-foreground"
+                  >
                     正文
                   </a>
-                </nav>
-              )}
-            </div>
-          </aside>
-        </div>
-
-        <nav
-          className="article-pagination grid gap-4 md:grid-cols-2"
-          data-animate="stagger"
-          aria-label="上一篇和下一篇文章"
-        >
-          {detail.prev ? (
-            <a href={detail.prev.href} className="apple-card no-underline">
-              <p className="micro-text mb-2 text-[var(--color-text-secondary)]">上一篇</p>
-              <h2 className="card-title text-[var(--color-near-black)]">{detail.prev.title}</h2>
-            </a>
-          ) : (
-            <div className="apple-card opacity-60">
-              <p className="caption-text text-[var(--color-text-secondary)]">已经是最新文章</p>
-            </div>
-          )}
-          {detail.next ? (
-            <a href={detail.next.href} className="apple-card text-right no-underline">
-              <p className="micro-text mb-2 text-[var(--color-text-secondary)]">下一篇</p>
-              <h2 className="card-title text-[var(--color-near-black)]">{detail.next.title}</h2>
-            </a>
-          ) : (
-            <div className="apple-card text-right opacity-60">
-              <p className="caption-text text-[var(--color-text-secondary)]">已经是最后一篇</p>
-            </div>
-          )}
-        </nav>
+                )}
+              </nav>
+            </CardPanel>
+          </Card>
+        </aside>
       </div>
-    </section>
+
+      <nav aria-label="上一篇和下一篇文章" className="mt-10 grid gap-4 md:grid-cols-2">
+        {detail.prev ? (
+          <Card
+            render={<a href={detail.prev.href} />}
+            className="transition-colors hover:border-ring/40 hover:bg-accent/25"
+          >
+            <CardHeader>
+              <CardDescription>上一篇</CardDescription>
+              <CardTitle className="text-base">{detail.prev.title}</CardTitle>
+            </CardHeader>
+          </Card>
+        ) : (
+          <Card className="opacity-60">
+            <CardHeader>
+              <CardDescription>上一篇</CardDescription>
+              <CardTitle className="text-base text-muted-foreground">已经是最新文章</CardTitle>
+            </CardHeader>
+          </Card>
+        )}
+
+        {detail.next ? (
+          <Card
+            render={<a href={detail.next.href} />}
+            className="text-right transition-colors hover:border-ring/40 hover:bg-accent/25"
+          >
+            <CardHeader>
+              <CardDescription>下一篇</CardDescription>
+              <CardTitle className="text-base">{detail.next.title}</CardTitle>
+            </CardHeader>
+          </Card>
+        ) : (
+          <Card className="text-right opacity-60">
+            <CardHeader>
+              <CardDescription>下一篇</CardDescription>
+              <CardTitle className="text-base text-muted-foreground">已经是最后一篇</CardTitle>
+            </CardHeader>
+          </Card>
+        )}
+      </nav>
+    </div>
   );
 }

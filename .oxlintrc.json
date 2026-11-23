@@ -3,5 +3,54 @@
   "plugins": ["react"],
   "categories": {
     "correctness": "error"
-  }
+  },
+  "rules": {
+    "react/exhaustive-deps": "error",
+    "react/no-deriving-state-in-effects": "error",
+    "react/set-state-in-effect": "error"
+  },
+  "overrides": [
+    {
+      "files": [
+        "apps/web/src/**/*.{ts,tsx}",
+        "packages/core/src/**/*.{ts,tsx}",
+        "packages/ui/src/components/**/*.{ts,tsx}",
+        "packages/ui/src/hooks/**/*.{ts,tsx}"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "react",
+                "importNames": ["useEffect"],
+                "message": "禁止新增 useEffect：状态派生请放渲染期或 useMemo，外部存储用 useSyncExternalStore，请求用 loader/useQuery，DOM 绑定用 ref callback，交互逻辑写进事件处理函数。如确需同步外部系统，请向 .oxlintrc.json 白名单申请登记。"
+              }
+            ]
+          }
+        ],
+        "no-restricted-properties": [
+          "error",
+          {
+            "object": "React",
+            "property": "useEffect",
+            "message": "禁止调用 React.useEffect：请改用事件处理、useSyncExternalStore、loader/useQuery 或 ref callback。"
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "apps/web/src/routes/__root.tsx",
+        "apps/web/src/routes/admin/route.tsx",
+        "apps/web/src/routes/index.tsx",
+        "apps/web/src/components/admin/AdminMarkdownEditor.tsx"
+      ],
+      "rules": {
+        "no-restricted-imports": "off",
+        "no-restricted-properties": "off"
+      }
+    }
+  ]
 }

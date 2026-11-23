@@ -1,7 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { getArchivePayload } from "../lib/server/data";
+import { Badge } from "@blog/ui/ui/badge";
+import { Card, CardHeader, CardPanel, CardTitle } from "@blog/ui/ui/card";
+import { Separator } from "@blog/ui/ui/separator";
+import { ArrowRightIcon } from "lucide-react";
 import { buildHead } from "../lib/seo";
-import "../styles/pages/archive.css";
+import { getArchivePayload } from "../lib/server/data";
 
 export const Route = createFileRoute("/archive")({
   head: () =>
@@ -21,109 +24,146 @@ function ArchivePage() {
   const totalCount = articleCount + projectCount;
 
   return (
-    <div className="pg-archive" style={{ display: "contents" }}>
-      <section className="archive-hero" data-animate="hero">
-        <div className="editorial-container">
-          <h1 className="editorial-display" data-animate="hero-item">
-            归档
-          </h1>
-          <p className="editorial-lead" data-animate="hero-item" data-archive-summary>
-            所有内容的完整记录。截至目前，共收录 {totalCount} 条内容，包括 {articleCount} 篇文章和{" "}
-            {projectCount} 个项目。
-          </p>
-        </div>
+    <div className="mx-auto flex max-w-5xl flex-col gap-10 px-4 py-10 sm:px-6 lg:py-14">
+      <header className="flex flex-col gap-3">
+        <h1 className="font-heading text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
+          归档
+        </h1>
+        <p className="text-muted-foreground text-base" data-archive-summary>
+          所有内容的完整记录。截至目前，共收录 {totalCount} 条内容，包括 {articleCount} 篇文章和{" "}
+          {projectCount} 个项目。
+        </p>
+      </header>
+
+      {/* Stats */}
+      <div className="grid gap-4 sm:grid-cols-3">
+        <Card>
+          <CardHeader>
+            <CardTitle
+              className="font-heading text-3xl font-bold tabular-nums"
+              data-archive-stat="articles"
+            >
+              {articleCount}
+            </CardTitle>
+          </CardHeader>
+          <CardPanel className="pt-0 text-muted-foreground text-sm">文章</CardPanel>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle
+              className="font-heading text-3xl font-bold tabular-nums"
+              data-archive-stat="projects"
+            >
+              {projectCount}
+            </CardTitle>
+          </CardHeader>
+          <CardPanel className="pt-0 text-muted-foreground text-sm">项目</CardPanel>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle
+              className="font-heading text-3xl font-bold tabular-nums"
+              data-archive-stat="years"
+            >
+              {archiveYearCount}
+            </CardTitle>
+          </CardHeader>
+          <CardPanel className="pt-0 text-muted-foreground text-sm">年份跨度</CardPanel>
+        </Card>
+      </div>
+
+      <Separator />
+
+      {/* Articles Archive */}
+      <section className="flex flex-col gap-6" data-archive-section="articles">
+        <h2 className="font-heading text-2xl font-semibold tracking-tight text-foreground">文章</h2>
+        {articleGroups.length === 0 ? (
+          <p className="text-muted-foreground text-sm">暂无文章</p>
+        ) : (
+          <div className="flex flex-col gap-6" data-archive-list="articles">
+            {articleGroups.map((group) => (
+              <div key={group.year} className="flex flex-col gap-3" data-archive-year={group.year}>
+                <div className="flex items-center gap-2.5">
+                  <span className="font-heading text-lg font-semibold text-foreground">
+                    {group.year}
+                  </span>
+                  <Badge variant="secondary" data-archive-year-count>
+                    {group.items.length} 篇
+                  </Badge>
+                </div>
+
+                <div className="flex flex-col gap-2">
+                  {group.items.map((article) => (
+                    <Card
+                      key={article.href}
+                      render={<a href={article.href} />}
+                      className="group transition-colors hover:border-ring/40 hover:bg-accent/25"
+                    >
+                      <CardPanel className="flex items-center justify-between gap-4 px-4 py-3">
+                        <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
+                          <span className="shrink-0 font-mono text-muted-foreground text-xs tabular-nums">
+                            {formatDate(article.date)}
+                          </span>
+                          <span className="truncate font-medium text-sm text-foreground group-hover:text-primary">
+                            {article.title}
+                          </span>
+                        </div>
+                        <ArrowRightIcon className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-foreground" />
+                      </CardPanel>
+                    </Card>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </section>
 
-      <section className="archive-content">
-        <div className="editorial-container">
-          {/* Stats Cards */}
-          <div className="stats-grid" data-animate="stagger">
-            <div className="stat-card glass">
-              <span className="stat-number" data-animate="counter" data-archive-stat="articles">
-                {articleCount}
-              </span>
-              <span className="stat-label">文章</span>
-            </div>
-            <div className="stat-card glass">
-              <span className="stat-number" data-animate="counter" data-archive-stat="projects">
-                {projectCount}
-              </span>
-              <span className="stat-label">项目</span>
-            </div>
-            <div className="stat-card glass">
-              <span className="stat-number" data-animate="counter" data-archive-stat="years">
-                {archiveYearCount}
-              </span>
-              <span className="stat-label">年份跨度</span>
-            </div>
-          </div>
+      <Separator />
 
-          {/* Articles Archive */}
-          <div className="archive-section" data-archive-section="articles" data-animate="fade-up">
-            <h2 className="archive-section-title">文章</h2>
-            {articleGroups.length === 0 && <p className="empty-text">暂无文章</p>}
-            {articleGroups.length > 0 && (
-              <div className="archive-list" data-animate="stagger" data-archive-list="articles">
-                {articleGroups.map((group) => (
-                  <div
-                    key={group.year}
-                    className="archive-year-group"
-                    data-archive-year={group.year}
-                  >
-                    <div className="year-marker">
-                      <span className="year-number">{group.year}</span>
-                      <span className="year-count" data-archive-year-count>
-                        {group.items.length} 篇
-                      </span>
-                    </div>
-                    <div className="year-items">
-                      {group.items.map((article) => (
-                        <a key={article.href} href={article.href} className="archive-item glass">
-                          <span className="archive-date">{formatDate(article.date)}</span>
-                          <span className="archive-title">{article.title}</span>
-                          <span className="archive-arrow">→</span>
-                        </a>
-                      ))}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+      {/* Projects Archive */}
+      <section className="flex flex-col gap-6 pb-8" data-archive-section="projects">
+        <h2 className="font-heading text-2xl font-semibold tracking-tight text-foreground">项目</h2>
+        {projectGroups.length === 0 ? (
+          <p className="text-muted-foreground text-sm">暂无项目</p>
+        ) : (
+          <div className="flex flex-col gap-6" data-archive-list="projects">
+            {projectGroups.map((group) => (
+              <div key={group.year} className="flex flex-col gap-3" data-archive-year={group.year}>
+                <div className="flex items-center gap-2.5">
+                  <span className="font-heading text-lg font-semibold text-foreground">
+                    {group.year}
+                  </span>
+                  <Badge variant="secondary" data-archive-year-count>
+                    {group.items.length} 个
+                  </Badge>
+                </div>
 
-          {/* Projects Archive */}
-          <div className="archive-section" data-archive-section="projects" data-animate="fade-up">
-            <h2 className="archive-section-title">项目</h2>
-            {projectGroups.length === 0 && <p className="empty-text">暂无项目</p>}
-            {projectGroups.length > 0 && (
-              <div className="archive-list" data-animate="stagger" data-archive-list="projects">
-                {projectGroups.map((group) => (
-                  <div
-                    key={group.year}
-                    className="archive-year-group"
-                    data-archive-year={group.year}
-                  >
-                    <div className="year-marker">
-                      <span className="year-number">{group.year}</span>
-                      <span className="year-count" data-archive-year-count>
-                        {group.items.length} 个
-                      </span>
-                    </div>
-                    <div className="year-items">
-                      {group.items.map((project) => (
-                        <a key={project.href} href={project.href} className="archive-item glass">
-                          <span className="archive-date">{formatDate(project.date)}</span>
-                          <span className="archive-title">{project.title}</span>
-                          <span className="archive-arrow">→</span>
-                        </a>
-                      ))}
-                    </div>
-                  </div>
-                ))}
+                <div className="flex flex-col gap-2">
+                  {group.items.map((project) => (
+                    <Card
+                      key={project.href}
+                      render={<a href={project.href} />}
+                      className="group transition-colors hover:border-ring/40 hover:bg-accent/25"
+                    >
+                      <CardPanel className="flex items-center justify-between gap-4 px-4 py-3">
+                        <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
+                          <span className="shrink-0 font-mono text-muted-foreground text-xs tabular-nums">
+                            {formatDate(project.date)}
+                          </span>
+                          <span className="truncate font-medium text-sm text-foreground group-hover:text-primary">
+                            {project.title}
+                          </span>
+                        </div>
+                        <ArrowRightIcon className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-foreground" />
+                      </CardPanel>
+                    </Card>
+                  ))}
+                </div>
               </div>
-            )}
+            ))}
           </div>
-        </div>
+        )}
       </section>
     </div>
   );

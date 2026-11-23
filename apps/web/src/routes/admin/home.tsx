@@ -1,15 +1,31 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { confirmDialog, toastManager } from "@blog/ui";
+import { Alert, AlertDescription } from "@blog/ui/ui/alert";
+import { Badge } from "@blog/ui/ui/badge";
+import { Button } from "@blog/ui/ui/button";
+import {
+  Card,
+  CardAction,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardPanel,
+  CardTitle,
+} from "@blog/ui/ui/card";
+import { Field, FieldDescription, FieldLabel } from "@blog/ui/ui/field";
+import { Frame, FrameHeader, FramePanel, FrameTitle } from "@blog/ui/ui/frame";
+import { Separator } from "@blog/ui/ui/separator";
+import { Textarea } from "@blog/ui/ui/textarea";
+import { SparklesIcon } from "lucide-react";
+import { useState } from "react";
 import {
   fetchLlmSettings,
   getLlmSettings,
   hasLlmSettings,
   requestLlmChat,
 } from "../../scripts/admin-llm";
-import { showElementStatus } from "../../scripts/admin-status";
 import { buildHead } from "../../lib/seo";
-import "../../styles/pages/admin-home.css";
 
 export const Route = createFileRoute("/admin/home")({
   head: () => buildHead({ title: "子衿的个人博客后台", description: "首页管理" }),
@@ -23,6 +39,11 @@ type GeneratedHome = {
   heroLead: string;
   quoteText: string;
   quoteAuthor: string;
+};
+
+type StatusState = {
+  text: string;
+  variant: "info" | "success" | "error";
 };
 
 const EMPTY_HOME: GeneratedHome = {
@@ -75,7 +96,8 @@ function AdminHomePage() {
   const [guidance, setGuidance] = useState("");
   const [generated, setGenerated] = useState<GeneratedHome>(EMPTY_HOME);
   const [generating, setGenerating] = useState(false);
-  const statusRef = useRef<HTMLElement | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [status, setStatus] = useState<StatusState | null>(null);
 
   const homeQuery = useQuery({
     queryKey: ["admin-home"],
@@ -87,7 +109,7 @@ function AdminHomePage() {
     },
   });
 
-  // 云端数据到达后同步工作副本：渲染期派生式调整（React 官方推荐替代 effect 同步）。
+  // 云端数据到达后同步工作副本：渲染期派生式调整。
   const [lastHomeData, setLastHomeData] = useState(homeQuery.data);
   if (homeQuery.data && homeQuery.data !== lastHomeData) {
     setLastHomeData(homeQuery.data);
@@ -95,8 +117,8 @@ function AdminHomePage() {
     setGuidance(homeQuery.data.guidance || "");
   }
 
-  function showStatus(text: string, type: string) {
-    showElementStatus(statusRef.current, text, type, { keepInfo: true });
+  function updateStatus(text: string, variant: StatusState["variant"]) {
+    setStatus({ text, variant });
   }
 
   async function generate() {
@@ -105,7 +127,7 @@ function AdminHomePage() {
       settings = await fetchLlmSettings();
     }
     if (!hasLlmSettings(settings)) {
-      showStatus("请先在 API 管理中配置 LLM API", "error");
+      updateStatus("请先在 API 管理中配置 LLM API", "error");
       return;
     }
 
@@ -124,7 +146,7 @@ function AdminHomePage() {
 JSON 字段：heroTitle, heroLead, quoteText, quoteAuthor。`;
 
     setGenerating(true);
-    showStatus("正在生成今日内容...", "info");
+    updateStatus("正在生成今日内容...", "info");
 
     try {
       const content = await requestLlmChat({
@@ -133,7 +155,7 @@ JSON 字段：heroTitle, heroLead, quoteText, quoteAuthor。`;
           { role: "user", content: prompt },
         ],
         temperature: 0.8,
-        onSlow: () => showStatus("API 响应较慢，请继续等待...", "info"),
+        onSlow: () => updateStatus("API 响应较慢，请继续等待...", "info"),
       });
       const result = parseGeneratedJson(content);
       const next: GeneratedHome = {
@@ -146,9 +168,10 @@ JSON 字段：heroTitle, heroLead, quoteText, quoteAuthor。`;
       setGuidance(nextGuidance);
       await saveHomeData(next);
       await queryClient.invalidateQueries({ queryKey: ["admin-home"] });
-      showStatus("今日内容已生成并保存", "success");
+      updateStatus("今日内容已生成并保存", "success");
+      toastManager.add({ title: "今日内容已生成并保存", type: "success" });
     } catch (err) {
-      showStatus("生成失败: " + (err instanceof Error ? err.message : String(err)), "error");
+      updateStatus("生成失败: " + (err instanceof Error ? err.message : String(err)), "error");
     } finally {
       setGenerating(false);
     }
@@ -157,138 +180,165 @@ JSON 字段：heroTitle, heroLead, quoteText, quoteAuthor。`;
   async function save(event: React.FormEvent) {
     event.preventDefault();
     if (!generated.heroTitle && !generated.heroLead && !generated.quoteText) {
-      showStatus("请先生成今日内容", "error");
+      updateStatus("请先生成今日内容", "error");
       return;
     }
-    const next: GeneratedHome = {
-      ...generated,
-      guidance: guidance.trim() || generated.guidance || "",
-      generatedDate: generated.generatedDate || todayKey(),
-    };
-    await saveHomeData(next);
-    setGenerated(next);
-    await queryClient.invalidateQueries({ queryKey: ["admin-home"] });
-    showStatus("已保存今日内容", "success");
+    setSaving(true);
+    try {
+      const next: GeneratedHome = {
+        ...generated,
+        guidance: guidance.trim() || generated.guidance || "",
+        generatedDate: generated.generatedDate || todayKey(),
+      };
+      await saveHomeData(next);
+      setGenerated(next);
+      await queryClient.invalidateQueries({ queryKey: ["admin-home"] });
+      updateStatus("已保存今日内容", "success");
+      toastManager.add({ title: "已保存今日内容", type: "success" });
+    } catch (err) {
+      updateStatus("保存失败: " + (err instanceof Error ? err.message : String(err)), "error");
+    } finally {
+      setSaving(false);
+    }
   }
 
   async function reset() {
-    if (!(await window.showConfirmDialog("确定要清除今日生成结果吗？"))) return;
-    const next = EMPTY_HOME;
-    setGenerated(next);
-    setGuidance("");
-    await saveHomeData(next);
-    await queryClient.invalidateQueries({ queryKey: ["admin-home"] });
-    showStatus("已清除今日结果", "success");
+    if (!(await confirmDialog("确定要清除今日生成结果吗？"))) return;
+    try {
+      const next = EMPTY_HOME;
+      setGenerated(next);
+      setGuidance("");
+      await saveHomeData(next);
+      await queryClient.invalidateQueries({ queryKey: ["admin-home"] });
+      updateStatus("已清除今日结果", "success");
+    } catch (err) {
+      updateStatus("清除失败: " + (err instanceof Error ? err.message : String(err)), "error");
+    }
   }
 
   const isToday = generated.generatedDate === todayKey();
 
   return (
-    <div>
-      <div className="admin-page-header">
-        <h1 className="admin-page-title">首页管理</h1>
-        <p className="admin-page-desc">引导 AI 为首页自动生成每日前言和引言。</p>
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-col gap-1">
+        <h1 className="font-heading text-2xl font-semibold tracking-tight text-foreground">
+          首页管理
+        </h1>
+        <p className="text-muted-foreground text-sm">引导 AI 为首页自动生成每日前言和引言。</p>
       </div>
 
-      <form id="home-form" className="admin-form" onSubmit={save}>
-        <section className="form-section">
-          <div className="section-header">
-            <h2 className="section-title">生成方向</h2>
-            <span id="daily-badge" className={isToday ? "section-badge is-ok" : "section-badge"}>
-              {isToday ? "今日已生成" : "今日未生成"}
-            </span>
-          </div>
-          <p className="section-desc">
-            后台不再手动添加前言和引言，只填写当天想要的表达方向，再由 AI 生成内容。
-          </p>
+      <form id="home-form" className="flex flex-col gap-6" onSubmit={save}>
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">生成方向</CardTitle>
+            <CardDescription>
+              后台不再手动添加前言和引言，只填写当天想要的表达方向，再由 AI 生成内容。
+            </CardDescription>
+            <CardAction>
+              <Badge id="daily-badge" variant={isToday ? "success" : "secondary"}>
+                {isToday ? "今日已生成" : "今日未生成"}
+              </Badge>
+            </CardAction>
+          </CardHeader>
 
-          <div className="field-group">
-            <label htmlFor="generation-guidance" className="field-label">
-              修改方向
-            </label>
-            <textarea
-              id="generation-guidance"
-              name="guidance"
-              className="field-input field-textarea"
-              rows={4}
-              placeholder="例如：今天更偏技术复盘，语气克制一点，强调设计与工程的连接。"
-              value={guidance}
-              onChange={(event) => setGuidance(event.target.value)}
-            />
-            <span className="field-hint">
-              留空也可以生成，填写后会影响标题、描述和引言的语气与主题。
-            </span>
-          </div>
+          <CardPanel className="flex flex-col gap-4">
+            <Field className="w-full">
+              <FieldLabel htmlFor="generation-guidance">修改方向</FieldLabel>
+              <Textarea
+                id="generation-guidance"
+                name="guidance"
+                rows={4}
+                placeholder="例如：今天更偏技术复盘，语气克制一点，强调设计与工程的连接。"
+                value={guidance}
+                onChange={(event) => setGuidance(event.target.value)}
+              />
+              <FieldDescription>
+                留空也可以生成，填写后会影响标题、描述和引言的语气与主题。
+              </FieldDescription>
+            </Field>
 
-          <div className="form-actions">
-            <button
+            {status && (
+              <Alert id="save-status" variant={status.variant}>
+                <AlertDescription>{status.text}</AlertDescription>
+              </Alert>
+            )}
+          </CardPanel>
+
+          <CardFooter className="flex flex-wrap items-center gap-2 border-t pt-4">
+            <Button
               type="button"
               id="btn-generate-daily"
-              className="btn-primary"
-              disabled={generating}
-              onClick={generate}
+              loading={generating}
+              onClick={() => void generate()}
             >
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                width="16"
-                height="16"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z" />
-              </svg>
-              生成今日内容
-            </button>
-            <button type="submit" className="btn-secondary">
+              <SparklesIcon />
+              <span>生成今日内容</span>
+            </Button>
+            <Button type="submit" variant="outline" loading={saving}>
               保存结果
-            </button>
-            <button type="button" id="btn-reset" className="btn-secondary" onClick={reset}>
+            </Button>
+            <Button
+              type="button"
+              id="btn-reset"
+              variant="destructive-outline"
+              onClick={() => void reset()}
+            >
               清除今日结果
-            </button>
-            <span id="save-status" className="save-status" ref={statusRef}></span>
-          </div>
-        </section>
+            </Button>
+          </CardFooter>
+        </Card>
 
-        <section className="form-section">
-          <div className="section-header">
-            <h2 className="section-title">今日生成结果</h2>
-            <span id="generated-date" className="section-badge">
-              {generated.generatedDate || "未保存"}
-            </span>
-          </div>
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">今日生成结果</CardTitle>
+            <CardAction>
+              <Badge id="generated-date" variant="outline">
+                {generated.generatedDate || "未保存"}
+              </Badge>
+            </CardAction>
+          </CardHeader>
 
-          <div className="preview-grid">
-            <div className="preview-box">
-              <span className="preview-label">前言</span>
-              <div className="preview-hero">
-                <h3 id="preview-title" className="preview-title" style={{ whiteSpace: "pre-line" }}>
-                  {generated.heroTitle || "等待生成"}
-                </h3>
-                <p id="preview-lead" className="preview-lead">
-                  {generated.heroLead || "填写方向后生成今日首页前言。"}
-                </p>
-              </div>
+          <CardPanel>
+            <div className="grid gap-4 md:grid-cols-2">
+              <Frame>
+                <FrameHeader>
+                  <FrameTitle>前言</FrameTitle>
+                </FrameHeader>
+                <FramePanel className="flex flex-col gap-3">
+                  <h3
+                    id="preview-title"
+                    className="font-heading text-xl font-semibold tracking-tight text-foreground whitespace-pre-line"
+                  >
+                    {generated.heroTitle || "等待生成"}
+                  </h3>
+                  <p id="preview-lead" className="text-muted-foreground text-sm leading-relaxed">
+                    {generated.heroLead || "填写方向后生成今日首页前言。"}
+                  </p>
+                </FramePanel>
+              </Frame>
+
+              <Frame>
+                <FrameHeader>
+                  <FrameTitle>引言</FrameTitle>
+                </FrameHeader>
+                <FramePanel className="flex min-w-0 flex-col justify-between gap-4">
+                  <blockquote
+                    id="preview-quote-text"
+                    className="text-sm leading-relaxed text-foreground italic wrap-break-word"
+                  >
+                    {generated.quoteText || "等待生成"}
+                  </blockquote>
+                  <div className="flex min-w-0 items-center gap-2 text-muted-foreground text-xs">
+                    <Separator className="w-6" />
+                    <span id="preview-quote-author" className="min-w-0 wrap-break-word">
+                      {generated.quoteAuthor || "AI"}
+                    </span>
+                  </div>
+                </FramePanel>
+              </Frame>
             </div>
-
-            <div className="preview-box">
-              <span className="preview-label">引言</span>
-              <div className="preview-quote">
-                <span className="preview-quote-tag">引言</span>
-                <blockquote id="preview-quote-text" className="preview-quote-body">
-                  {generated.quoteText || "等待生成"}
-                </blockquote>
-                <div className="preview-quote-author">
-                  <span className="preview-quote-line"></span>
-                  <span id="preview-quote-author">{generated.quoteAuthor || "AI"}</span>
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
+          </CardPanel>
+        </Card>
       </form>
     </div>
   );
