@@ -11,7 +11,7 @@ export type SeoInput = {
 
 /**
  * Head tags ported from components/astro/SEO.astro, one function per page route.
- * The defaults (changye.me) are preserved verbatim from the Astro component.
+ * Defaults point at the primary blog domain.
  */
 export function buildHead({
   title,
@@ -24,8 +24,8 @@ export function buildHead({
   canonical,
 }: SeoInput) {
   const siteName = "子衿";
-  const pageUrl = url ?? "https://changye.me";
-  const pageImage = image ?? "https://changye.me/og-image.png";
+  const pageUrl = url ?? "https://blog.zijin.online";
+  const pageImage = image ?? "https://blog.zijin.online/og-image.png";
 
   const meta = [
     { title },
@@ -60,7 +60,7 @@ export function buildHead({
     "@context": "https://schema.org",
     "@type": type === "article" ? "Article" : "WebSite",
     name: siteName,
-    url: "https://changye.me",
+    url: "https://blog.zijin.online",
     author: { "@type": "Person", name: "子衿" },
     description,
     ...(type === "article" && publishedTime

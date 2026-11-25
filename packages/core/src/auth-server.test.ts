@@ -25,7 +25,7 @@ async function adminCookie(password: string): Promise<string> {
   });
   const pairs = headers
     .getSetCookie()
-    .filter((cookie) => cookie.startsWith(SESSION_COOKIE_PREFIX))
+    .filter((cookie) => cookie.includes(SESSION_COOKIE_PREFIX))
     .map((cookie) => cookie.split(";")[0]);
   assert.ok(pairs.length > 0, "expected a session cookie from sign-in");
   return pairs.join("; ");

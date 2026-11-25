@@ -21,7 +21,7 @@ const { headers: signInHeaders } = await getAuth().api.signInUsername({
 });
 const COOKIE = signInHeaders
   .getSetCookie()
-  .filter((entry) => entry.startsWith("better-auth.session_token="))
+  .filter((entry) => entry.includes("better-auth.session_token="))
   .map((entry) => entry.split(";")[0])
   .join("; ");
 

@@ -112,7 +112,7 @@ export async function POST(input: RouteHandlerInput): Promise<Response> {
         "x-agent-token": readServerEnv("AGENT_BRIDGE_TOKEN") ?? "",
       },
       body: JSON.stringify({ session_key: `visitor:${sessionId}`, message: composed }),
-      // 访客断连立即传导到 bridge 取消 run；300s 与 nginx proxy_read_timeout 对齐。
+      // 访客断连立即传导到 bridge 取消 run；300s 是单次回复的最长等待时间。
       signal: AbortSignal.any([request.signal, AbortSignal.timeout(300_000)]),
     });
     if (!upstream.ok || !upstream.body) {

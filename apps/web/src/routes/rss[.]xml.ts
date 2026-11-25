@@ -8,7 +8,7 @@ import { readContentArticles, readContentProjects } from "@blog/core";
  * collections — the collections source no longer exists after the framework
  * migration. Fields and URL shapes match the previous output.
  */
-const SITE = "https://www.zijin.online";
+const SITE = "https://blog.zijin.online";
 
 function escapeXml(value: string): string {
   return value.replace(

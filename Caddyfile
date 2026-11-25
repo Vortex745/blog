@@ -1,0 +1,20 @@
+# TLS terminates here; Caddy requests and renews certificates automatically for every site block.
+
+# Primary blog domain.
+blog.zijin.online {
+	encode zstd gzip
+	reverse_proxy blog:4321 {
+		# Deliver AI response chunks immediately instead of buffering them.
+		flush_interval -1
+	}
+}
+
+# Keep old links working and consolidate SEO signals on the primary domain.
+www.zijin.online {
+	redir https://blog.zijin.online{uri} permanent
+}
+
+# Gitea web UI, Actions and the container registry (registry auth follows ROOT_URL).
+git.zijin.online {
+	reverse_proxy gitea:3000
+}

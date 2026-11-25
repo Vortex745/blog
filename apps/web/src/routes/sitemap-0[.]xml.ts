@@ -7,7 +7,7 @@ import { readContentArticles, readContentProjects } from "@blog/core";
  * content-collections source is gone, so entries come from SQLite only.
  * Admin routes stay out — they are behind authentication and not indexable.
  */
-const SITE = "https://www.zijin.online";
+const SITE = "https://blog.zijin.online";
 
 const PUBLIC_PATHS = [
   "/",

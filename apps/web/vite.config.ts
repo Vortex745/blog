@@ -14,7 +14,7 @@ export default defineConfig(({ mode }) => {
   return {
     envDir,
     server: {
-      allowedHosts: ["zijin.online", "www.zijin.online", "localhost"],
+      allowedHosts: ["zijin.online", "blog.zijin.online", "www.zijin.online", "localhost"],
       watch: {
         ignored: ["**/.env"],
       },

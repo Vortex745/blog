@@ -1,7 +1,7 @@
 .git
 .gitea
 ci
-nginx.conf
+Caddyfile
 docker-compose*.yml
 node_modules
 dist

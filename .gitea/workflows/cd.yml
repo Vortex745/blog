@@ -1,0 +1,90 @@
+name: Blog CD
+
+on:
+  push:
+    tags: ["v*"]
+
+# A release owns the deploy from build through rollback. Never cancel it midway.
+concurrency:
+  group: blog-deploy
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Test, build and publish image
+    runs-on: blog-ci
+    timeout-minutes: 15
+    env:
+      COMMIT_SHA: ${{ gitea.sha }}
+      GITEA_REF: ${{ gitea.ref }}
+      GITEA_REPOSITORY: ${{ gitea.repository }}
+      REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
+      REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Run tests, lint, format check and typecheck in Linux
+        run: docker build --target test .
+
+      - name: Build production image
+        run: docker build --target runtime --tag "changye-blog-ci:$COMMIT_SHA" .
+
+      - name: Log in to the Gitea container registry
+        run: |
+          : "${REGISTRY_USER:?REGISTRY_USER is not set}"
+          : "${REGISTRY_TOKEN:?REGISTRY_TOKEN is not set}"
+          echo "$REGISTRY_TOKEN" | docker login git.zijin.online --username "$REGISTRY_USER" --password-stdin
+
+      - name: Push the image
+        run: |
+          image_repo="git.zijin.online/$(printf '%s' "$GITEA_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
+          docker tag "changye-blog-ci:$COMMIT_SHA" "$image_repo:$COMMIT_SHA"
+          docker push "$image_repo:$COMMIT_SHA"
+          release_tag="${GITEA_REF#refs/tags/}"
+          if printf '%s' "$release_tag" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$'; then
+            docker tag "changye-blog-ci:$COMMIT_SHA" "$image_repo:$release_tag"
+            docker push "$image_repo:$release_tag"
+          else
+            echo "Release tag $release_tag is not a valid Docker tag; pushed the SHA tag only."
+          fi
+          echo "Pushed $image_repo:$COMMIT_SHA"
+
+      - name: Prune dangling images
+        if: always()
+        run: docker image prune --force
+
+  deploy:
+    name: Deploy to production
+    needs: publish
+    runs-on: blog-ci
+    timeout-minutes: 10
+    env:
+      COMMIT_SHA: ${{ gitea.sha }}
+      DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+      DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+      DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+      DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+      DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+    steps:
+      - name: Deploy the published image
+        run: |
+          : "${DEPLOY_HOST:?DEPLOY_HOST is not set}"
+          : "${DEPLOY_USER:?DEPLOY_USER is not set}"
+          : "${DEPLOY_SSH_KEY:?DEPLOY_SSH_KEY is not set}"
+          : "${DEPLOY_KNOWN_HOSTS:?DEPLOY_KNOWN_HOSTS is not set}"
+          umask 077
+          key="$(mktemp)"
+          known_hosts="$(mktemp)"
+          trap 'rm -f "$key" "$known_hosts"' EXIT
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$key"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$known_hosts"
+          port="${DEPLOY_PORT:-22}"
+          ssh -i "$key" -p "$port" \
+            -o IdentitiesOnly=yes \
+            -o BatchMode=yes \
+            -o ConnectTimeout=15 \
+            -o UserKnownHostsFile="$known_hosts" \
+            "$DEPLOY_USER@$DEPLOY_HOST" "deploy $COMMIT_SHA"
