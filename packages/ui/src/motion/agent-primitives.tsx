@@ -32,10 +32,7 @@ export interface ThinkingShimmerProps {
  * Shimmering agent status text adapted from beui.dev/components/agents/loading-states.
  * Uses static `.beui-text-shimmer` keyframes in globals.css (zero useEffect, reduced-motion safe).
  */
-export function ThinkingShimmer({
-  children = "正在检索站内内容并思考…",
-  className,
-}: ThinkingShimmerProps) {
+export function ThinkingShimmer({ children = "思考中…", className }: ThinkingShimmerProps) {
   return (
     <span
       role="status"
@@ -118,12 +115,12 @@ export function AgentMessageRow({
         )}
         <div
           data-slot="agent-message-bubble"
-          data-variant={isUser ? "solid" : "soft"}
+          data-variant={isUser ? "solid" : "plain"}
           className={cn(
-            "relative max-w-[88%] rounded-2xl px-3.5 py-2.5 text-sm leading-6 break-words whitespace-pre-wrap",
+            "relative text-sm leading-6 break-words whitespace-pre-wrap",
             isUser
-              ? "rounded-br-md bg-primary text-primary-foreground shadow-xs"
-              : "w-full max-w-full rounded-bl-md border border-border/75 bg-muted/45 text-foreground",
+              ? "max-w-[85%] rounded-2xl rounded-br-sm bg-primary px-3.5 py-2 text-primary-foreground"
+              : "w-full max-w-full px-0.5 py-0.5 text-foreground",
           )}
         >
           {children}
@@ -149,7 +146,7 @@ export interface AgentStreamingResponseProps {
 export function AgentStreamingResponse({
   content,
   status,
-  thinkingLabel = "正在检索站内内容并思考…",
+  thinkingLabel = "思考中…",
   className,
 }: AgentStreamingResponseProps) {
   const reduce = useReducedMotion() ?? false;
@@ -212,11 +209,11 @@ export function AgentStreamingResponse({
       <AnimatePresence initial={false}>
         {showActions && (
           <motion.div
-            initial={reduce ? { opacity: 0 } : { opacity: 0, y: 4 }}
+            initial={reduce ? { opacity: 0 } : { opacity: 0, y: 3 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: reduce ? 0.1 : 0.2, ease: EASE_OUT }}
-            className="mt-2 flex items-center justify-end border-t border-border/50 pt-1.5"
+            transition={{ duration: reduce ? 0.1 : 0.18, ease: EASE_OUT }}
+            className="mt-1 flex items-center"
           >
             <motion.button
               type="button"
@@ -225,20 +222,19 @@ export function AgentStreamingResponse({
               title={copied ? "已复制" : "复制回复"}
               whileTap={reduce ? undefined : { scale: 0.92 }}
               transition={SPRING_PRESS}
-              className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-md px-1.5 text-[11px] font-medium text-muted-foreground outline-none transition-colors hover:bg-background/80 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              className="-ml-1 inline-flex size-6 cursor-pointer items-center justify-center rounded-md text-muted-foreground/70 outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
             >
               <ActionSwapIcon
                 value={copied ? "copied" : "copy"}
                 animation="blur"
-                className="size-3"
+                className="size-3.5"
               >
                 {copied ? (
-                  <CheckIcon className="size-3 text-success-foreground" />
+                  <CheckIcon className="size-3.5 text-success-foreground" />
                 ) : (
-                  <CopyIcon className="size-3" />
+                  <CopyIcon className="size-3.5" />
                 )}
               </ActionSwapIcon>
-              <span>{copied ? "已复制" : "复制"}</span>
             </motion.button>
           </motion.div>
         )}
@@ -261,7 +257,7 @@ export interface AgentPromptComposerProps {
   className?: string;
 }
 
-const MIN_TEXTAREA_HEIGHT = 36;
+const MIN_TEXTAREA_HEIGHT = 32;
 const MAX_TEXTAREA_HEIGHT = 120;
 
 function syncTextareaHeight(textarea: HTMLTextAreaElement | null) {
@@ -272,8 +268,7 @@ function syncTextareaHeight(textarea: HTMLTextAreaElement | null) {
 }
 
 /**
- * Auto-growing prompt composer with spring Send/Stop button morphing,
- * adapted from beui.dev/components/agents/prompt-input (zero useEffect).
+ * Compact single-row auto-growing prompt composer with spring Send/Stop button morphing (zero useEffect).
  */
 export function AgentPromptComposer({
   formId = "agent-chat-form",
@@ -285,7 +280,7 @@ export function AgentPromptComposer({
   onSubmit,
   busy = false,
   maxLength = 4000,
-  placeholder = "输入你想了解的博客内容…",
+  placeholder = "输入消息…",
   className,
 }: AgentPromptComposerProps) {
   const reduce = useReducedMotion() ?? false;
@@ -322,7 +317,7 @@ export function AgentPromptComposer({
       data-slot="agent-prompt-composer"
       onSubmit={handleFormSubmit}
       className={cn(
-        "flex w-full flex-col gap-1.5 rounded-2xl border border-input bg-background px-2.5 pt-2 pb-2 shadow-xs/5 transition-[border-color,box-shadow] focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/20 dark:bg-input/24",
+        "flex w-full items-end gap-1.5 rounded-xl border border-input bg-background p-1.5 pl-3 transition-[border-color,box-shadow] focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/20 dark:bg-input/24",
         className,
       )}
     >
@@ -341,46 +336,46 @@ export function AgentPromptComposer({
           syncTextareaHeight(event.currentTarget);
         }}
         onKeyDown={handleKeyDown}
-        className="block max-h-[120px] min-h-[36px] w-full resize-none overflow-y-auto bg-transparent px-1 py-1 text-sm leading-6 text-foreground outline-none placeholder:text-muted-foreground/75 disabled:cursor-not-allowed disabled:opacity-60"
+        className="block max-h-[120px] min-h-[32px] flex-1 resize-none overflow-y-auto bg-transparent py-1 text-sm leading-6 text-foreground outline-none placeholder:text-muted-foreground/70 disabled:cursor-not-allowed disabled:opacity-60"
       />
 
-      <div className="flex items-center justify-between gap-2 px-1">
-        <span className="truncate text-[11px] text-muted-foreground/80 tabular-nums">
-          {showCharCount ? `${value.length} / ${maxLength}` : "Enter 发送 · Shift+Enter 换行"}
+      {showCharCount && (
+        <span className="shrink-0 self-end pb-1.5 text-[11px] text-muted-foreground tabular-nums">
+          {value.length}/{maxLength}
         </span>
+      )}
 
-        <motion.button
-          id={sendButtonId}
-          type="submit"
-          disabled={!canSend}
-          aria-label={busy ? "停止生成" : "发送"}
-          whileTap={reduce || !canSend ? undefined : { scale: 0.92 }}
-          transition={SPRING_PRESS}
-          className={cn(
-            "relative inline-flex size-8 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-full outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-40",
-            busy
-              ? "border border-destructive/30 bg-destructive/10 text-destructive-foreground hover:bg-destructive/15"
-              : "bg-primary text-primary-foreground shadow-xs hover:bg-primary/90",
-          )}
-        >
-          <AnimatePresence initial={false} mode="popLayout">
-            <motion.span
-              key={busy ? "stop" : "send"}
-              initial={reduce ? { opacity: 1 } : { opacity: 0, y: 4, scale: 0.8 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={reduce ? { opacity: 0 } : { opacity: 0, y: -4, scale: 0.8 }}
-              transition={reduce ? { duration: 0 } : SPRING_SWAP}
-              className="grid place-items-center"
-            >
-              {busy ? (
-                <SquareIcon className="size-3 fill-current" />
-              ) : (
-                <ArrowUpIcon className="size-4" />
-              )}
-            </motion.span>
-          </AnimatePresence>
-        </motion.button>
-      </div>
+      <motion.button
+        id={sendButtonId}
+        type="submit"
+        disabled={!canSend}
+        aria-label={busy ? "停止生成" : "发送"}
+        whileTap={reduce || !canSend ? undefined : { scale: 0.92 }}
+        transition={SPRING_PRESS}
+        className={cn(
+          "relative inline-flex size-8 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-md outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-35",
+          busy
+            ? "border border-destructive/30 bg-destructive/10 text-destructive-foreground hover:bg-destructive/15"
+            : "bg-primary text-primary-foreground hover:bg-primary/90",
+        )}
+      >
+        <AnimatePresence initial={false} mode="popLayout">
+          <motion.span
+            key={busy ? "stop" : "send"}
+            initial={reduce ? { opacity: 1 } : { opacity: 0, y: 4, scale: 0.8 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={reduce ? { opacity: 0 } : { opacity: 0, y: -4, scale: 0.8 }}
+            transition={reduce ? { duration: 0 } : SPRING_SWAP}
+            className="grid place-items-center"
+          >
+            {busy ? (
+              <SquareIcon className="size-3 fill-current" />
+            ) : (
+              <ArrowUpIcon className="size-4" />
+            )}
+          </motion.span>
+        </AnimatePresence>
+      </motion.button>
     </form>
   );
 }

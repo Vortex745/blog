@@ -2,8 +2,6 @@ import { useCallback, useRef, useState, useSyncExternalStore } from "react";
 import {
   AlertCircleIcon,
   ArrowDownIcon,
-  ArrowUpRightIcon,
-  BotIcon,
   MessageCircleIcon,
   RotateCcwIcon,
   XIcon,
@@ -14,9 +12,7 @@ import {
   AgentPromptComposer,
   AgentStreamingResponse,
 } from "../motion/agent-primitives";
-import { AnimatedBadge } from "../motion/animated-badge";
 import { EASE_OUT, SPRING_PRESS, SPRING_SWAP } from "../motion/ease";
-import { SharedLayoutBg, SharedLayoutBgItem } from "../motion/shared-layout-bg";
 import { Alert, AlertDescription } from "../ui/alert";
 import { Button } from "../ui/button";
 
@@ -33,13 +29,6 @@ const FOLLOW_THRESHOLD_PX = 56;
 const SESSION_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const FALLBACK_ERROR = "AI 助手暂时不可用，请稍后再试。";
 const INTERRUPTED_ERROR = "连接中断，请稍后重试";
-
-// Curated starter prompts: clicking fills and focuses the composer (never auto-submits).
-const STARTER_PROMPTS = [
-  "这个博客主要分享哪些方向的内容？",
-  "最近有哪些值得一看的文章？",
-  "介绍一下站长做过的代表项目",
-] as const;
 
 // Panel morph timing adapted from beui.dev/components/blocks/feedback-widget.
 const PANEL_OPEN_EASE = [0.34, 1.16, 0.64, 1] as const;
@@ -243,16 +232,6 @@ export function AgentChat() {
     openPanel();
   }
 
-  function handleStarterSelect(prompt: string) {
-    setInput(prompt);
-    window.requestAnimationFrame(() => {
-      const textarea = inputRef.current;
-      if (!textarea) return;
-      textarea.focus();
-      textarea.setSelectionRange(prompt.length, prompt.length);
-    });
-  }
-
   async function sendMessage(text: string) {
     const sessionId = ensureSessionId();
     setError("");
@@ -395,20 +374,6 @@ export function AgentChat() {
     void sendMessage(text);
   }
 
-  const lastMessage = messages.length > 0 ? messages[messages.length - 1] : null;
-  const isWaitingFirstToken =
-    busy && lastMessage?.role === "assistant" && lastMessage.content === "";
-
-  const headerStatus = busy
-    ? {
-        status: "loading" as const,
-        label: isWaitingFirstToken ? "思考中" : "回复中",
-        key: isWaitingFirstToken ? "thinking" : "streaming",
-      }
-    : error
-      ? { status: "danger" as const, label: "连接异常", key: "error" }
-      : { status: "neutral" as const, label: "站内检索", key: "ready" };
-
   return (
     <div
       ref={rootRef}
@@ -439,44 +404,28 @@ export function AgentChat() {
         }
         className={
           open
-            ? "visible pointer-events-auto flex h-[min(36rem,calc(100svh-5rem))] w-[min(calc(100vw-2rem),24.5rem)] origin-bottom-right flex-col overflow-hidden rounded-2xl border border-border/90 bg-card text-card-foreground shadow-xl/12"
-            : "invisible pointer-events-none absolute right-0 bottom-0 flex h-[min(36rem,calc(100svh-5rem))] w-[min(calc(100vw-2rem),24.5rem)] origin-bottom-right flex-col overflow-hidden rounded-2xl border border-border/90 bg-card text-card-foreground shadow-xl/12"
+            ? "visible pointer-events-auto flex h-[min(30rem,calc(100svh-5rem))] w-[min(calc(100vw-2rem),23rem)] origin-bottom-right flex-col overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-lg/10"
+            : "invisible pointer-events-none absolute right-0 bottom-0 flex h-[min(30rem,calc(100svh-5rem))] w-[min(calc(100vw-2rem),23rem)] origin-bottom-right flex-col overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-lg/10"
         }
       >
-        {/* Header */}
-        <div className="flex shrink-0 items-center justify-between gap-2 border-b bg-card/95 px-4 py-3">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <span
-              aria-hidden="true"
-              className="grid size-7 shrink-0 place-items-center rounded-lg border border-border/80 bg-muted/70 text-foreground"
-            >
-              <BotIcon className="size-4" />
-            </span>
-            <div className="flex min-w-0 items-center gap-2">
-              <h2 className="truncate font-heading text-sm font-semibold tracking-tight text-foreground">
-                AI 助手
-              </h2>
-              <AnimatedBadge
-                status={headerStatus.status}
-                size="sm"
-                contentKey={headerStatus.key}
-                className="h-5 px-1.5 text-[11px]"
-              >
-                {headerStatus.label}
-              </AnimatedBadge>
-            </div>
-          </div>
+        {/* Minimal header */}
+        <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-border/70 px-3.5">
+          <h2 className="truncate font-heading text-sm font-medium tracking-tight text-foreground">
+            AI 助手
+          </h2>
 
-          <div className="flex shrink-0 items-center gap-1">
+          <div className="flex shrink-0 items-center gap-0.5">
             <Button
               id="agent-chat-new"
               type="button"
               variant="ghost"
-              size="xs"
+              size="icon-xs"
+              aria-label="新对话"
+              title="新对话"
               onClick={startNewChat}
+              className="text-muted-foreground hover:text-foreground"
             >
               <RotateCcwIcon className="size-3.5" />
-              <span>新对话</span>
             </Button>
             <Button
               id="agent-chat-close"
@@ -484,7 +433,9 @@ export function AgentChat() {
               variant="ghost"
               size="icon-xs"
               aria-label="关闭"
+              title="关闭"
               onClick={closePanel}
+              className="text-muted-foreground hover:text-foreground"
             >
               <XIcon className="size-4" />
             </Button>
@@ -496,75 +447,33 @@ export function AgentChat() {
           <div
             ref={viewportRef}
             onScroll={handleViewportScroll}
-            className="h-full overflow-y-auto overscroll-contain px-4 py-4"
+            className="h-full overflow-y-auto overscroll-contain px-3.5 py-3.5"
           >
             <div
               id="agent-chat-messages"
-              className="flex min-h-full flex-col gap-3.5"
+              className="flex min-h-full flex-col gap-3"
               aria-live="polite"
             >
-              {messages.length === 0 ? (
-                <div className="my-auto flex flex-col items-center gap-5 py-4 text-center">
-                  <div className="flex flex-col items-center gap-2.5">
-                    <div className="relative grid size-12 place-items-center rounded-2xl border border-border/80 bg-muted/60 text-foreground shadow-xs">
-                      <BotIcon className="size-5" aria-hidden="true" />
-                    </div>
-                    <div className="flex flex-col gap-1">
-                      <p className="font-heading text-base font-semibold tracking-tight text-foreground">
-                        向 AI 助手提问
-                      </p>
-                      <p className="max-w-[17rem] text-muted-foreground text-xs leading-relaxed">
-                        基于本站文章与项目内容为你检索和解答，点击下方示例或直接输入问题。
-                      </p>
-                    </div>
-                  </div>
-
-                  <SharedLayoutBg
-                    pillClassName="rounded-xl bg-accent/85"
-                    className="flex w-full flex-col gap-1.5 text-left"
+              {messages.map((msg, idx) => {
+                const isLast = idx === messages.length - 1;
+                const isAssistantStreaming = msg.role === "assistant" && busy && isLast;
+                return (
+                  <AgentMessageRow
+                    key={`${msg.role}-${idx}`}
+                    from={msg.role}
+                    animateIn={idx >= animatedFromIndex}
                   >
-                    {STARTER_PROMPTS.map((prompt) => (
-                      <SharedLayoutBgItem key={prompt} itemId={prompt}>
-                        <button
-                          type="button"
-                          data-agent-starter
-                          onClick={() => handleStarterSelect(prompt)}
-                          className="group flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl border border-border/75 bg-background/70 px-3 py-2.5 text-left text-xs text-foreground outline-none transition-colors hover:border-ring/40 focus-visible:ring-2 focus-visible:ring-ring"
-                        >
-                          <span className="min-w-0 flex-1 leading-snug">{prompt}</span>
-                          <ArrowUpRightIcon
-                            aria-hidden="true"
-                            className="size-3.5 shrink-0 text-muted-foreground transition-transform duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-foreground"
-                          />
-                        </button>
-                      </SharedLayoutBgItem>
-                    ))}
-                  </SharedLayoutBg>
-                </div>
-              ) : (
-                messages.map((msg, idx) => {
-                  const isLast = idx === messages.length - 1;
-                  const isAssistantStreaming = msg.role === "assistant" && busy && isLast;
-                  return (
-                    <AgentMessageRow
-                      key={`${msg.role}-${idx}`}
-                      from={msg.role}
-                      animateIn={idx >= animatedFromIndex}
-                      avatar={msg.role === "assistant" ? <BotIcon /> : undefined}
-                      header={msg.role === "assistant" ? <span>AI 助手</span> : undefined}
-                    >
-                      {msg.role === "user" ? (
-                        msg.content
-                      ) : (
-                        <AgentStreamingResponse
-                          content={msg.content}
-                          status={isAssistantStreaming ? "streaming" : "complete"}
-                        />
-                      )}
-                    </AgentMessageRow>
-                  );
-                })
-              )}
+                    {msg.role === "user" ? (
+                      msg.content
+                    ) : (
+                      <AgentStreamingResponse
+                        content={msg.content}
+                        status={isAssistantStreaming ? "streaming" : "complete"}
+                      />
+                    )}
+                  </AgentMessageRow>
+                );
+              })}
               <div ref={bottomRef} />
             </div>
           </div>
@@ -575,15 +484,15 @@ export function AgentChat() {
               <motion.button
                 type="button"
                 aria-label="滚动到底部"
+                title="回到底部"
                 initial={reduce ? { opacity: 0 } : { opacity: 0, y: 8, scale: 0.92 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={reduce ? { opacity: 0 } : { opacity: 0, y: 8, scale: 0.92 }}
                 transition={reduce ? { duration: 0.12, ease: EASE_OUT } : SPRING_SWAP}
                 onClick={() => scrollBottom(true)}
-                className="absolute right-4 bottom-3 z-10 inline-flex h-7 cursor-pointer items-center gap-1 rounded-full border border-border bg-background/95 px-2.5 text-xs font-medium text-foreground shadow-md backdrop-blur-sm outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+                className="absolute right-3 bottom-2.5 z-10 inline-flex size-7 cursor-pointer items-center justify-center rounded-full border border-border bg-background/95 text-muted-foreground shadow-sm backdrop-blur-sm outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <ArrowDownIcon className="size-3" />
-                <span>回到底部</span>
+                <ArrowDownIcon className="size-3.5" />
               </motion.button>
             )}
           </AnimatePresence>
@@ -607,8 +516,8 @@ export function AgentChat() {
           )}
         </AnimatePresence>
 
-        {/* Auto-growing prompt composer */}
-        <div className="shrink-0 border-t bg-muted/20 p-3">
+        {/* Single-row compact prompt composer */}
+        <div className="shrink-0 px-3 pt-1 pb-3">
           <AgentPromptComposer
             inputRef={inputRef}
             value={input}

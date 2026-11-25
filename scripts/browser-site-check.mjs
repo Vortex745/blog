@@ -417,9 +417,8 @@ try {
     { timeout: 3000 },
   );
   await page.screenshot({ path: "screenshots/site-聊天欢迎态.png" });
-  await page.locator("[data-agent-starter]").first().click();
-  const filledPrompt = await page.locator("#agent-chat-input").inputValue();
-  check("AI 助手：点击推荐问题自动填充输入框", filledPrompt.length > 0, filledPrompt);
+  const starterCount = await page.locator("[data-agent-starter]").count();
+  check("AI 助手：极简空态无推荐问题提示词", starterCount === 0, `starter count=${starterCount}`);
   await page.fill("#agent-chat-input", "这个博客讲什么？");
   await page.click("#agent-chat-send");
   await page
