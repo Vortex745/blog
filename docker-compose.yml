@@ -90,39 +90,6 @@ services:
       start_period: 15s
       retries: 3
 
-  caddy:
-    image: caddy:2-alpine
-    container_name: caddy
-    init: true
-    restart: unless-stopped
-    ports:
-      - "80:80"
-      - "443:443"
-    volumes:
-      - type: bind
-        source: ./Caddyfile
-        target: /etc/caddy/Caddyfile
-        read_only: true
-        bind:
-          create_host_path: false
-      # Certificates and ACME account state survive container recreation.
-      - caddy-data:/data
-      - caddy-config:/config
-    depends_on:
-      blog:
-        condition: service_healthy
-      gitea:
-        condition: service_started
-    security_opt:
-      - no-new-privileges:true
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
-        # Feeds the fluent-bit tag rewrite (see fluent-bit.conf).
-        labels: "com.docker.compose.service"
-
   gitea:
     image: docker.gitea.com/gitea:28.0.0
     container_name: gitea
@@ -225,6 +192,4 @@ services:
 
 volumes:
   gitea-data:
-  caddy-data:
-  caddy-config:
   fb-state:

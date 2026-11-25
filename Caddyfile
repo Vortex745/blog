@@ -1,4 +1,6 @@
 # TLS terminates here; Caddy requests and renews certificates automatically for every site block.
+# The standalone caddy container mounts this file from /root/caddy/Caddyfile:
+# sync it there and run `docker exec caddy caddy reload --config /etc/caddy/Caddyfile`.
 
 # Primary blog domain.
 blog.zijin.online {

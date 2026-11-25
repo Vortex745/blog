@@ -171,17 +171,18 @@ docker compose restart blog
 docker compose down
 ```
 
-访问 `http://localhost`，后台地址为 `http://localhost/admin`。Compose 对外只暴露 `caddy` 的 `80` 与 `443`；`Caddyfile` 把 `blog.zijin.online` 转发到 `blog:4321`，把 `git.zijin.online` 转发到 `gitea:3000`，`www.zijin.online` 永久跳转到主域名。博客容器只把 `4321` 绑定到宿主机回环地址，供部署脚本做健康检查，不直接对外。
+访问 `https://blog.zijin.online`，后台地址为 `https://blog.zijin.online/admin`。`80` 与 `443` 由独立的 `caddy` 容器承担，配置挂载自 `/root/caddy/Caddyfile`：`blog.zijin.online` 转发到 `blog:4321`，`git.zijin.online` 转发到 `gitea:3000`，`www.zijin.online` 永久跳转到主域名。Compose 不包含 Caddy 服务；博客容器只把 `4321` 绑定到宿主机回环地址，供部署脚本做健康检查，不直接对外。
 
-`Caddyfile` 中博客站点关闭了响应缓冲（`flush_interval -1`），AI 助手的流式回复会即时下发；Gitea 站点不限制请求体大小，供 Container Registry 推送镜像层。Caddy 自动申请和续期证书，证书与 ACME 账号状态保存在 `caddy-data`、`caddy-config` 命名卷中。开发服务器的 allowedHosts（zijin.online / blog.zijin.online / www.zijin.online / localhost）配置在 `apps/web/vite.config.ts`，生产入口不做 Host 校验（由 Caddy 决定）。
+仓库根目录的 `Caddyfile` 是这份配置的源文件：博客站点关闭了响应缓冲（`flush_interval -1`），AI 助手的流式回复会即时下发；Gitea 站点不限制请求体大小，供 Container Registry 推送镜像层。Caddy 自动申请和续期证书，证书与 ACME 账号状态保存在该容器自己的数据卷中。修改后把它同步到 `/root/caddy/Caddyfile` 并 reload。开发服务器的 allowedHosts（zijin.online / blog.zijin.online / www.zijin.online / localhost）配置在 `apps/web/vite.config.ts`，生产入口不做 Host 校验（由 Caddy 决定）。
 
 ```bash
-# 修改 Caddyfile 后，先验证再重新加载
-docker compose exec caddy caddy validate --config /etc/caddy/Caddyfile
-docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile
+# 修改 Caddyfile 后，先同步到 /root/caddy/Caddyfile，再验证并重载
+sudo cp Caddyfile /root/caddy/Caddyfile
+docker exec caddy caddy validate --config /etc/caddy/Caddyfile
+docker exec caddy caddy reload --config /etc/caddy/Caddyfile
 ```
 
-Caddy 在博客健康检查通过后启动；首次启动需要 `80` 与 `443` 都能从公网访问，证书才能签发成功。
+Caddy 是独立容器，不随 compose 启停；它依赖 `blog`、`gitea` 在 compose 网络内可达，首次启动或新增域名时需要 `80` 与 `443` 都能从公网访问，证书才能签发成功。
 
 | 宿主机路径                  | 容器路径                       | 用途                                |
 | --------------------------- | ------------------------------ | ----------------------------------- |
@@ -227,7 +228,7 @@ Gitea 的公开注册已关闭，后续账号由管理员创建。SSH Git 入口
 
 Gitea 通过 Caddy 提供 HTTPS，`GITEA__server__ROOT_URL` 已设为 `https://git.zijin.online/`。CI 主机的 `GITEA_INSTANCE_URL` 必须使用同一地址，保持 TLS 校验开启；Runner 和任务容器必须都能访问它，不能使用 `localhost` 代替。
 
-仅更新或启动 Gitea 可执行 `docker compose up -d gitea caddy`（Caddy 也会启动其依赖的博客服务）。健康状态查看 `docker compose ps`，日志查看 `docker compose logs -f gitea`。Gitea 数据保存在命名卷中，停机备份时同时保存该卷；不要使用 `docker compose down -v` 移除数据卷。
+仅更新或启动 Gitea 可执行 `docker compose up -d gitea`（其他服务不会自动启动；Caddy 是独立容器）。健康状态查看 `docker compose ps`，日志查看 `docker compose logs -f gitea`。Gitea 数据保存在命名卷中，停机备份时同时保存该卷；不要使用 `docker compose down -v` 移除数据卷。
 
 ### 独立 CI 主机接入
 
@@ -298,7 +299,7 @@ CD 只在 Gitea 仓库运行。推送 GitHub 远端不会触发它。
 #### 前置条件
 
 1. `git.zijin.online` 解析到部署主机并提供 HTTPS。本方案使用 HTTPS，不把 Registry 配置为 insecure registry。同时把 Gitea 的 `GITEA__server__ROOT_URL` 改成 `https://git.zijin.online/`，否则 Registry 的认证地址会指向 HTTP。自签证书需要让 CI 主机和部署主机的 Docker 信任该 CA。
-2. `Caddyfile` 把 `git.zijin.online` 直接反代到 Gitea，并自动附带 `X-Forwarded-Proto`；Gitea 站点不限制请求体大小，足够推送镜像层。`80` 与 `443` 必须由 compose 的 Caddy 占用。
+2. `Caddyfile` 把 `git.zijin.online` 直接反代到 Gitea，并自动附带 `X-Forwarded-Proto`；Gitea 站点不限制请求体大小，足够推送镜像层。`80` 与 `443` 必须由独立的 `caddy` 容器占用。
 3. 在 Gitea 创建一个有包写权限的个人访问令牌。内置的 `GITEA_TOKEN` 不能推送包。
 4. 部署主机上的账号能读取 compose 目录和 `.env`，并属于 `docker` 组。
 
@@ -369,7 +370,7 @@ restrict,command="/usr/local/bin/blog-deploy" ssh-ed25519 AAAA... gitea-cd
 
 不要在部署主机上执行 `docker compose up -d --build blog`，它会用本地构建覆盖 `changye-blog:local`，相当于绕过 CD。需要回退时用部署工作流或 `blog-deploy rollback`。
 
-在部署主机拉取本仓库最新的 `docker-compose.yml` 和 `Caddyfile`，执行一次 `docker compose up -d --remove-orphans caddy` 应用新入口并移除已删除的 Nginx 服务。之后 CD 只切换 `blog` 容器。修改 `agent` 或 `Caddyfile` 仍需手动重建对应服务。
+在部署主机应用本仓库最新的 `docker-compose.yml`（`docker compose up -d --remove-orphans blog`，`--remove-orphans` 负责清理已删除的 Nginx 服务），并把 `Caddyfile` 同步到 `/root/caddy/Caddyfile` 后执行 `docker exec caddy caddy reload --config /etc/caddy/Caddyfile`。之后 CD 只切换 `blog` 容器。修改 `agent` 或 `Caddyfile` 仍需手动重建对应服务。
 
 #### 发布与回滚
 
