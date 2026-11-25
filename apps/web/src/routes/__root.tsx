@@ -8,7 +8,9 @@ import {
 } from "@tanstack/react-router";
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { AgentChat, AnchoredToastProvider, ToastProvider } from "@blog/ui";
-import { Button } from "@blog/ui/ui/button";
+import { MotionPill, MotionPillGroup } from "@blog/ui/motion/layout-pill";
+import { ThemeToggle } from "@blog/ui/motion/theme-toggle";
+import { Button, buttonVariants } from "@blog/ui/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@blog/ui/ui/input-group";
 import { Separator } from "@blog/ui/ui/separator";
 import {
@@ -20,7 +22,7 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "@blog/ui/ui/sheet";
-import { MenuIcon, MoonIcon, SearchIcon, SunIcon } from "lucide-react";
+import { MenuIcon, SearchIcon } from "lucide-react";
 import { NotFoundPage } from "../components/not-found";
 import "../styles/globals.css";
 
@@ -122,11 +124,17 @@ function PublicDocument({
   pathname,
 }: Readonly<{ children: ReactNode; pathname: string }>) {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [hoveredNav, setHoveredNav] = useState<string | null>(null);
   const isDark = useSyncExternalStore(
     subscribeTheme,
     () => document.documentElement.classList.contains("dark"),
     () => false,
   );
+  const activeNavHref =
+    navLinks.find(
+      (link) => pathname === link.href || (link.href !== "/" && pathname.startsWith(link.href)),
+    )?.href ?? null;
+  const pillTarget = hoveredNav ?? activeNavHref;
 
   function toggleTheme() {
     const nextDark = !document.documentElement.classList.contains("dark");
@@ -162,23 +170,41 @@ function PublicDocument({
                       <span className="text-sm">子衿</span>
                     </Link>
 
-                    <nav aria-label="主导航" className="hidden items-center gap-1 md:flex">
-                      {navLinks.map((link) => {
-                        const isActive =
-                          pathname === link.href ||
-                          (link.href !== "/" && pathname.startsWith(link.href));
-                        return (
-                          <Button
-                            key={link.href}
-                            variant={isActive ? "secondary" : "ghost"}
-                            size="sm"
-                            render={<Link to={link.href} />}
-                          >
-                            {link.label}
-                          </Button>
-                        );
-                      })}
-                    </nav>
+                    <MotionPillGroup>
+                      <nav
+                        aria-label="主导航"
+                        className="hidden items-center gap-1 md:flex"
+                        onMouseLeave={() => setHoveredNav(null)}
+                        onBlur={(event) => {
+                          if (!event.currentTarget.contains(event.relatedTarget)) {
+                            setHoveredNav(null);
+                          }
+                        }}
+                      >
+                        {navLinks.map((link) => {
+                          const isActive = activeNavHref === link.href;
+                          return (
+                            <Link
+                              key={link.href}
+                              to={link.href}
+                              aria-current={isActive ? "page" : undefined}
+                              className={buttonVariants({
+                                variant: "ghost",
+                                size: "sm",
+                                className: "relative isolate hover:bg-transparent",
+                              })}
+                              onMouseEnter={() => setHoveredNav(link.href)}
+                              onFocus={() => setHoveredNav(link.href)}
+                            >
+                              {pillTarget === link.href && (
+                                <MotionPill className="rounded-lg bg-secondary" />
+                              )}
+                              <span className="relative z-10">{link.label}</span>
+                            </Link>
+                          );
+                        })}
+                      </nav>
+                    </MotionPillGroup>
                   </div>
 
                   <div className="flex items-center gap-2">
@@ -204,17 +230,13 @@ function PublicDocument({
                       </InputGroup>
                     </form>
 
-                    <Button
+                    <ThemeToggle
                       id="theme-toggle"
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={isDark ? "切换到浅色模式" : "切换到深色模式"}
-                      aria-pressed={isDark}
-                      onClick={toggleTheme}
-                    >
-                      {isDark ? <SunIcon className="size-4" /> : <MoonIcon className="size-4" />}
-                    </Button>
+                      isDark={isDark}
+                      onToggle={toggleTheme}
+                      variant="circle-blur"
+                      start="top-right"
+                    />
 
                     <div className="md:hidden">
                       <Sheet open={mobileNavOpen} onOpenChange={setMobileNavOpen}>

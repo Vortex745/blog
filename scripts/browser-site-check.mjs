@@ -270,6 +270,12 @@ try {
   await expectText("首页", "全站巡检种子标题 XYZ42");
   await expectText("首页", "葡萄种植指南");
   await checkQuoteLayout("首页", "quote-author");
+  const primaryHeroCtaCount = await page.locator('[data-slot="primary-hero-cta"]').count();
+  check(
+    "首页：「浏览项目」按钮已移除扩展动效（使用标准 Button）",
+    primaryHeroCtaCount === 0,
+    `primary-hero-cta count=${primaryHeroCtaCount}`,
+  );
   const footerCount = await page.locator("footer").count();
   check("首页：无底部 footer 横条", footerCount === 0, `footer count=${footerCount}`);
 
@@ -337,6 +343,19 @@ try {
   check("后台登录跳转", !page.url().endsWith("/admin/login"), page.url());
   await visit("/admin", "后台总览");
   await expectText("后台总览", "选择左侧菜单开始管理您的网站内容。");
+  await expectText("后台总览", "站点仪表盘");
+  await expectText("后台总览", "内容发布节奏");
+  await expectText("后台总览", "内容资产构成");
+  await expectText("后台总览", "运行状态与健康度");
+  await expectText("后台总览", "葡萄种植指南");
+  await page.locator('[role="tab"]', { hasText: "近 30 天" }).click();
+  await page.locator('[role="tab"]', { hasText: "全部" }).first().click();
+  await page.locator('[role="tab"]', { hasText: "近 12 个月" }).click();
+  await page.locator("[data-donut-legend]").first().click();
+  await page.locator("button", { hasText: "清除筛选" }).click();
+  await page.click("#btn-refresh-dashboard");
+  await page.screenshot({ path: "screenshots/site-后台仪表盘.png", fullPage: true });
+  check("后台仪表盘：时间范围/图表跨度/环图联动筛选与刷新交互通过", true);
   await visit("/admin/home", "后台首页管理");
   await expectText("后台首页管理", "引导 AI 为首页自动生成每日前言和引言。");
   await checkQuoteLayout("后台首页管理", "preview-quote-author");
@@ -393,14 +412,26 @@ try {
   await visit("/", "聊天前首页");
   await page.click("#agent-chat-fab");
   await page.locator("#agent-chat-panel[data-open]").waitFor({ state: "visible", timeout: 5000 });
+  await page.waitForFunction(
+    () => getComputedStyle(document.getElementById("agent-chat-panel")).opacity === "1",
+    { timeout: 3000 },
+  );
+  await page.screenshot({ path: "screenshots/site-聊天欢迎态.png" });
+  await page.locator("[data-agent-starter]").first().click();
+  const filledPrompt = await page.locator("#agent-chat-input").inputValue();
+  check("AI 助手：点击推荐问题自动填充输入框", filledPrompt.length > 0, filledPrompt);
   await page.fill("#agent-chat-input", "这个博客讲什么？");
   await page.click("#agent-chat-send");
   await page
     .getByText("这是巡检流式回复。", { exact: false })
     .first()
     .waitFor({ state: "visible", timeout: 15000 });
+  await page.locator('#agent-chat-panel button[aria-label="复制回复"]').first().waitFor({
+    state: "visible",
+    timeout: 5000,
+  });
   await page.screenshot({ path: "screenshots/site-聊天流式回复.png" });
-  check("AI 助手流式回复渲染", true);
+  check("AI 助手流式回复与复制操作渲染", true);
 
   check("无页面未捕获异常", pageErrors.length === 0, pageErrors.join(" | "));
   const blocking = consoleErrors.filter((error) => !consoleErrorTolerated(error));

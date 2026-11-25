@@ -9,6 +9,8 @@
     ".": "./src/index.ts",
     "./lib/utils": "./src/lib/utils.ts",
     "./ui/*": "./src/ui/*.tsx",
+    "./motion": "./src/motion/index.ts",
+    "./motion/*": "./src/motion/*.tsx",
     "./hooks/*": "./src/hooks/*.ts",
     "./hooks/use-media-query": "./src/hooks/use-media-query.ts"
   },
@@ -17,6 +19,7 @@
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
     "lucide-react": "1.78.0",
+    "motion": "^14.14.0",
     "tailwind-merge": "3.7.1"
   },
   "peerDependencies": {

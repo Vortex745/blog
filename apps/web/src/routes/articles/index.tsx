@@ -1,12 +1,14 @@
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { stripMarkdown } from "@blog/core/markdown";
 import { COVER_IMAGE_PLACEHOLDER } from "@blog/core/placeholder-images";
+import { MotionPill, MotionPillGroup } from "@blog/ui/motion/layout-pill";
 import { Badge } from "@blog/ui/ui/badge";
 import { Button } from "@blog/ui/ui/button";
 import { Card, CardPanel } from "@blog/ui/ui/card";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@blog/ui/ui/empty";
 import { Separator } from "@blog/ui/ui/separator";
 import { ArrowRightIcon, NewspaperIcon } from "lucide-react";
+import { motion } from "motion/react";
 import { buildHead } from "../../lib/seo";
 import { getArticlesPayload } from "../../lib/server/data";
 
@@ -62,29 +64,38 @@ function ArticlesPage() {
       <Separator className="my-6" />
 
       {allTags.length > 0 && (
-        <div id="tag-filters" className="mb-8 flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            variant={currentTag === "all" ? "default" : "outline"}
-            size="sm"
-            data-tag="all"
-            onClick={() => selectTag("all")}
+        <MotionPillGroup>
+          <motion.div
+            id="tag-filters"
+            layoutRoot
+            className="mb-8 flex flex-wrap items-center gap-2"
           >
-            全部
-          </Button>
-          {allTags.map((tag) => (
-            <Button
-              key={tag}
-              type="button"
-              variant={currentTag === tag ? "default" : "outline"}
-              size="sm"
-              data-tag={tag}
-              onClick={() => selectTag(tag)}
-            >
-              {tag}
-            </Button>
-          ))}
-        </div>
+            {[
+              { key: "__all__", value: "all", label: "全部" },
+              ...allTags.map((tag) => ({ key: `tag-${tag}`, value: tag, label: tag })),
+            ].map(({ key, value, label }) => {
+              const isSelected = currentTag === value;
+              return (
+                <Button
+                  key={key}
+                  type="button"
+                  variant={isSelected ? "ghost" : "outline"}
+                  size="sm"
+                  data-tag={value}
+                  className={
+                    isSelected
+                      ? "relative isolate border-primary bg-transparent text-primary-foreground hover:bg-transparent hover:text-primary-foreground"
+                      : "relative isolate"
+                  }
+                  onClick={() => selectTag(value)}
+                >
+                  {isSelected && <MotionPill className="rounded-lg bg-primary" />}
+                  <span className="relative z-10">{label}</span>
+                </Button>
+              );
+            })}
+          </motion.div>
+        </MotionPillGroup>
       )}
 
       {articles.length === 0 ? (

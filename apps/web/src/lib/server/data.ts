@@ -1,5 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
+import { getRequestHeader } from "@tanstack/react-start/server";
 import {
+  getAuth,
   hasAnyContent,
   normalizeAbout,
   normalizeHome,
@@ -8,10 +10,14 @@ import {
   readContentGallery,
   readContentHome,
   readContentProjects,
+  readEnvFile,
+  readServerEnv,
   renderMarkdown,
   renderMarkdownDocument,
   stripMarkdown,
 } from "@blog/core";
+import { buildAdminDashboardSummary, type AdminDashboardSummary } from "./admin-dashboard";
+import { readUploadsSummary } from "./uploads";
 
 // All loaders return JSON-safe values (dates as ISO strings) so the SSR data
 // transfer never depends on Date serialization.
@@ -375,3 +381,44 @@ export const getSearchStats = createServerFn({ method: "GET" }).handler(async ()
     allYears,
   };
 });
+
+/** 管理后台仪表盘 payload（需有效管理员会话，聚合真实 SQLite 内容、上传目录与脱敏运行状态）。 */
+export const getAdminDashboardPayload = createServerFn({ method: "GET" }).handler(
+  async (): Promise<AdminDashboardSummary | null> => {
+    const cookieHeader = getRequestHeader("cookie") ?? "";
+    const session = await getAuth().api.getSession({
+      headers: new Headers({ cookie: cookieHeader }),
+    });
+    if (!session) return null;
+
+    const [articles, projects, gallery, home, about, uploads] = await Promise.all([
+      readContentArticles().catch(() => []),
+      readContentProjects().catch(() => []),
+      readContentGallery().catch(() => []),
+      readContentHome().catch(() => normalizeHome({})),
+      readContentAbout().catch(() => normalizeAbout({})),
+      readUploadsSummary(),
+    ]);
+
+    const envMap = readEnvFile();
+    const llmBaseUrl = envMap.get("LLM_BASE_URL") ?? process.env.LLM_BASE_URL ?? "";
+    const llmModel = envMap.get("LLM_MODEL") ?? process.env.LLM_MODEL ?? "";
+    const llmApiKeyPresent = Boolean(
+      (envMap.get("LLM_API_KEY") ?? process.env.LLM_API_KEY ?? "").trim(),
+    );
+    const agentBridgeConfigured = Boolean(readServerEnv("AGENT_BRIDGE_URL"));
+
+    return buildAdminDashboardSummary({
+      articles,
+      projects,
+      gallery,
+      home,
+      about,
+      llmBaseUrl,
+      llmModel,
+      llmApiKeyPresent,
+      agentBridgeConfigured,
+      uploads,
+    });
+  },
+);

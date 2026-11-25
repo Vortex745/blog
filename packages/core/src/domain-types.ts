@@ -62,18 +62,18 @@ export type DomainHome = {
   updatedAt?: Date;
 };
 
-function parseJsonArray(value: unknown): unknown[] {
+function parseJsonArray(value: unknown): unknown[] | null {
   if (Array.isArray(value)) return value;
-  if (typeof value !== "string") return [];
+  if (typeof value !== "string") return null;
 
   const trimmed = value.trim();
-  if (!trimmed.startsWith("[") && !trimmed.startsWith("{")) return [];
+  if (!trimmed.startsWith("[") && !trimmed.startsWith("{")) return null;
 
   try {
     const parsed = JSON.parse(trimmed);
-    return Array.isArray(parsed) ? parsed : [];
+    return Array.isArray(parsed) ? parsed : null;
   } catch {
-    return [];
+    return null;
   }
 }
 
@@ -83,7 +83,7 @@ export function splitTags(value: unknown): string[] {
   }
 
   const parsed = parseJsonArray(value);
-  if (parsed.length > 0) return splitTags(parsed);
+  if (parsed !== null) return splitTags(parsed);
 
   return String(value ?? "")
     .split(/[,，]/)
@@ -97,7 +97,7 @@ function splitMarkdownBlocks(value: unknown): string[] {
   }
 
   const parsed = parseJsonArray(value);
-  if (parsed.length > 0) return splitMarkdownBlocks(parsed);
+  if (parsed !== null) return splitMarkdownBlocks(parsed);
 
   return String(value ?? "")
     .split(/\n\n+/)

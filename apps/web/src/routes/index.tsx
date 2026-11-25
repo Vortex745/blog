@@ -70,11 +70,11 @@ function HomePage() {
           </p>
 
           <div className="flex flex-wrap items-center gap-3">
-            <Button render={<Link to="/projects" />}>
+            <Button size="lg" render={<Link to="/projects" />}>
               <span>浏览项目</span>
               <ArrowRightIcon />
             </Button>
-            <Button variant="outline" render={<Link to="/articles" />}>
+            <Button variant="outline" size="lg" render={<Link to="/articles" />}>
               阅读文章
             </Button>
           </div>

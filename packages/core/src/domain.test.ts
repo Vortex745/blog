@@ -2,9 +2,11 @@ import { test } from "vitest";
 import assert from "node:assert/strict";
 
 import {
+  normalizeDomainAbout,
   normalizeDomainArticle,
   normalizeDomainGallery,
   normalizeDomainProject,
+  splitTags,
 } from "./domain-types";
 
 test("normalizeDomainArticle hydrates deep domain object", () => {
@@ -99,4 +101,14 @@ test("normalizeDomainProject hydrates deep domain object", () => {
   );
   assert.equal(project?.coverImage, "/images/project.jpg");
   assert.equal(project?.href, "/projects/local-Test%20Project");
+});
+
+test("splitTags and normalizeDomainAbout treat empty JSON array strings as empty lists", () => {
+  assert.deepEqual(splitTags("[]"), []);
+  assert.deepEqual(splitTags(" [] "), []);
+  const article = normalizeDomainArticle({ id: "a-empty", title: "无标签", tags: "[]" }, 0);
+  assert.deepEqual(article?.tags, []);
+  const about = normalizeDomainAbout({ philosophy: "[]", skills: "[]" }, { avatar: "/a.png" });
+  assert.deepEqual(about.philosophy, []);
+  assert.deepEqual(about.skills, []);
 });

@@ -1,12 +1,17 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
+import {
+  MotionCollapsible,
+  MotionCollapsibleIndicator,
+  MotionCollapsiblePanel,
+  MotionCollapsibleTrigger,
+} from "@blog/ui/motion/collapsible";
 import { Badge } from "@blog/ui/ui/badge";
 import { Button } from "@blog/ui/ui/button";
 import { Card, CardPanel } from "@blog/ui/ui/card";
-import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@blog/ui/ui/collapsible";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@blog/ui/ui/empty";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@blog/ui/ui/input-group";
-import { ChevronDownIcon, FilterIcon, SearchIcon, XIcon } from "lucide-react";
+import { FilterIcon, SearchIcon, XIcon } from "lucide-react";
 import { useRef, useState } from "react";
 import { buildHead } from "../lib/seo";
 import { getSearchStats } from "../lib/server/data";
@@ -135,8 +140,12 @@ function SearchPage() {
 
           <Card>
             <CardPanel className="p-3">
-              <Collapsible open={filtersOpen} onOpenChange={setFiltersOpen}>
-                <CollapsibleTrigger
+              <MotionCollapsible
+                open={filtersOpen}
+                onOpenChange={setFiltersOpen}
+                panelId="filter-content"
+              >
+                <MotionCollapsibleTrigger
                   id="filter-toggle"
                   render={
                     <Button
@@ -151,12 +160,10 @@ function SearchPage() {
                     <FilterIcon className="size-3.5" />
                     <span>筛选</span>
                   </span>
-                  <ChevronDownIcon
-                    className={`size-4 transition-transform ${filtersOpen ? "rotate-180" : ""}`}
-                  />
-                </CollapsibleTrigger>
+                  <MotionCollapsibleIndicator />
+                </MotionCollapsibleTrigger>
 
-                <CollapsiblePanel id="filter-content" className="pt-3">
+                <MotionCollapsiblePanel id="filter-content" className="pt-3">
                   <div className="flex flex-col gap-4">
                     <div className="flex flex-col gap-2">
                       <span className="font-medium text-xs text-muted-foreground">类型</span>
@@ -207,8 +214,8 @@ function SearchPage() {
                       </div>
                     </div>
                   </div>
-                </CollapsiblePanel>
-              </Collapsible>
+                </MotionCollapsiblePanel>
+              </MotionCollapsible>
             </CardPanel>
           </Card>
         </aside>

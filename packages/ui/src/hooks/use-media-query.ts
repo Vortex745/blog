@@ -87,3 +87,7 @@ export function useMediaQuery(query: BreakpointQuery | MediaQueryInput | (string
 export function useIsMobile(): boolean {
   return useMediaQuery("max-md");
 }
+
+export function useHoverCapable(): boolean {
+  return useMediaQuery("(hover: hover) and (pointer: fine)");
+}

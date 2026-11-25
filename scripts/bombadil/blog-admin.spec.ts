@@ -37,11 +37,21 @@ const adminSignals = extract((state) => {
   const ready = doc.readyState === "complete";
   const hasSidebar = doc.querySelector('[data-slot="sidebar"]') !== null;
   const hasSidebarTrigger = doc.querySelector('[data-slot="sidebar-trigger"]') !== null;
+  const exitLink = doc.querySelector<HTMLElement>('header a[href="/"]');
+  const exitRect = exitLink?.getBoundingClientRect();
   return {
     pathname,
     ready,
     isLoginRedirect: pathname.startsWith("/admin/login"),
     hasSidebarControl: hasSidebar || hasSidebarTrigger,
+    exitLinkRect: exitRect
+      ? {
+          left: exitRect.left,
+          right: exitRect.right,
+          top: exitRect.top,
+          bottom: exitRect.bottom,
+        }
+      : null,
   };
 });
 
@@ -53,6 +63,10 @@ const adminTargets = extract((state) =>
       '[data-slot="sidebar"] a',
       '[data-slot="sidebar-trigger"]',
       '[data-slot="card"] a[href^="/admin"]',
+      '#admin-dashboard [role="tab"]',
+      "#admin-dashboard [data-donut-legend]",
+      "#admin-dashboard [data-bar-column]",
+      "#btn-refresh-dashboard",
       "#btn-add",
       "#btn-cancel",
       '[data-slot="dialog-popup"] [aria-label="Close"]',
@@ -84,6 +98,17 @@ const safeAdminDefaults = defaultActions.filter((action) => {
   }
   if (isAction(action, "Click")) {
     const fp = action.Click.fingerprint;
+    const pt = action.Click.point;
+    const exitRect = adminSignals.current.exitLinkRect;
+    if (
+      exitRect &&
+      pt.x >= exitRect.left - 4 &&
+      pt.x <= exitRect.right + 4 &&
+      pt.y >= exitRect.top - 4 &&
+      pt.y <= exitRect.bottom + 4
+    ) {
+      return false;
+    }
     if (
       fp.id === "admin-logout" ||
       fp.id === "btn-reset" ||

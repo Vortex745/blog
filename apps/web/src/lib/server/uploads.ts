@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readdir, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { readServerEnv } from "@blog/core";
 import { uploadImageFilenameSchema } from "@blog/core";
@@ -12,6 +12,27 @@ function getUploadDir(): string {
   if (UPLOAD_DIR_ENV) return UPLOAD_DIR_ENV;
   // Use robust absolute path resolution based on the process working directory
   return join(process.cwd(), "public", "uploads");
+}
+
+/** Count and total byte size of files currently stored in the uploads directory. */
+export async function readUploadsSummary(): Promise<{ fileCount: number; totalBytes: number }> {
+  try {
+    const uploadDir = getUploadDir();
+    const entries = await readdir(uploadDir, { withFileTypes: true });
+    let fileCount = 0;
+    let totalBytes = 0;
+    for (const entry of entries) {
+      if (!entry.isFile()) continue;
+      const info = await stat(join(uploadDir, entry.name)).catch(() => null);
+      if (info) {
+        fileCount += 1;
+        totalBytes += info.size;
+      }
+    }
+    return { fileCount, totalBytes };
+  } catch {
+    return { fileCount: 0, totalBytes: 0 };
+  }
 }
 
 // ── Validation ───────────────────────────────────────────────────────
