@@ -13,9 +13,10 @@ jobs:
   publish:
     name: Test, build and publish image
     runs-on: blog-ci
-    timeout-minutes: 15
+    timeout-minutes: 30
     env:
       COMMIT_SHA: ${{ gitea.sha }}
+      DEBIAN_MIRROR: ${{ vars.DEBIAN_MIRROR }}
       GITEA_REF: ${{ gitea.ref }}
       GITEA_REPOSITORY: ${{ gitea.repository }}
       REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
@@ -27,10 +28,13 @@ jobs:
           persist-credentials: false
 
       - name: Run tests, lint, format check and typecheck in Linux
-        run: docker build --target test .
+        run: docker build --progress=plain --build-arg DEBIAN_MIRROR --target test --output=type=cacheonly .
 
       - name: Build production image
-        run: docker build --target runtime --tag "changye-blog-ci:$COMMIT_SHA" .
+        run: |
+          docker build --progress=plain --build-arg DEBIAN_MIRROR --target runtime \
+            --label "org.opencontainers.image.revision=$COMMIT_SHA" \
+            --tag "changye-blog-ci:$COMMIT_SHA" .
 
       - name: Log in to the Gitea container registry
         run: |

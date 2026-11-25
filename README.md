@@ -312,6 +312,8 @@ curl -i https://git.zijin.online/v2/
 
 第二条应返回 `401` 和 `Www-Authenticate` 头。返回 502、404 或 Caddy 默认页说明 Gitea 还没接上。
 
+若 runner 下载 Debian 依赖较慢，可在仓库的 **设置 → Actions → Variables** 设置 `DEBIAN_MIRROR`，例如 `https://mirrors.aliyun.com`。镜像站需提供 `/debian` 和 `/debian-security`。变量留空时使用 Debian 官方源。CI 和 CD 都会使用该变量，并输出纯文本构建日志。
+
 #### 仓库 Secrets
 
 在 Gitea 仓库的 **设置 → Actions → Secrets** 添加：

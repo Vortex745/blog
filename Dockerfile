@@ -7,9 +7,23 @@ COPY --from=oven/bun:1 --chown=0:0 /usr/local/bin/bun /usr/local/bin/bun
 
 FROM base AS dependencies
 # Native SQLite modules may need to compile when no prebuilt binary is available.
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends python3 make g++ \
-    && rm -rf /var/lib/apt/lists/*
+# The slim base has no system CA bundle. Use Node's bundled roots for HTTPS mirrors.
+ARG DEBIAN_MIRROR=
+RUN set -eu; set --; \
+    if [ -n "$DEBIAN_MIRROR" ]; then \
+        mirror="${DEBIAN_MIRROR%/}"; \
+        case "$mirror" in \
+            *[!a-zA-Z0-9.:/_-]*) printf '%s\n' 'DEBIAN_MIRROR contains invalid characters' >&2; exit 1 ;; \
+            https://?*) ;; \
+            *) printf '%s\n' 'DEBIAN_MIRROR must be an HTTPS URL' >&2; exit 1 ;; \
+        esac; \
+        sed -i "s|^URIs: http://deb.debian.org/|URIs: ${mirror}/|" /etc/apt/sources.list.d/debian.sources; \
+        node -p "require('node:tls').rootCertificates.join('\n')" > /tmp/debian-mirror-ca.pem; \
+        set -- -o Acquire::https::CAInfo=/tmp/debian-mirror-ca.pem; \
+    fi; \
+    apt-get "$@" -o Acquire::Retries=2 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update --error-on=any \
+    && apt-get "$@" -o Acquire::Retries=2 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y --no-install-recommends python3 make g++ \
+    && rm -rf /var/lib/apt/lists/* /tmp/debian-mirror-ca.pem
 
 # Install workspace dependencies from manifests first (cache-friendly layers).
 # bunfig.toml pins the hoisted linker: the runtime stage copies /app/node_modules
