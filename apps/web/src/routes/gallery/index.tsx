@@ -289,7 +289,7 @@ function GalleryPage() {
                   <ImageViewerThumbnail
                     imageId={imageId}
                     frameClassName="aspect-[4/3] w-full border-b bg-muted/40"
-                    imageClassName="size-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+                    imageClassName="size-full object-cover"
                     className="gallery-card flex w-full cursor-pointer flex-col rounded-none bg-transparent text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-0"
                   >
                     <CardPanel className="w-full p-3.5">

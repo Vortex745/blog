@@ -40,6 +40,7 @@ export const Route = createFileRoute("/admin/gallery")({
 
 type GalleryItem = {
   id?: string;
+  imageData?: string;
   url?: string;
   title?: string;
   name?: string;
@@ -69,7 +70,7 @@ const getAdminGallery = createServerFn({ method: "GET" }).handler(async () => {
   return {
     gallery: gallery.map((g) => ({
       id: g.id,
-      url: g.imageData,
+      imageData: g.imageData,
       title: g.title,
       name: g.title,
       filename: g.title,
@@ -81,6 +82,12 @@ const getAdminGallery = createServerFn({ method: "GET" }).handler(async () => {
     })),
   };
 });
+
+function resolveGalleryImageSrc(
+  item: Pick<GalleryItem, "imageData" | "url"> | null | undefined,
+): string {
+  return String(item?.imageData || item?.url || "").trim();
+}
 
 function formatFileSize(bytes?: number) {
   const size = bytes ?? 0;
@@ -211,7 +218,7 @@ function AdminGalleryPage() {
 
       const item: GalleryItem = {
         id: Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
-        url: image.url,
+        imageData: image.url,
         title,
         name: title,
         filename: file.name,
@@ -299,7 +306,7 @@ function AdminGalleryPage() {
     const title = normalizeTitle(urlTitle, getUrlFallbackTitle(trimmed));
     const item: GalleryItem = {
       id: Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
-      url: trimmed,
+      imageData: trimmed,
       title,
       name: title,
       filename: getUrlFallbackTitle(trimmed),
@@ -539,11 +546,12 @@ function AdminGalleryPage() {
             {gallery.map((img, index) => {
               const title = normalizeTitle(img.title, stripFileExtension(img.name));
               const fileLabel = img.filename || img.name || title;
+              const src = resolveGalleryImageSrc(img);
               return (
                 <Card key={img.id ?? `${title}-${index}`} className="overflow-hidden">
                   <div className="aspect-[4/3] w-full overflow-hidden border-b bg-muted/40">
                     <img
-                      src={img.url}
+                      src={src || undefined}
                       alt={title}
                       loading="lazy"
                       className="size-full object-cover"
@@ -609,7 +617,7 @@ function AdminGalleryPage() {
             {previewItem && (
               <img
                 id="preview-img"
-                src={previewItem.url}
+                src={resolveGalleryImageSrc(previewItem) || undefined}
                 alt="预览"
                 className="max-h-[65vh] w-full rounded-xl object-contain"
               />
