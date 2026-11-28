@@ -16,30 +16,21 @@ jobs:
   build-and-verify:
     name: Test and production image
     runs-on: blog-ci
-    # Slowest observed run is ~3min (cold dependency change); 15min leaves
-    # headroom without letting a hang block the capacity-1 runner queue.
-    timeout-minutes: 15
+    # Allow for a cold Docker build on the shared runner.
+    timeout-minutes: 30
     env:
-      COMMIT_SHA: ${{ gitea.sha }}
+      DEBIAN_MIRROR: ${{ vars.DEBIAN_MIRROR }}
     steps:
       - name: Check out source
         uses: actions/checkout@v4
         with:
           persist-credentials: false
 
-      # Dockerfile `test` stage: npm ci + vitest + oxlint + oxfmt + tsrs on Linux
-      # with native SQLite binaries. Untagged: the image is never consumed, only
-      # its exit code — skipping the export saves ~29s on dependency-change
-      # builds and stops per-SHA test images accumulating on the runner disk.
+      # Keep test layers in BuildKit's cache without exporting a test image.
       - name: Run tests, lint, format check and typecheck in Linux
-        run: docker build --target test .
+        run: docker build --progress=plain --build-arg DEBIAN_MIRROR --target test --output=type=cacheonly .
 
       # Dockerfile `runtime` stage: vite build, prune to production deps, then load
       # better-sqlite3 to prove the native module works in the runtime image.
       - name: Build production image and verify SQLite native modules
-        run: docker build --target runtime --tag "changye-blog-ci:$COMMIT_SHA" .
-
-      # Every run leaves one image per commit; drop only what nothing references anymore.
-      - name: Prune dangling images
-        if: always()
-        run: docker image prune --force
+        run: docker build --progress=plain --build-arg DEBIAN_MIRROR --target runtime --output=type=cacheonly .
