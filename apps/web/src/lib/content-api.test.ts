@@ -14,7 +14,7 @@ import { ensureAdminUser, getAuth } from "@blog/core";
 import { GET as articlesGet, PUT as articlesPut } from "../routes/api/articles";
 import { GET as projectsGet, PUT as projectsPut } from "../routes/api/projects";
 import { GET as aboutGet, PUT as aboutPut } from "../routes/api/about";
-import { PUT as galleryPut } from "../routes/api/gallery";
+import { GET as galleryGet, PUT as galleryPut } from "../routes/api/gallery";
 import { POST as uploadContentPost } from "../routes/api/upload/content";
 
 await ensureAdminUser();
@@ -186,9 +186,21 @@ test("gallery round-trip and image upload validation", async () => {
       }),
     ),
   );
-  const saved = (await write.json()) as { ok: boolean; gallery: Array<{ title: string }> };
+  const saved = (await write.json()) as {
+    ok: boolean;
+    gallery: Array<{ title: string; imageData: string }>;
+  };
   assert.equal(saved.ok, true);
   assert.equal(saved.gallery[0].title, "像素点");
+  assert.equal(saved.gallery[0].imageData, "/uploads/dot.png");
+
+  const readGallery = await galleryGet(context(new Request("https://example.com/api/gallery")));
+  const loadedGallery = (await readGallery.json()) as {
+    ok: boolean;
+    gallery: Array<{ title: string; imageData: string }>;
+  };
+  assert.equal(loadedGallery.ok, true);
+  assert.equal(loadedGallery.gallery[0].imageData, "/uploads/dot.png");
 
   const unauthorized = await uploadContentPost(
     context(

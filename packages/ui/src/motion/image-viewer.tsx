@@ -25,7 +25,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "../lib/utils";
-import { EASE_DRAWER, EASE_OUT, SPRING_LAYOUT, SPRING_PRESS } from "./ease";
+import { EASE_DRAWER, EASE_OUT, SPRING_PRESS } from "./ease";
 
 export const imageViewerMessages = {
   label: "图库展示",
@@ -83,6 +83,12 @@ type ImageSwap = { direction: -1 | 1; reduce: boolean };
 const IMAGE_SLIDE_TRANSITION = {
   type: "tween",
   duration: 0.28,
+  ease: EASE_DRAWER,
+} as const;
+
+const IMAGE_MORPH_TRANSITION = {
+  type: "tween",
+  duration: 0.3,
   ease: EASE_DRAWER,
 } as const;
 
@@ -409,9 +415,18 @@ export function ImageViewerThumbnail({
     throw new Error(`ImageViewerThumbnail: unknown image id "${imageId}".`);
   }
   const dims = resolveDimensions(image, naturalSizes);
+  const syncNaturalSize = useCallback(
+    (node: HTMLImageElement | null) => {
+      if (node && node.complete && node.naturalWidth > 0 && node.naturalHeight > 0) {
+        reportImageSize(image.id, node.naturalWidth, node.naturalHeight);
+      }
+    },
+    [image.id, reportImageSize],
+  );
 
   const imgEl = (
     <motion.img
+      ref={syncNaturalSize}
       layoutId={reduce ? undefined : `${groupId}-${image.id}`}
       src={image.src}
       alt={image.alt}
@@ -427,7 +442,7 @@ export function ImageViewerThumbnail({
           event.currentTarget.naturalHeight,
         );
       }}
-      transition={SPRING_LAYOUT}
+      transition={reduce ? { duration: 0 } : IMAGE_MORPH_TRANSITION}
       className={cn("block h-auto w-full", imageClassName)}
     />
   );
@@ -692,7 +707,7 @@ export function ImageViewerContent({ id, className, header, children }: ImageVie
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
                   exit={{ opacity: 0 }}
-                  transition={{ duration: reduce ? 0.12 : 0.18, ease: EASE_OUT }}
+                  transition={{ duration: reduce ? 0.12 : 0.22, ease: EASE_OUT }}
                   className="fixed inset-0 z-[100] h-full w-full cursor-default bg-black/96 backdrop-blur-sm"
                 />
                 <div
@@ -741,8 +756,12 @@ export function ImageViewerContent({ id, className, header, children }: ImageVie
                       }
                     }}
                   >
-                    <div
+                    <motion.div
                       data-lightbox-content=""
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      exit={{ opacity: 0 }}
+                      transition={{ duration: reduce ? 0.12 : 0.2, ease: EASE_OUT }}
                       className="flex items-center justify-between gap-3 pb-3 text-white"
                     >
                       {header === undefined ? (
@@ -753,7 +772,7 @@ export function ImageViewerContent({ id, className, header, children }: ImageVie
                       ) : (
                         header
                       )}
-                    </div>
+                    </motion.div>
 
                     <LightboxFrame
                       image={image}
@@ -763,8 +782,12 @@ export function ImageViewerContent({ id, className, header, children }: ImageVie
                       onSwipe={move}
                     />
 
-                    <div
+                    <motion.div
                       data-lightbox-content=""
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      exit={{ opacity: 0 }}
+                      transition={{ duration: reduce ? 0.12 : 0.2, ease: EASE_OUT }}
                       className="flex items-center justify-between gap-3 pt-3 text-white"
                     >
                       {children === undefined ? (
@@ -776,7 +799,7 @@ export function ImageViewerContent({ id, className, header, children }: ImageVie
                       ) : (
                         children
                       )}
-                    </div>
+                    </motion.div>
                   </div>
                 </div>
               </ViewerContext.Provider>
@@ -813,6 +836,7 @@ function LightboxFrame({
 }) {
   const { t, naturalSizes, reportImageSize } = useViewerContext("ImageViewerContent");
   const [zoom, setZoom] = useState(false);
+  const [zoomingOut, setZoomingOut] = useState(false);
   const [failed, setFailed] = useState(false);
   const session = `${image.id}-${image.src}`;
   const [selection, setSelection] = useState<{
@@ -826,8 +850,18 @@ function LightboxFrame({
   if (changed) {
     setSelection({ session, index, direction });
     setZoom(false);
+    setZoomingOut(false);
     setFailed(false);
   }
+
+  const syncNaturalSize = useCallback(
+    (node: HTMLImageElement | null) => {
+      if (node && node.complete && node.naturalWidth > 0 && node.naturalHeight > 0) {
+        reportImageSize(image.id, node.naturalWidth, node.naturalHeight);
+      }
+    },
+    [image.id, reportImageSize],
+  );
 
   const dims = resolveDimensions(image, naturalSizes);
   const swipe = useRef<{ x: number; y: number } | null>(null);
@@ -904,14 +938,14 @@ function LightboxFrame({
           ref={attachImageBoxRef}
           data-lightbox-content=""
           layoutId={layoutId}
-          transition={SPRING_LAYOUT}
+          transition={reduce ? { duration: 0 } : IMAGE_MORPH_TRANSITION}
           className="relative flex max-h-full max-w-full items-center justify-center"
           style={{
             aspectRatio: `${dims.width} / ${dims.height}`,
             width: `min(100%, calc((100dvh - 160px) * ${dims.width / dims.height}))`,
           }}
         >
-          <div className={cn("absolute inset-0", !zoom && "overflow-hidden")}>
+          <div className={cn("absolute inset-0", !zoom && !zoomingOut && "overflow-hidden")}>
             <AnimatePresence initial={false} custom={{ direction, reduce }}>
               <SlidePresenceGate key={session}>
                 {({ isPresent: slidePresent }) => (
@@ -926,6 +960,7 @@ function LightboxFrame({
                     className="absolute inset-0"
                   >
                     <motion.img
+                      ref={syncNaturalSize}
                       id={slidePresent ? "lightbox-image" : undefined}
                       data-slot="image-viewer-img"
                       src={image.src}
@@ -955,9 +990,12 @@ function LightboxFrame({
                       dragMomentum={false}
                       animate={{
                         scale: zoom && present ? 2 : 1,
-                        ...(!present ? { x: 0, y: 0 } : {}),
+                        ...(!zoom || !present ? { x: 0, y: 0 } : {}),
                       }}
-                      transition={reduce ? { duration: 0 } : SPRING_LAYOUT}
+                      transition={reduce ? { duration: 0 } : IMAGE_MORPH_TRANSITION}
+                      onAnimationComplete={() => {
+                        if (!zoom) setZoomingOut(false);
+                      }}
                       onPointerDown={(event) => {
                         event.preventDefault();
                         if (!zoom && event.isPrimary) {
@@ -1002,12 +1040,16 @@ function LightboxFrame({
         </motion.div>
       </div>
 
-      <button
+      <motion.button
         type="button"
         data-slot="image-viewer-zoom"
         aria-label={zoom ? t("zoomOut") : t("zoomIn")}
         aria-pressed={zoom}
         aria-describedby={panHelp}
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        transition={{ duration: reduce ? 0.12 : 0.2, ease: EASE_OUT }}
         onKeyDown={(event) => {
           if (!zoom) return;
           const dx = event.key === "ArrowLeft" ? -40 : event.key === "ArrowRight" ? 40 : 0;
@@ -1019,9 +1061,15 @@ function LightboxFrame({
           y.set(Math.max(-pan.y, Math.min(pan.y, y.get() + dy)));
         }}
         onClick={() => {
-          x.set(0);
-          y.set(0);
-          setZoom((current) => !current);
+          if (zoom) {
+            if (!reduce) setZoomingOut(true);
+            setZoom(false);
+          } else {
+            x.set(0);
+            y.set(0);
+            setZoomingOut(false);
+            setZoom(true);
+          }
         }}
         className={cn(controlClass, "absolute right-3 bottom-3 bg-black/60")}
       >
@@ -1030,7 +1078,7 @@ function LightboxFrame({
         ) : (
           <PlusIcon className="size-4.5" aria-hidden="true" />
         )}
-      </button>
+      </motion.button>
       <span id={panHelp} className="sr-only">
         {t("panHelp")}
       </span>

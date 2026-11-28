@@ -521,6 +521,10 @@ try {
 
   await visit("/gallery", "图库页");
   await expectText("图库页", "巡检截图");
+  const thumbTransitionDuration = await page
+    .locator(".gallery-card img")
+    .first()
+    .evaluate((el) => getComputedStyle(el).transitionDuration);
   await page.locator(".gallery-card").first().click();
   await page.locator("#lightbox-root[data-open]").waitFor({ state: "visible" });
   await page.locator("#lightbox-image").waitFor({ state: "visible" });
@@ -528,6 +532,22 @@ try {
   const zoomBtn = page.locator('[data-slot="image-viewer-zoom"]');
   await zoomBtn.click();
   const zoomedIn = await zoomBtn.getAttribute("aria-pressed");
+  await page.waitForTimeout(340);
+  await zoomBtn.click();
+  const clipDuringZoomOut = await page.evaluate(() => {
+    const box = document.querySelector(
+      '#lightbox-root [data-lightbox-content][style*="aspect-ratio"]',
+    );
+    return box?.firstElementChild ? getComputedStyle(box.firstElementChild).overflow : "";
+  });
+  await page.waitForTimeout(360);
+  const clipAfterZoomOut = await page.evaluate(() => {
+    const box = document.querySelector(
+      '#lightbox-root [data-lightbox-content][style*="aspect-ratio"]',
+    );
+    return box?.firstElementChild ? getComputedStyle(box.firstElementChild).overflow : "";
+  });
+  await zoomBtn.click();
   await page.locator("#lightbox-next").click();
   await page.waitForFunction(
     () => document.getElementById("lightbox-counter")?.textContent?.trim() === "2 / 2",
@@ -537,10 +557,20 @@ try {
   await page.screenshot({ path: "screenshots/site-图库灯箱.png" });
   await page.locator("#lightbox-close").click();
   await page.locator("#lightbox-root").waitFor({ state: "hidden" });
+  const thumbTransformAfterClose = await page
+    .locator(".gallery-card img")
+    .first()
+    .evaluate((el) => getComputedStyle(el).transform);
   check(
-    "beUI ImageViewer：图库展开、2× 缩放、切图重置缩放与关闭正常",
-    counterInitial.trim() === "1 / 2" && zoomedIn === "true" && zoomAfterSwitch === "false",
-    `counter=${counterInitial.trim()}, zoomed=${zoomedIn}, afterSwitch=${zoomAfterSwitch}`,
+    "beUI ImageViewer：图库展开、无冲突过渡、2× 缩放平滑回退、切图重置与关闭无残留缩放",
+    counterInitial.trim() === "1 / 2" &&
+      zoomedIn === "true" &&
+      zoomAfterSwitch === "false" &&
+      thumbTransitionDuration === "0s" &&
+      clipDuringZoomOut === "visible" &&
+      clipAfterZoomOut === "hidden" &&
+      thumbTransformAfterClose === "none",
+    `counter=${counterInitial.trim()}, zoomed=${zoomedIn}, afterSwitch=${zoomAfterSwitch}, thumbDur=${thumbTransitionDuration}, clipOut=${clipDuringZoomOut}->${clipAfterZoomOut}, closeTr=${thumbTransformAfterClose}`,
   );
 
   await visit("/search?q=%E8%91%A1%E8%90%84", "搜索页");
@@ -715,6 +745,51 @@ try {
 
   await visit("/admin/gallery", "后台图库管理");
   await expectText("后台图库管理", "巡检截图");
+  const adminGalleryCardImg = await page.evaluate(() => {
+    const img = document.querySelector("#gallery-grid img");
+    return img
+      ? {
+          src: img.getAttribute("src") ?? "",
+          complete: img.complete,
+          naturalWidth: img.naturalWidth,
+        }
+      : null;
+  });
+  await page.locator('#gallery-grid button[title="预览"]').first().click();
+  await page.locator("#preview-modal[data-open]").waitFor({ state: "visible" });
+  await page.waitForFunction(
+    () => {
+      const img = document.getElementById("preview-img");
+      return Boolean(img && img.complete && img.naturalWidth > 0);
+    },
+    { timeout: 5000 },
+  );
+  const adminGalleryPreviewImg = await page.evaluate(() => {
+    const img = document.getElementById("preview-img");
+    return img
+      ? {
+          src: img.getAttribute("src") ?? "",
+          complete: img.complete,
+          naturalWidth: img.naturalWidth,
+        }
+      : null;
+  });
+  await page.keyboard.press("Escape");
+  await page.locator("#preview-modal").waitFor({ state: "hidden" });
+  check(
+    "后台图库管理：卡片与预览弹窗均可加载已上传图片",
+    Boolean(
+      adminGalleryCardImg &&
+      adminGalleryCardImg.src.startsWith("/uploads/") &&
+      adminGalleryCardImg.complete &&
+      adminGalleryCardImg.naturalWidth > 0 &&
+      adminGalleryPreviewImg &&
+      adminGalleryPreviewImg.src.startsWith("/uploads/") &&
+      adminGalleryPreviewImg.complete &&
+      adminGalleryPreviewImg.naturalWidth > 0,
+    ),
+    `card=${adminGalleryCardImg?.src}(${adminGalleryCardImg?.naturalWidth}px), preview=${adminGalleryPreviewImg?.src}(${adminGalleryPreviewImg?.naturalWidth}px)`,
+  );
   await visit("/admin/about", "后台关于管理");
   try {
     await page.waitForFunction(() => document.getElementById("about-name")?.value === "巡检站长", {
