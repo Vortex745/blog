@@ -1,0 +1,57 @@
+name: Blog deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing image tag to deploy (full commit SHA or release tag)"
+        required: true
+
+# The release workflow uses the same group; a manual deploy waits for it.
+concurrency:
+  group: blog-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy existing image
+    runs-on: blog-ci
+    timeout-minutes: 10
+    env:
+      IMAGE_TAG: ${{ inputs.tag }}
+      DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+      DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+      DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+      DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+      DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+    steps:
+      - name: Check the tag
+        run: |
+          case "$IMAGE_TAG" in
+            "") echo "IMAGE_TAG is empty"; exit 1 ;;
+            [A-Za-z0-9]*) ;;
+            *) echo "IMAGE_TAG must start with a letter or digit"; exit 1 ;;
+          esac
+          case "$IMAGE_TAG" in
+            *[!A-Za-z0-9_.-]*) echo "IMAGE_TAG contains characters that are not valid in a Docker tag"; exit 1 ;;
+          esac
+
+      - name: Deploy the image
+        run: |
+          : "${DEPLOY_HOST:?DEPLOY_HOST is not set}"
+          : "${DEPLOY_USER:?DEPLOY_USER is not set}"
+          : "${DEPLOY_SSH_KEY:?DEPLOY_SSH_KEY is not set}"
+          : "${DEPLOY_KNOWN_HOSTS:?DEPLOY_KNOWN_HOSTS is not set}"
+          umask 077
+          key="$(mktemp)"
+          known_hosts="$(mktemp)"
+          trap 'rm -f "$key" "$known_hosts"' EXIT
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$key"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$known_hosts"
+          port="${DEPLOY_PORT:-22}"
+          ssh -i "$key" -p "$port" \
+            -o IdentitiesOnly=yes \
+            -o BatchMode=yes \
+            -o ConnectTimeout=15 \
+            -o UserKnownHostsFile="$known_hosts" \
+            "$DEPLOY_USER@$DEPLOY_HOST" "deploy $IMAGE_TAG"

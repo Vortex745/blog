@@ -1,6 +1,7 @@
 node_modules/
 dist/
-.astro/
+.output/
+.turbo/
 .vercel/
 .trae/
 data/*.sqlite
@@ -25,15 +26,19 @@ repomix-output.xml
 docs/
 test-results/
 playwright-report/
-core
-core.*
+# Core-dump files, root only (a bare `core` would also exclude packages/core).
+/core
+/core.*
 *.core
 *.dmp
 *.stackdump
 ci/runner-token.txt
 ci/.runner
 # Local placeholder assets restored
-# User-uploaded images (local storage)
+# User-uploaded images (local storage): the app dir for dev/runtime, the root
+# one because vitest runs from the workspace root (upload API falls back to
+# <cwd>/public/uploads when UPLOAD_DIR is unset at module load).
+apps/web/public/uploads/
 public/uploads/
 npm-debug.log*
 yarn-debug.log*
@@ -49,6 +54,17 @@ pnpm-debug.log*
 
 # Local smoke-test artifacts
 .scratch/
+
+# verify-blog 技能的验证产物（实例数据、截图、运行记录），由技能自己清理
+verification-artifacts/
+
+# 形式化验证的构建缓存与 TLC 状态转储（spec/cfg/日志之外的中间物）
+verification/lean/.lake/
+verification/out/
+verification/states/
+verification/mutations/states/
+verification/**/*.st
+verification/**/*.fp
 
 # Auto-generated docs (not README)
 FRONTEND_MOTION_GUIDELINES.md
@@ -71,3 +87,12 @@ data/agent/
 data/oo/
 progress.md
 t1-test.png
+
+# Local dev runtime, tool state, and TLC trace artifacts
+apps/web/data/
+apps/web/.tanstack/
+.agents/
+.zcode/
+verification/**/*_TTrace_*
+/--id
+/info/

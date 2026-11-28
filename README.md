@@ -1,61 +1,61 @@
 # 子衿博客
 
-> 基于 Astro + React + Tailwind CSS 构建的个人博客，带完整后台管理
+> 基于 TanStack Start + React + Tailwind CSS 构建的个人博客，带完整后台管理
 
-![Astro](https://img.shields.io/badge/Astro-6.x-FF5D01?logo=astro&logoColor=white)
+![TanStack Start](https://img.shields.io/badge/TanStack_Start-1.x-00A97F?logoColor=white)
 ![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=white)
 ![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-4-38B2AC?logo=tailwind-css&logoColor=white)
 ![GSAP](https://img.shields.io/badge/GSAP-3.x-88CE02?logo=greensock&logoColor=white)
 
 ## 技术栈
 
-| 类别 | 技术 |
-|------|------|
-| 框架 | Astro 6 + React 19 |
-| 样式 | Tailwind CSS 4 |
-| 动画 | GSAP 3 |
-| 图标 | Lucide React |
-| 图床 | ImgBB |
-| 部署 | Docker + Node standalone |
+| 类别 | 技术                          |
+| ---- | ----------------------------- |
+| 框架 | TanStack Start 1.x + React 19 |
+| 样式 | Tailwind CSS 4                |
+| 动画 | GSAP 3                        |
+| 构建 | Vite 8 + Bun + Turborepo      |
+| 部署 | Docker + Node（srvx 运行时）  |
 
 ## 项目结构
 
 ```
-├── public/                  # 静态资源
-├── src/
-│   ├── components/          # React 组件
-│   ├── content/             # 内容集合配置
-│   ├── layouts/             # 页面布局
-│   ├── lib/                 # 工具函数
-│   ├── pages/               # 路由页面（含 API）
-│   │   ├── admin/           #   后台管理页面
-│   │   ├── api/             #   服务端 API
-│   │   └── ...              #   前台页面
-│   ├── scripts/             # 客户端脚本
-│   └── styles/              # 全局样式
-├── astro.config.mjs         # Astro 配置
-├── components.json          # shadcn/ui 配置
-├── package.json
-└── tsconfig.json
+├── apps/
+│   └── web/                 # TanStack Start 应用（SSR 页面 + server routes + admin）
+│       ├── src/
+│       │   ├── routes/      # 页面、后台与 API 路由（rss/sitemap 也是 server route）
+│       │   ├── lib/         # 服务端数据层与共享助手
+│       │   ├── scripts/     # 客户端脚本（GSAP、玻璃材质、admin 共享模块）
+│       │   └── styles/      # 全局与分页样式
+│       ├── server.mjs       # 生产入口：静态资源 + Start fetch handler（srvx）
+│       ├── vite.config.ts
+│       └── package.json
+├── packages/
+│   ├── core/                # 框架无关领域层（Drizzle、Zod、鉴权、pi runtime）
+│   └── ui/                  # 共享 React 组件（HeroOpening、GallerySort、AgentChat）
+├── Dockerfile / docker-compose.yml / Caddyfile / scripts/
+├── turbo.json / tsconfig.base.json
+├── package.json             # workspace 根
+└── README.md
 ```
 
 ## 快速开始
 
 ```bash
 # 安装依赖
-pnpm install
+bun install
 
 # 启动开发服务器
-pnpm dev
+bun run dev
 
-# 构建生产版本
-pnpm build
+# 构建生产版本（turbo → vite build，产物 apps/web/dist）
+bun run build
 
-# 预览生产构建
-pnpm preview
+# 本地跑生产入口（端口取 PORT 环境变量，缺省 3000）
+cd apps/web && PORT=4321 node server.mjs
 ```
 
-开发服务器默认跑在 `http://localhost:4321`，后台在 `http://localhost:4321/admin`。
+后台在 `/admin`。
 
 ## 功能
 
@@ -71,7 +71,7 @@ pnpm preview
 
 ### 后台
 
-- 登录认证：基于 HttpOnly Cookie 的会话管理（SameSite=Strict，按请求协议决定 Secure）
+- 登录认证：Better Auth username 登录，HttpOnly 会话 Cookie（SameSite=Strict）
 - 首页管理：Hero 文案与展示内容编辑
 - 文章管理：Markdown 编辑器 + LLM 润色
 - 项目管理：封面图上传（ImgBB 图床）
@@ -109,15 +109,21 @@ IMGBB_API_KEY="your-imgbb-key"
 GITHUB_TOKEN="optional-github-token"
 ```
 
-## AI 助手（agent 容器）
+## 访客 AI 助手
 
-访客侧 AI 助手由独立的 agent 容器承担：nanobot SDK（Python 3.12）外面包了一层自写的 HTTP/SSE bridge（`agent/bridge.py`），博客的 `/api/ai/chat` 只做限流、站内关键词检索（与站内搜索同源的合并逻辑）和 SSE 透传。零工具配置——shell、文件、联网、图像生成全部关闭，模型只依据检索到的站内内容回答。
+`/api/ai/chat` 先限流和检索站内内容，再通过博客进程内的 `pi-ai` 发起流式对话。访客助手优先使用已配置的 Gateway，否则与后台 AI 润色共用 `LLM_*`。在 `/admin/api` 保存直连配置后，两端的下一次直连请求即使用新配置，无需重启。
 
-部署前在 `.env` 里设置 `AGENT_BRIDGE_TOKEN`（博客与 agent 容器的内网共享密钥，务必强随机值）。对话会话保留在 `./data/agent` 卷内，默认 7 天清理（`AGENT_SESSION_TTL_DAYS` 可调）。agent 容器的 LLM 配置在容器创建时从 `.env` 固化，修改后台或 `.env` 的 LLM 配置后需要 `docker compose up -d agent` 重建容器生效（`restart` 不会重读环境变量）。
+检索结果优先列出访客当前浏览的页面，包含标题、简介、文章摘录或关于页资料。模型可以用 `[1]`、`[2]` 引用。前端用 `x-agent-sources` 响应头显示可点击的来源。回复和推理仍走现有 SSE 格式。访客助手不调用外部工具。
+
+成功回复后，SQLite 只保存访客原问题和助手最终回复，不存检索提示。模型最多读取最近 20 条历史消息，每个会话最多保存 40 条消息。`AGENT_SESSION_TTL_DAYS` 默认是 7，设为 0 时不清理过期会话。原侧车的 `./data/agent` 数据保留在原处，不导入 SQLite。
+
+发布新版镜像后，由站长在部署目录执行 `docker compose up -d --remove-orphans blog` 下线旧容器。上线后用真实配置检查文章总结、关于页引用和直连模型切换。若回滚，恢复包含旧侧车配置的版本和退役前备份的完整 `agent/` 源码（包括 Git 忽略的 `workspace/SOUL.md`），再执行 `docker compose up -d --build agent blog`。仅回退 Git 不会恢复该文件。不要清理 `./data/agent` 或删除新版追加的 SQLite 表。
 
 ## 后台认证配置
 
-后台必须在 `.env` 中显式设置 `ADMIN_SECRET`（会话 JWT 签名密钥），缺失或留空时后台认证直接报错拒绝工作（登录接口与服务日志会给出待添加的 `.env` 行）。生成随机密钥：
+后台登录由 Better Auth 承担：username + 密码登录，会话是 HttpOnly Cookie（SameSite=Strict，24 小时），当前 HTTP 部署下不带 `Secure` 前缀（`useSecureCookies: false`）；站点上 TLS 后把它改回 `true`，否则 `__Secure-` Cookie 会被浏览器拒收。没有注册入口，只有一个管理员。
+
+后台必须在 `.env` 中显式设置 `ADMIN_SECRET`（Better Auth 会话签名密钥），缺失或留空时后台认证直接报错拒绝工作（登录接口与服务日志会给出待添加的 `.env` 行）。生成随机密钥：
 
 ```bash
 node -e "console.log(crypto.randomBytes(48).toString('base64url'))"
@@ -129,22 +135,27 @@ node -e "console.log(crypto.randomBytes(48).toString('base64url'))"
 ADMIN_SECRET="<把上面命令输出的随机串粘贴到这里>"
 ```
 
-同时设置 `ADMIN_USERNAME`（可选，默认 `admin`）和强密码 `ADMIN_PASSWORD`（必填，没有默认值）。
-
+同时设置 `ADMIN_USERNAME`（可选，默认 `admin`）和强密码 `ADMIN_PASSWORD`（必填，没有默认值）。管理员账号在第一次后台认证请求时自动种入数据库；`.env` 里改了 `ADMIN_PASSWORD` 后重启服务即生效（启动后按新密码重写凭据哈希）。本次升级会使旧的 JWT 会话 Cookie 失效，需要重新登录一次。
 
 ## Docker 部署
 
-使用 Node 22 的多阶段镜像，在容器内构建 Astro standalone 服务，由 Nginx 提供反向代理。SQLite 原生模块在 Linux 中安装，运行镜像仅保留生产依赖，不需要额外的数据库服务。
+使用 Node 22 的多阶段镜像，在容器内构建 TanStack Start 生产包（vite build → `dist/server/server.js`，由 `apps/web/server.mjs` 在 srvx 上承载），由 Caddy 提供反向代理与自动 HTTPS。SQLite 原生模块在 Linux 中安装，运行镜像仅保留生产依赖，不需要额外的数据库服务。
 
 首次部署先从 `.env.example` 复制出 `.env`（已有文件时沿用），设置 `ADMIN_USERNAME`、`ADMIN_PASSWORD` 及需要的 AI 密钥。Compose 将 `.env` 可写挂载到容器，后台保存 AI 设置会同步修改这个文件；每次启动都会重新读取它。密钥、现有数据库和上传图片均不会打包进镜像。
 
 Linux 主机准备持久化目录，并允许容器的 `node` 用户（UID/GID 1000）读写：
 
 ```bash
-mkdir -p data data/agent public/uploads
-sudo chown -R 1000:1000 data public/uploads
+mkdir -p data data/agent apps/web/public/uploads
+sudo chown -R 1000:1000 data apps/web/public/uploads
 sudo chown 1000:1000 .env
 chmod 600 .env
+```
+
+从旧版本（Astro 单包布局）升级时，宿主机图片目录由 `./public/uploads` 变为 `./apps/web/public/uploads`，历史图片就地搬一次：
+
+```bash
+mv public/uploads/* apps/web/public/uploads/ 2>/dev/null || true
 ```
 
 Windows / Docker Desktop 可直接使用本地目录挂载，无需执行上述 Linux 权限命令。
@@ -164,25 +175,26 @@ docker compose restart blog
 docker compose down
 ```
 
-访问 `http://localhost`，后台地址为 `http://localhost/admin`。Nginx 映射宿主机的 `80` 端口，并通过 Compose 内部网络转发到 `blog:4321`；博客容器不直接映射宿主机端口。需要其他入口端口时修改 Nginx 服务的 `ports` 左侧，例如 `8080:80`。
+访问 `https://blog.zijin.online`，后台地址为 `https://blog.zijin.online/admin`。`80` 与 `443` 由独立的 `caddy` 容器承担，配置挂载自 `/root/caddy/Caddyfile`：`blog.zijin.online` 转发到 `blog:4321`，`git.zijin.online` 转发到 `gitea:3000`，`www.zijin.online` 永久跳转到主域名。Compose 不包含 Caddy 服务；博客容器只把 `4321` 绑定到宿主机回环地址，供部署脚本做健康检查，不直接对外。
 
-`nginx.conf` 支持最大 40 MB 的请求（应用仍限制单张图片为 32 MB），关闭代理缓冲以支持 AI 助手的流式回复。当前配置提供 HTTP；启用 HTTPS 时需要另行准备域名证书及 Nginx 的 443 监听配置。使用域名访问时，还需确保域名包含在 `astro.config.mjs` 的 `allowedHosts` 中，修改后重新构建镜像。
+仓库根目录的 `Caddyfile` 是这份配置的源文件：博客站点关闭了响应缓冲（`flush_interval -1`），AI 助手的流式回复会即时下发；Gitea 站点不限制请求体大小，供 Container Registry 推送镜像层。Caddy 自动申请和续期证书，证书与 ACME 账号状态保存在该容器自己的数据卷中。修改后把它同步到 `/root/caddy/Caddyfile` 并 reload。开发服务器的 allowedHosts（zijin.online / blog.zijin.online / www.zijin.online / localhost）配置在 `apps/web/vite.config.ts`，生产入口不做 Host 校验（由 Caddy 决定）。
 
 ```bash
-# 修改 Nginx 配置后，先验证再重新加载
-docker compose exec nginx nginx -t
-docker compose exec nginx nginx -s reload
+# 修改 Caddyfile 后，先同步到 /root/caddy/Caddyfile，再验证并重载
+sudo cp Caddyfile /root/caddy/Caddyfile
+docker exec caddy caddy validate --config /etc/caddy/Caddyfile
+docker exec caddy caddy reload --config /etc/caddy/Caddyfile
 ```
 
-Nginx 在博客健康检查通过后启动；单独重建博客容器后，可用 `docker compose restart nginx` 重新解析博客容器的地址。
+Caddy 是独立容器，不随 compose 启停；它依赖 `blog`、`gitea` 在 compose 网络内可达，首次启动或新增域名时需要 `80` 与 `443` 都能从公网访问，证书才能签发成功。
 
-| 宿主机路径 | 容器路径 | 用途 |
-|------|------|------|
-| `./data` | `/app/data` | SQLite 数据库及 WAL/SHM 文件 |
-| `./public/uploads` | `/app/dist/client/uploads` | 上传图片，同时由 Astro 静态服务提供访问 |
-| `./.env` | `/app/.env` | 管理员认证、AI 配置及后台设置持久化 |
+| 宿主机路径                  | 容器路径                       | 用途                                |
+| --------------------------- | ------------------------------ | ----------------------------------- |
+| `./data`                    | `/app/data`                    | SQLite 数据库及 WAL/SHM 文件        |
+| `./apps/web/public/uploads` | `/app/apps/web/public/uploads` | 上传图片，由生产入口逐请求提供访问  |
+| `./.env`                    | `/app/apps/web/.env`           | 管理员认证、AI 配置及后台设置持久化 |
 
-容器固定使用 `/app/data/blog.sqlite` 和 `/app/dist/client/uploads`，覆盖 `.env` 中的 `SQLITE_DB_PATH` 和 `UPLOAD_DIR`。如需沿用其他位置的数据，调整 Compose 的挂载源路径。备份时应同时保存数据库目录、图片目录和 `.env`；建议先停止服务再复制数据库目录。
+容器固定使用 `/app/data/blog.sqlite` 和 `/app/apps/web/public/uploads`，覆盖 `.env` 中的 `SQLITE_DB_PATH` 和 `UPLOAD_DIR`。生产入口（`apps/web/server.mjs`）把构建产物 `dist/client` 作为静态资源、`UPLOAD_DIR` 作为 /uploads 目录，运行时写入的图片文件即时可访问。如需沿用其他位置的数据，调整 Compose 的挂载源路径。备份时应同时保存数据库目录、图片目录和 `.env`；建议先停止服务再复制数据库目录。
 
 镜像通过 `/favicon.svg` 做健康检查，只检查 HTTP 服务是否响应。它以非 root 用户运行；Linux 上遇到写入权限错误时，检查上述三个挂载源的属主和权限。
 
@@ -194,39 +206,39 @@ Compose 额外运行 `openobserve`（保存并查询 compose 容器的日志）�
 ssh -L 5080:127.0.0.1:5080 <host>
 ```
 
-隧道建立后打开 `http://localhost:5080`，用上面两个变量登录。日志流按容器划分：`blog`、`agent`、`nginx`、`gitea`、`openobserve`、`fluent-bit`。保留期在 UI 的 Streams 页面按 stream 设置，建议值：
+隧道建立后打开 `http://localhost:5080`，用上面两个变量登录。日志流按容器划分：`blog`、`agent`、`caddy`、`gitea`、`openobserve`、`fluent-bit`。保留期在 UI 的 Streams 页面按 stream 设置，建议值：
 
-| stream | 保留 |
-|------|------|
-| blog | 30 天 |
-| agent | 14 天 |
-| nginx | 14 天 |
-| gitea | 7 天 |
+| stream | 保留  |
+| ------ | ----- |
+| blog   | 30 天 |
+| agent  | 14 天 |
+| caddy  | 14 天 |
+| gitea  | 7 天  |
 
 日志数据保存在宿主机 `./data/oo`。openobserve 内存上限 768m，用 `docker stats` 观察实际占用；若长期接近上限，考虑更换 VictoriaLogs 等更低开销的存储。
 
 ## Gitea 与 CI
 
-主 `docker-compose.yml` 同时部署 Gitea 28.0.0，使用独立 SQLite 和 `gitea-data` 命名卷保存仓库、配置、用户及实例密钥。博客继续使用 `www.zijin.online`；Nginx 将 `git.zijin.online` 转发到 Gitea。Runner 3.3.0 在另一台 Linux CI 主机上运行，仅连接该主机的 Docker 引擎。
+主 `docker-compose.yml` 同时部署 Gitea 28.0.0，使用独立 SQLite 和 `gitea-data` 命名卷保存仓库、配置、用户及实例密钥。博客使用 `blog.zijin.online`（`www` 永久跳转）；Caddy 把 `git.zijin.online` 转发到 Gitea 并自动签发证书。Runner 3.3.0 在另一台 Linux CI 主机上运行，仅连接该主机的 Docker 引擎。
 
 ### 初始化 Gitea
 
 1. 将 `git.zijin.online` 的 DNS A/AAAA 记录指向部署主机；只配置主机实际支持的地址。
-2. 执行 `docker compose up -d --build`，打开 `http://git.zijin.online`，完成安装向导并创建管理员。数据库选择 SQLite3，路径沿用 `/data/gitea/gitea.db`。
+2. 执行 `docker compose up -d --build`，打开 `https://git.zijin.online`，完成安装向导并创建管理员。数据库选择 SQLite3，路径沿用 `/data/gitea/gitea.db`。
 3. 新建或迁移博客仓库，在仓库设置中开启 **Actions**。实例级 Actions 已启用，但仓库需要单独开启。
 4. 提交 `.gitea/workflows/ci.yml`、`Dockerfile`、`.dockerignore` 以及 `ci/` 下的配置文件；注册 Runner 后即可运行工作流。
 
 Gitea 的公开注册已关闭，后续账号由管理员创建。SSH Git 入口为 `git.zijin.online:2222`，例如 `ssh://git@git.zijin.online:2222/<owner>/<repo>.git`，需放行对应端口。首次安装应在管理员完成初始化前限制外部访问。
 
-当前 Gitea 地址为 HTTP；公网使用前应配置 HTTPS。启用 HTTPS 时同时更新 Gitea 的 `GITEA__server__ROOT_URL` 为 `https://git.zijin.online/`、Nginx 证书配置及 CI 主机的 `GITEA_INSTANCE_URL`，保持 TLS 校验开启。Runner 和任务容器必须都能访问该地址，不能使用 `localhost` 代替。
+Gitea 通过 Caddy 提供 HTTPS，`GITEA__server__ROOT_URL` 已设为 `https://git.zijin.online/`。CI 主机的 `GITEA_INSTANCE_URL` 必须使用同一地址，保持 TLS 校验开启；Runner 和任务容器必须都能访问它，不能使用 `localhost` 代替。
 
-仅更新或启动 Gitea 可执行 `docker compose up -d gitea nginx`（Nginx 也会启动其依赖的博客服务）。健康状态查看 `docker compose ps`，日志查看 `docker compose logs -f gitea`。Gitea 数据保存在命名卷中，停机备份时同时保存该卷；不要使用 `docker compose down -v` 移除数据卷。
+仅更新或启动 Gitea 可执行 `docker compose up -d gitea`（其他服务不会自动启动；Caddy 是独立容器）。健康状态查看 `docker compose ps`，日志查看 `docker compose logs -f gitea`。Gitea 数据保存在命名卷中，停机备份时同时保存该卷；不要使用 `docker compose down -v` 移除数据卷。
 
 ### 独立 CI 主机接入
 
 CI 主机需安装兼容 Docker 29 CLI 的 Docker Engine，并能访问 Gitea、Docker Hub、docker.gitea.com、Debian 软件源、npm Registry 和 GitHub（用于拉取 `actions/checkout@v4`）。将 `ci/` 中的四个配置文件复制到该主机同一目录：
 
-- `Dockerfile`：提供 Node 22、Git、Docker CLI 和 Buildx。
+- `Dockerfile`：提供 Node 22、Git、SSH 客户端、Docker CLI 和 Buildx。
 - `Dockerfile.dockerignore`：排除任务工具镜像构建上下文中的所有本地文件。
 - `docker-compose.runner.yml`：Runner 服务、持久化卷和注册 token 文件挂载。
 - `runner-config.yml`：单任务并发、任务超时及 Docker 执行配置。
@@ -236,6 +248,8 @@ CI 主机需安装兼容 Docker 29 CLI 的 Docker Engine，并能访问 Gitea、
 ```bash
 docker build -t blog-ci:local -f Dockerfile .
 ```
+
+修改 `ci/Dockerfile` 后重新执行这条命令，下一次任务会使用新的任务镜像。
 
 在 Gitea 博客仓库的 **设置 → Actions → Runners** 中获取仓库级注册 token，通过文本编辑器将它保存为 CI 主机当前目录下的 `runner-token.txt`，并执行 `chmod 600 runner-token.txt`。不要将 token 提交到仓库；项目已忽略 `ci/runner-token.txt`，镜像构建上下文也排除了整个 `ci/`。
 
@@ -247,26 +261,139 @@ docker compose -f docker-compose.runner.yml logs -f runner
 
 默认实例地址为 `http://git.zijin.online/`。需要调整时，在 CI 主机目录的 `.env` 中设置 `GITEA_INSTANCE_URL`，然后重建 Runner 容器。这个 `.env` 属于 CI 主机，不能复制博客的密钥配置。
 
-Runner 应以 `blog-ci` 标签上线，工作流使用相同的 `runs-on` 标签。注册 token 来自文件挂载，不写在 Compose 中；`runner-data` 中的 `.runner` 同样包含凭据，需保护和备份。独立 CI 主机运行的任务可访问其 Docker socket，因此应使用仓库级 Runner，只执行可信仓库代码；不要让该主机持有博客生产数据或部署凭据。
+Runner 应以 `blog-ci` 标签上线，工作流使用相同的 `runs-on` 标签。注册 token 来自文件挂载，不写在 Compose 中；`runner-data` 中的 `.runner` 同样包含凭据，需保护和备份。独立 CI 主机运行的任务可访问其 Docker socket，因此应使用仓库级 Runner，只执行可信仓库代码。CD 需要一个部署凭据；本仓库把它限制为一把只能执行 `/usr/local/bin/blog-deploy` 的 SSH 密钥（见下文 CD 一节）。不要让该主机持有博客数据，也不要把这把密钥用于其他用途。
 
 ### 已实现的 CI 与后续集成选项
 
-工作流在 **push、pull request、手动触发** 时运行，先构建 Dockerfile 的 `test` 阶段执行 `npm test`，再构建 `runtime` 阶段执行 Astro 生产构建，并验证 `better-sqlite3` 可以加载。镜像仅保留在 CI 主机，以提交 SHA 标记，不推送镜像仓库、不更新线上博客。Runner 容量为 1，同一 ref 上的新推送会取消仍在进行的旧运行（concurrency），并会清理不再被引用的悬空镜像。
+CI 工作流在**分支 push、pull request、手动触发**时运行，先构建 Dockerfile 的 `test` 阶段执行 vitest + oxlint + oxfmt + typecheck，再构建 `runtime` 阶段执行生产构建，并验证 `better-sqlite3` 可以加载。分支和 PR 的镜像只保留在 CI 主机，以提交 SHA 标记。`v*` 标签由 CD 工作流处理：测试、构建、推送到 Gitea Container Registry，然后部署。Runner 容量为 1，同一 ref 上的新推送会取消仍在进行的旧运行（concurrency），并会清理不再被引用的悬空镜像。
 
-| 选项 | 功能与接入方式 | 状态 / 建议 |
-|------|------|------|
-| 测试、生产构建与原生依赖检查 | 每次提交和 PR 执行 Linux 容器构建 | 已提供工作流，需注册 Runner |
-| 分支保护 | 在 Gitea 设置中要求 CI 通过后才允许合并主分支 | 建议在首轮 CI 成功后开启 |
-| Docker 镜像发布 | 主分支或版本标签构建后推送到 Gitea Container Registry，以 SHA/版本号标记 | 下一步建议；配置 Registry 凭据与 HTTPS |
-| 手动部署 | 通过手动工作流选择镜像版本，经 SSH 在部署主机更新博客并重启 Nginx | 推荐首个 CD 方案；需确定 SSH 账号、目录和凭据 |
-| 主分支自动部署 | 仅可信主分支 CI 通过后发布并部署，PR 只做 CI | 手动部署稳定后接入 |
-| 健康验证与回滚 | 部署后验证 HTTP、后台和上传；失败时恢复之前的镜像版本 | 与 CD 一起实现；数据库恢复需另行设计 |
-| 备份 | 定时备份博客数据库、上传、配置以及 Gitea 数据卷 | 需确定保存位置、保留天数及恢复流程 |
-| 通知 | 构建失败或部署结果通过 Webhook 通知飞书、邮件等 | 需选择渠道；凭据放 Gitea Actions Secrets |
-| 缓存与清理 | 复用 Docker 构建缓存，定期按保留策略清理 CI 镜像 | 构建复用本地层缓存，每次运行后清理悬空镜像；标记镜像的保留策略待定 |
-| 依赖与镜像扫描 | 定时检查 npm 依赖、容器漏洞及版本升级 | 可后续引入扫描工具及阻断标准 |
+| 选项                         | 功能与接入方式                                                          | 状态 / 建议                                                   |
+| ---------------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------- |
+| 测试、生产构建与原生依赖检查 | 分支和 PR 执行 Linux 容器构建                                           | 已提供工作流，需注册 Runner                                   |
+| 分支保护                     | 在 Gitea 设置中要求 CI 通过后才允许合并主分支                           | 建议在首轮 CI 成功后开启                                      |
+| Docker 镜像发布              | `v*` 标签测试、构建后推送到 Gitea Container Registry，以 SHA/版本号标记 | 已实现，见 CD 一节                                            |
+| 手动部署                     | 手动工作流选择已有镜像标签，经受限 SSH 在部署主机更新博客               | 已实现，见 CD 一节                                            |
+| 标签自动部署                 | 推送 `v*` 标签后自动发布并部署                                          | 已实现                                                        |
+| 主分支自动部署               | 每次合并主分支后自动发布并部署                                          | 待启用：先验证标签发布，再在 `cd.yml` 加入 `branches: [main]` |
+| 健康验证与回滚               | 部署后验证容器健康与 HTTP，失败时恢复上一个镜像                         | 已实现；SQLite 数据不回滚                                     |
+| 备份                         | 定时备份博客数据库、上传、配置以及 Gitea 数据卷                         | 待做：需确定保存位置、保留天数及恢复流程                      |
+| 通知                         | 构建失败或部署结果通过 Webhook 通知飞书、邮件等                         | 待做：需选择渠道，凭据放 Gitea Actions Secrets                |
+| 缓存与清理                   | 复用 Docker 构建缓存，清理悬空镜像                                      | 部分实现；Gitea 镜像保留策略待配置                            |
+| 依赖与镜像扫描               | 定时检查 npm 依赖、容器漏洞及版本升级                                   | 待做：需引入扫描工具及阻断标准                                |
 
-本项目暂无独立 lint/typecheck 命令，未将它们作为现有 CI 检查。新工具需明确规则及通过标准后再接入。仓库使用 SQLite，无需给工作流另外启动数据库服务；CI 不读取博客 `.env`，也不调用真实 AI API。
+CI 在 Dockerfile 的 `test` 阶段运行 lint、格式检查、测试和类型检查，仓库使用 SQLite，工作流不需要额外的数据库服务；CI 不读取博客 `.env`，也不调用真实 AI API。
+
+### CD：标签发布与部署
+
+CD 只在 Gitea 仓库运行。推送 GitHub 远端不会触发它。
+
+发布流程：
+
+1. 推送 `v*` 标签。
+2. CI 主机运行测试和生产构建，把镜像推送到 Gitea Container Registry，标签是完整提交 SHA 和版本号。
+3. CI 主机通过受限 SSH 调用博客主机的 `blog-deploy`。
+4. 博客主机拉取镜像，切换 `blog` 容器，等待健康检查。失败时切回上一次的镜像。
+
+| 文件                          | 作用                                                      |
+| ----------------------------- | --------------------------------------------------------- |
+| `.gitea/workflows/cd.yml`     | `v*` 标签：测试、构建、推送、部署                         |
+| `.gitea/workflows/deploy.yml` | 手动部署已有镜像标签                                      |
+| `scripts/blog-deploy.sh`      | 博客主机上的部署脚本，安装为 `/usr/local/bin/blog-deploy` |
+
+#### 前置条件
+
+1. `git.zijin.online` 解析到部署主机并提供 HTTPS。本方案使用 HTTPS，不把 Registry 配置为 insecure registry。同时把 Gitea 的 `GITEA__server__ROOT_URL` 改成 `https://git.zijin.online/`，否则 Registry 的认证地址会指向 HTTP。自签证书需要让 CI 主机和部署主机的 Docker 信任该 CA。
+2. `Caddyfile` 把 `git.zijin.online` 直接反代到 Gitea，并自动附带 `X-Forwarded-Proto`；Gitea 站点不限制请求体大小，足够推送镜像层。`80` 与 `443` 必须由独立的 `caddy` 容器占用。
+3. 在 Gitea 创建一个有包写权限的个人访问令牌。内置的 `GITEA_TOKEN` 不能推送包。
+4. 部署主机上的账号能读取 compose 目录和 `.env`，并属于 `docker` 组。
+
+先验证 Gitea 和 Registry 可达：
+
+```bash
+curl -fsS https://git.zijin.online/api/healthz
+curl -i https://git.zijin.online/v2/
+```
+
+第二条应返回 `401` 和 `Www-Authenticate` 头。返回 502、404 或 Caddy 默认页说明 Gitea 还没接上。
+
+#### 仓库 Secrets
+
+在 Gitea 仓库的 **设置 → Actions → Secrets** 添加：
+
+| 名称                 | 内容                                                                      |
+| -------------------- | ------------------------------------------------------------------------- |
+| `REGISTRY_USER`      | 令牌所属的 Gitea 用户名                                                   |
+| `REGISTRY_TOKEN`     | 有包写权限的个人访问令牌                                                  |
+| `DEPLOY_HOST`        | 博客主机地址                                                              |
+| `DEPLOY_USER`        | 受限部署账号                                                              |
+| `DEPLOY_SSH_KEY`     | 部署私钥                                                                  |
+| `DEPLOY_KNOWN_HOSTS` | 博客主机的 SSH 主机公钥，用 `ssh-keyscan -p <port> <host>` 生成并核对指纹 |
+| `DEPLOY_PORT`        | SSH 端口，可留空，默认 22                                                 |
+
+#### 部署主机
+
+安装脚本，创建状态目录和配置文件：
+
+```bash
+sudo install -m 755 scripts/blog-deploy.sh /usr/local/bin/blog-deploy
+sudo install -d -o <deploy-user> -g "$(id -gn <deploy-user>)" /var/lib/blog-deploy
+sudo install -m 644 /dev/null /etc/blog-deploy.env
+```
+
+`/etc/blog-deploy.env`：
+
+```bash
+COMPOSE_DIR=/srv/blog
+IMAGE_REPO=git.zijin.online/<owner>/<repo>
+STATE_DIR=/var/lib/blog-deploy
+HEALTH_URLS="http://127.0.0.1:4321/favicon.svg http://127.0.0.1:4321/admin"
+# 健康检查直接访问 blog 容器的回环端口，不经过 Caddy。
+# 只有 compose 用 -p 指定过项目名时才需要下一行。
+# COMPOSE_PROJECT_NAME=blog
+```
+
+`IMAGE_REPO` 必须与工作流生成的镜像名一致，全部小写。用部署账号登录 Registry，只读令牌即可，并确认主机有 `curl` 和 `flock`：
+
+```bash
+sudo -u <deploy-user> docker login git.zijin.online
+```
+
+在可信机器上生成一把专用密钥，不设口令。私钥放进 `DEPLOY_SSH_KEY`，公钥写进部署账号的 `~/.ssh/authorized_keys`：
+
+```bash
+ssh-keygen -t ed25519 -C gitea-cd -f ./gitea-cd -N ''
+```
+
+用 `restrict` 和强制命令限制这把钥匙的用途：
+
+```text
+restrict,command="/usr/local/bin/blog-deploy" ssh-ed25519 AAAA... gitea-cd
+```
+
+脚本只接受 `deploy <tag>` 和 `rollback`。它把拉取的镜像重标为 compose 使用的 `changye-blog:local`，所以主机重启或之后手动执行 `docker compose up -d` 仍会使用已部署的版本。切换前脚本保存当前镜像 ID；健康检查失败时自动切回。成功后状态写入 `/var/lib/blog-deploy/current`，回滚镜像标记为 `blog-deploy:rollback`。
+
+不要在部署主机上执行 `docker compose up -d --build blog`，它会用本地构建覆盖 `changye-blog:local`，相当于绕过 CD。需要回退时用部署工作流或 `blog-deploy rollback`。
+
+在部署主机应用本仓库的 `docker-compose.yml`。发布新版博客镜像后，运行 `docker compose up -d --remove-orphans blog`，下线旧 `agent` 容器并保留宿主机的 `./data/agent`。CD 仍只切换 `blog` 容器。修改 `Caddyfile` 后，将它同步到 `/root/caddy/Caddyfile`，再运行 `docker exec caddy caddy reload --config /etc/caddy/Caddyfile`。
+
+#### 发布与回滚
+
+```bash
+git tag v1.2.3
+git push origin v1.2.3
+```
+
+在 Gitea 的 Actions 页面查看运行结果。手动部署或回滚使用 **Actions → Blog deploy → Run workflow**，填入已有镜像标签，通常是完整提交 SHA 或 `v1.2.3`。也可以在部署主机执行：
+
+```bash
+sudo -u <deploy-user> blog-deploy rollback
+```
+
+在 Gitea 中给镜像设置保留策略，例如只保留最近 10 个版本。部署主机会保留本地回滚镜像，不要频繁清理未使用的镜像。
+
+SQLite 数据不随镜像回滚。改变表结构或写入不可逆数据的版本，发布前备份 `data/blog.sqlite`、上传目录和 `.env`。
+
+主分支自动部署默认关闭。标签发布稳定后，在 `cd.yml` 的 `on.push` 下加入 `branches: [main]`，每次合并都会运行同一套测试并直接部署。数据库变更不可逆时不要开启。
 
 参考：[Gitea Docker 安装](https://docs.gitea.com/installation/install-with-docker)、[Actions 快速开始](https://docs.gitea.com/usage/actions/quickstart)、[Runner Docker 安装](https://docs.gitea.com/runner/installation/docker/)。
 
