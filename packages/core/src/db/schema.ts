@@ -1,9 +1,9 @@
 import { sql } from "drizzle-orm";
 import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
-// Drizzle definitions of the 5 content tables. Column keys match the database
+// Drizzle definitions of the 4 content tables. Column keys match the database
 // column names one-to-one so raw rows stay assignable to the ArticleRow /
-// ProjectRow / AboutRow / HomeRow / GalleryRow types used by the row→domain
+// ProjectRow / AboutRow / GalleryRow types used by the row→domain
 // mappers in content-store.ts. The DDL produced here must stay identical to
 // the bundled statements in db/ensure-schema.ts — same names, same defaults,
 // tags/philosophy/skills as JSON text, dates as text.
@@ -41,17 +41,6 @@ export const adminAbout = sqliteTable("admin_about", {
   description: text("description").notNull().default(""),
   philosophy: text("philosophy").notNull().default("[]"),
   skills: text("skills").notNull().default("[]"),
-  updated_at: text("updated_at"),
-});
-
-export const adminHome = sqliteTable("admin_home", {
-  id: text("id").primaryKey(),
-  generated_date: text("generated_date").notNull().default(""),
-  guidance: text("guidance").notNull().default(""),
-  hero_title: text("hero_title").notNull().default(""),
-  hero_lead: text("hero_lead").notNull().default(""),
-  quote_text: text("quote_text").notNull().default(""),
-  quote_author: text("quote_author").notNull().default(""),
   updated_at: text("updated_at"),
 });
 
@@ -151,6 +140,30 @@ export const verification = sqliteTable(
       .notNull(),
   },
   (table) => [index("verification_identifier_idx").on(table.identifier)],
+);
+
+export const visitorChatSessions = sqliteTable(
+  "visitor_chat_sessions",
+  {
+    id: text("id").primaryKey(),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (table) => [index("visitor_chat_sessions_updated_idx").on(table.updatedAt)],
+);
+
+export const visitorChatMessages = sqliteTable(
+  "visitor_chat_messages",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    sessionId: text("session_id")
+      .notNull()
+      .references(() => visitorChatSessions.id, { onDelete: "cascade" }),
+    role: text("role", { enum: ["user", "assistant"] }).notNull(),
+    content: text("content").notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [index("visitor_chat_messages_session_idx").on(table.sessionId, table.id)],
 );
 
 export const authTables = { user, session, account, verification };

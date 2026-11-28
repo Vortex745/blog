@@ -6,7 +6,7 @@ import { confirmDialog, toastManager } from "@blog/ui";
 import { Alert, AlertDescription } from "@blog/ui/ui/alert";
 import { Badge } from "@blog/ui/ui/badge";
 import { Button } from "@blog/ui/ui/button";
-import { Card, CardAction, CardFooter, CardHeader, CardPanel, CardTitle } from "@blog/ui/ui/card";
+import { Card, CardFooter, CardHeader, CardPanel, CardTitle } from "@blog/ui/ui/card";
 import {
   Dialog,
   DialogDescription,
@@ -18,7 +18,6 @@ import {
 } from "@blog/ui/ui/dialog";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@blog/ui/ui/empty";
 import { Field, FieldDescription, FieldLabel } from "@blog/ui/ui/field";
-import { Frame, FramePanel } from "@blog/ui/ui/frame";
 import { Input } from "@blog/ui/ui/input";
 import {
   Progress,
@@ -28,7 +27,7 @@ import {
   ProgressValue,
 } from "@blog/ui/ui/progress";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@blog/ui/ui/tabs";
-import { EyeIcon, ImagesIcon, Link2Icon, Trash2Icon, UploadIcon } from "lucide-react";
+import { EyeIcon, ImagesIcon, Link2Icon, Trash2Icon, UploadIcon } from "@blog/ui/icons";
 import { useRef, useState } from "react";
 import { buildHead } from "../../lib/seo";
 import { uploadImageWithProgress, validateImageUrl } from "../../scripts/admin-upload";
@@ -340,12 +339,9 @@ function AdminGalleryPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-1">
-        <h1 className="font-heading text-2xl font-semibold tracking-tight text-foreground">
-          图库管理
-        </h1>
-        <p className="text-muted-foreground text-sm">管理图片资源，支持本地上传和图床链接导入。</p>
-      </div>
+      <h1 className="font-heading text-2xl font-semibold tracking-tight text-foreground">
+        图库管理
+      </h1>
 
       {/* Upload Section */}
       <Card>
@@ -366,55 +362,51 @@ function AdminGalleryPage() {
             </TabsList>
 
             <TabsPanel value="local" className="mt-4 flex flex-col gap-4">
-              <Frame className={dragOver ? "ring-2 ring-ring" : undefined}>
-                <FramePanel
-                  id="drop-zone"
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => fileInputRef.current?.click()}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter" || event.key === " ") {
-                      event.preventDefault();
-                      fileInputRef.current?.click();
-                    }
-                  }}
-                  onDragOver={(event) => {
+              <div
+                id="drop-zone"
+                role="button"
+                tabIndex={0}
+                onClick={() => fileInputRef.current?.click()}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" || event.key === " ") {
                     event.preventDefault();
-                    setDragOver(true);
+                    fileInputRef.current?.click();
+                  }
+                }}
+                onDragOver={(event) => {
+                  event.preventDefault();
+                  setDragOver(true);
+                }}
+                onDragLeave={() => setDragOver(false)}
+                onDrop={(event) => {
+                  event.preventDefault();
+                  setDragOver(false);
+                  const files = Array.from(event.dataTransfer.files || []).filter((f) =>
+                    f.type.startsWith("image/"),
+                  );
+                  handleLocalFiles(files);
+                }}
+                className={`flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border border-dashed py-10 text-center transition-colors hover:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                  dragOver ? "border-ring bg-accent/40" : ""
+                }`}
+              >
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  id="local-file-input"
+                  accept="image/jpeg,image/png,image/gif,image/webp,image/bmp,image/tiff"
+                  multiple
+                  className="sr-only"
+                  onChange={(event) => {
+                    const files = Array.from(event.target.files || []);
+                    if (files.length > 0) handleLocalFiles(files);
+                    event.target.value = "";
                   }}
-                  onDragLeave={() => setDragOver(false)}
-                  onDrop={(event) => {
-                    event.preventDefault();
-                    setDragOver(false);
-                    const files = Array.from(event.dataTransfer.files || []).filter((f) =>
-                      f.type.startsWith("image/"),
-                    );
-                    handleLocalFiles(files);
-                  }}
-                  className="flex cursor-pointer flex-col items-center justify-center gap-2 border-dashed py-10 text-center"
-                >
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    id="local-file-input"
-                    accept="image/jpeg,image/png,image/gif,image/webp,image/bmp,image/tiff"
-                    multiple
-                    className="sr-only"
-                    onChange={(event) => {
-                      const files = Array.from(event.target.files || []);
-                      if (files.length > 0) handleLocalFiles(files);
-                      event.target.value = "";
-                    }}
-                  />
-                  <UploadIcon className="size-8 text-muted-foreground" />
-                  <span className="font-medium text-sm text-foreground">
-                    点击或拖拽图片到此处选择
-                  </span>
-                  <span className="text-muted-foreground text-xs">
-                    选择后填写图片名称并确认上传，单张最大 32MB
-                  </span>
-                </FramePanel>
-              </Frame>
+                />
+                <UploadIcon className="size-7 text-muted-foreground" />
+                <span className="font-medium text-sm text-foreground">点击或拖拽图片到此处</span>
+                <span className="text-muted-foreground text-xs">单张最大 32MB</span>
+              </div>
 
               {uploadProgress.length > 0 && (
                 <div id="upload-progress-list" className="flex flex-col gap-2">
@@ -476,33 +468,34 @@ function AdminGalleryPage() {
               </Field>
 
               {urlPreviewSrc && (
-                <Frame id="url-import-preview">
-                  <FramePanel className="flex flex-wrap items-center justify-between gap-4 p-4">
-                    <div className="flex items-center gap-3">
-                      <img
-                        id="url-import-img"
-                        src={urlPreviewSrc}
-                        alt="预览"
-                        className="size-16 rounded-lg border object-cover"
-                      />
-                      <Badge
-                        id="url-import-status"
-                        variant={urlValid ? "success" : urlValidating ? "secondary" : "error"}
-                      >
-                        {urlBadgeText || "验证中..."}
-                      </Badge>
-                    </div>
-                    <Button
-                      type="button"
-                      id="btn-confirm-import"
-                      size="sm"
-                      disabled={!urlValid}
-                      onClick={() => void handleConfirmUrlImport()}
+                <div
+                  id="url-import-preview"
+                  className="flex flex-wrap items-center justify-between gap-4 rounded-xl border p-4"
+                >
+                  <div className="flex items-center gap-3">
+                    <img
+                      id="url-import-img"
+                      src={urlPreviewSrc}
+                      alt="预览"
+                      className="size-16 rounded-lg border object-cover"
+                    />
+                    <Badge
+                      id="url-import-status"
+                      variant={urlValid ? "success" : urlValidating ? "secondary" : "error"}
                     >
-                      确认导入
-                    </Button>
-                  </FramePanel>
-                </Frame>
+                      {urlBadgeText || "验证中..."}
+                    </Badge>
+                  </div>
+                  <Button
+                    type="button"
+                    id="btn-confirm-import"
+                    size="sm"
+                    disabled={!urlValid}
+                    onClick={() => void handleConfirmUrlImport()}
+                  >
+                    确认导入
+                  </Button>
+                </div>
               )}
 
               {urlStatus && (
@@ -516,18 +509,18 @@ function AdminGalleryPage() {
       </Card>
 
       {/* Gallery List */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">图片列表</CardTitle>
-          <CardAction>
-            <Badge id="image-count" variant="secondary">
-              {gallery.length} 张图片
-            </Badge>
-          </CardAction>
-        </CardHeader>
+      <section className="flex flex-col gap-4">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="font-heading text-base font-semibold tracking-tight text-foreground">
+            图片列表
+          </h2>
+          <Badge id="image-count" variant="secondary">
+            {gallery.length} 张图片
+          </Badge>
+        </div>
 
-        <CardPanel>
-          {gallery.length === 0 ? (
+        {gallery.length === 0 ? (
+          <div className="rounded-2xl border bg-card py-12">
             <Empty>
               <EmptyMedia variant="icon">
                 <ImagesIcon />
@@ -537,62 +530,62 @@ function AdminGalleryPage() {
                 <EmptyDescription>使用上方上传功能添加本地图片或导入图床链接。</EmptyDescription>
               </EmptyHeader>
             </Empty>
-          ) : (
-            <div
-              id="gallery-grid"
-              className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
-            >
-              {gallery.map((img, index) => {
-                const title = normalizeTitle(img.title, stripFileExtension(img.name));
-                const fileLabel = img.filename || img.name || title;
-                return (
-                  <Card key={img.id ?? `${title}-${index}`} className="overflow-hidden">
-                    <div className="aspect-[4/3] w-full overflow-hidden border-b bg-muted/40">
-                      <img
-                        src={img.url}
-                        alt={title}
-                        loading="lazy"
-                        className="size-full object-cover"
-                      />
+          </div>
+        ) : (
+          <div
+            id="gallery-grid"
+            className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
+          >
+            {gallery.map((img, index) => {
+              const title = normalizeTitle(img.title, stripFileExtension(img.name));
+              const fileLabel = img.filename || img.name || title;
+              return (
+                <Card key={img.id ?? `${title}-${index}`} className="overflow-hidden">
+                  <div className="aspect-[4/3] w-full overflow-hidden border-b bg-muted/40">
+                    <img
+                      src={img.url}
+                      alt={title}
+                      loading="lazy"
+                      className="size-full object-cover"
+                    />
+                  </div>
+                  <CardPanel className="flex flex-col gap-1 p-3">
+                    <div className="truncate font-medium text-sm text-foreground" title={title}>
+                      {title}
                     </div>
-                    <CardPanel className="flex flex-col gap-1 p-3">
-                      <div className="truncate font-medium text-sm text-foreground" title={title}>
-                        {title}
-                      </div>
-                      <div className="truncate text-muted-foreground text-xs">
-                        {fileLabel} · {formatFileSize(img.size)}
-                      </div>
-                    </CardPanel>
-                    <CardFooter className="justify-end gap-1.5 border-t px-3 py-2">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="icon-xs"
-                        aria-label={`预览 ${title}`}
-                        title="预览"
-                        onClick={() => setPreviewItem(img)}
-                      >
-                        <EyeIcon className="size-3.5" />
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="destructive-outline"
-                        size="icon-xs"
-                        data-action="delete"
-                        aria-label={`删除 ${title}`}
-                        title="删除"
-                        onClick={() => void handleDelete(index)}
-                      >
-                        <Trash2Icon className="size-3.5" />
-                      </Button>
-                    </CardFooter>
-                  </Card>
-                );
-              })}
-            </div>
-          )}
-        </CardPanel>
-      </Card>
+                    <div className="truncate text-muted-foreground text-xs">
+                      {fileLabel} · {formatFileSize(img.size)}
+                    </div>
+                  </CardPanel>
+                  <CardFooter className="justify-end gap-1.5 border-t px-3 py-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon-xs"
+                      aria-label={`预览 ${title}`}
+                      title="预览"
+                      onClick={() => setPreviewItem(img)}
+                    >
+                      <EyeIcon className="size-3.5" />
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="destructive-outline"
+                      size="icon-xs"
+                      data-action="delete"
+                      aria-label={`删除 ${title}`}
+                      title="删除"
+                      onClick={() => void handleDelete(index)}
+                    >
+                      <Trash2Icon className="size-3.5" />
+                    </Button>
+                  </CardFooter>
+                </Card>
+              );
+            })}
+          </div>
+        )}
+      </section>
 
       {/* Preview Dialog */}
       <Dialog

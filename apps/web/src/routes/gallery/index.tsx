@@ -1,17 +1,21 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { GallerySort } from "@blog/ui";
+import {
+  ImageViewer,
+  ImageViewerCaption,
+  ImageViewerClose,
+  ImageViewerContent,
+  ImageViewerCounter,
+  ImageViewerGallery,
+  ImageViewerNext,
+  ImageViewerPrevious,
+  ImageViewerThumbnail,
+  type LightboxImage,
+} from "@blog/ui/motion/image-viewer";
 import { Button } from "@blog/ui/ui/button";
 import { Card, CardPanel } from "@blog/ui/ui/card";
-import {
-  Dialog,
-  DialogFooter,
-  DialogHeader,
-  DialogPanel,
-  DialogPopup,
-  DialogTitle,
-} from "@blog/ui/ui/dialog";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@blog/ui/ui/empty";
-import { ChevronLeftIcon, ChevronRightIcon, DownloadIcon, ImagesIcon, XIcon } from "lucide-react";
+import { DownloadIcon, ImagesIcon } from "@blog/ui/icons";
 import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
 import { buildHead } from "../../lib/seo";
 import { getGalleryPayload } from "../../lib/server/data";
@@ -156,7 +160,7 @@ function GalleryPage() {
     getOverlaySnapshot,
     getOverlayServerSnapshot,
   );
-  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+  const [activeImageId, setActiveImageId] = useState<string | null>(null);
   const [downloading, setDownloading] = useState(false);
 
   const images = useMemo(
@@ -178,6 +182,22 @@ function GalleryPage() {
       return getTimestamp(b) - getTimestamp(a);
     });
   }, [images, sortMode]);
+
+  const viewerImages: LightboxImage[] = useMemo(
+    () =>
+      sorted.map((img, idx) => ({
+        id: String(img.id || img.url || idx),
+        src: img.url,
+        alt: displayTitle(img),
+        caption: displayTitle(img),
+      })),
+    [sorted],
+  );
+
+  const currentLightboxImage = useMemo(() => {
+    if (!activeImageId) return undefined;
+    return sorted.find((img, idx) => String(img.id || img.url || idx) === activeImageId);
+  }, [activeImageId, sorted]);
 
   const bumpDownloadCount = useCallback((img: GalleryImage | undefined) => {
     if (!img) return;
@@ -215,168 +235,114 @@ function GalleryPage() {
     }
   }
 
-  const lightboxOpen = lightboxIndex !== null && lightboxIndex < sorted.length;
-  const currentLightboxImage = lightboxOpen ? sorted[lightboxIndex!] : undefined;
-
-  const goNext = useCallback(() => {
-    setLightboxIndex((index) => {
-      if (index === null || sorted.length < 1) return index;
-      return (index + 1) % sorted.length;
-    });
-  }, [sorted.length]);
-
-  const goPrev = useCallback(() => {
-    setLightboxIndex((index) => {
-      if (index === null || sorted.length < 1) return index;
-      return (index - 1 + sorted.length) % sorted.length;
-    });
-  }, [sorted.length]);
-
-  const closeLightbox = useCallback(() => {
-    setLightboxIndex(null);
-  }, []);
-
   return (
-    <div className="mx-auto flex max-w-6xl flex-col gap-8 px-4 py-10 sm:px-6 lg:py-14">
-      <header className="flex flex-wrap items-center justify-between gap-4">
-        <h1 className="font-heading text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
-          图库展示
-        </h1>
-        <GallerySort
-          onValueChange={(value) => {
-            setSortMode(value === "downloads" ? "downloads" : "latest");
-          }}
-        />
-      </header>
+    <div className="flex flex-col gap-4">
+      <Card>
+        <CardPanel className="flex flex-wrap items-center justify-between gap-4 p-5 sm:p-6">
+          <h1 className="font-heading text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
+            图库展示
+          </h1>
+          <GallerySort
+            onValueChange={(value) => {
+              setSortMode(value === "downloads" ? "downloads" : "latest");
+            }}
+          />
+        </CardPanel>
+      </Card>
 
       {sorted.length === 0 ? (
-        <Empty id="empty-initial">
-          <EmptyMedia variant="icon">
-            <ImagesIcon />
-          </EmptyMedia>
-          <EmptyHeader>
-            <EmptyTitle>暂无图片</EmptyTitle>
-            <EmptyDescription>请在后台图库管理中上传图片。</EmptyDescription>
-          </EmptyHeader>
-        </Empty>
+        <Card>
+          <CardPanel className="py-10">
+            <Empty id="empty-initial">
+              <EmptyMedia variant="icon">
+                <ImagesIcon />
+              </EmptyMedia>
+              <EmptyHeader>
+                <EmptyTitle>暂无图片</EmptyTitle>
+                <EmptyDescription>请在后台图库管理中上传图片。</EmptyDescription>
+              </EmptyHeader>
+            </Empty>
+          </CardPanel>
+        </Card>
       ) : (
-        <div
-          id="gallery-grid"
-          className={
-            sorted.length === 1
-              ? "grid max-w-md grid-cols-1 gap-4"
-              : "grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
-          }
+        <ImageViewer
+          images={viewerImages}
+          value={activeImageId}
+          onValueChange={setActiveImageId}
+          label="图库展示"
         >
-          {sorted.map((img, idx) => {
-            const title = displayTitle(img);
-            return (
-              <Card
-                key={img.id || img.url}
-                data-index={idx}
-                className="group overflow-hidden transition-colors hover:border-ring/40"
-              >
-                <button
-                  type="button"
-                  aria-label={`查看 ${title}`}
-                  onClick={() => setLightboxIndex(idx)}
-                  className="gallery-card flex w-full cursor-pointer flex-col text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <div className="aspect-[4/3] w-full overflow-hidden border-b bg-muted/40">
-                    <img
-                      src={img.url}
-                      alt={title}
-                      loading="lazy"
-                      decoding="async"
-                      className="size-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
-                    />
-                  </div>
-                  <CardPanel className="p-3.5">
-                    <span className="block truncate font-medium text-sm text-foreground">
-                      {title}
-                    </span>
-                  </CardPanel>
-                </button>
-              </Card>
-            );
-          })}
-        </div>
-      )}
-
-      <Dialog
-        open={lightboxOpen}
-        onOpenChange={(open) => {
-          if (!open) closeLightbox();
-        }}
-      >
-        <DialogPopup
-          id="lightbox-root"
-          className="max-w-4xl"
-          showCloseButton={false}
-          onKeyDown={(event) => {
-            if (event.key === "ArrowRight") {
-              event.preventDefault();
-              goNext();
-            } else if (event.key === "ArrowLeft") {
-              event.preventDefault();
-              goPrev();
+          <ImageViewerGallery
+            id="gallery-grid"
+            className={
+              sorted.length === 1 ? "grid max-w-md grid-cols-1 gap-4" : "grid gap-4 sm:grid-cols-2"
             }
-          }}
-        >
-          <DialogHeader className="flex flex-row items-center justify-between gap-4">
-            <DialogTitle id="lightbox-title" className="truncate text-base">
-              {currentLightboxImage ? displayTitle(currentLightboxImage) : ""}
-            </DialogTitle>
-            <div className="flex items-center gap-1.5">
-              <Button
-                id="lightbox-download"
-                type="button"
-                variant="outline"
-                size="icon-sm"
-                aria-label="下载当前图片"
-                loading={downloading}
-                onClick={() => void downloadImage(currentLightboxImage)}
-              >
-                <DownloadIcon className="size-4" />
-              </Button>
-              <Button
-                id="lightbox-close"
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                aria-label="关闭"
-                onClick={closeLightbox}
-              >
-                <XIcon className="size-4" />
-              </Button>
-            </div>
-          </DialogHeader>
+          >
+            {sorted.map((img, idx) => {
+              const title = displayTitle(img);
+              const imageId = String(img.id || img.url || idx);
+              return (
+                <Card
+                  key={imageId}
+                  data-index={idx}
+                  className="group overflow-hidden transition-colors hover:border-ring/40"
+                >
+                  <ImageViewerThumbnail
+                    imageId={imageId}
+                    frameClassName="aspect-[4/3] w-full border-b bg-muted/40"
+                    imageClassName="size-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+                    className="gallery-card flex w-full cursor-pointer flex-col rounded-none bg-transparent text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-0"
+                  >
+                    <CardPanel className="w-full p-3.5">
+                      <span className="block truncate font-medium text-sm text-foreground">
+                        {title}
+                      </span>
+                    </CardPanel>
+                  </ImageViewerThumbnail>
+                </Card>
+              );
+            })}
+          </ImageViewerGallery>
 
-          <DialogPanel>
-            {currentLightboxImage && (
-              <img
-                id="lightbox-image"
-                src={currentLightboxImage.url}
-                alt={displayTitle(currentLightboxImage)}
-                className="max-h-[68vh] w-full rounded-xl object-contain"
-              />
+          <ImageViewerContent
+            id="lightbox-root"
+            header={
+              <>
+                <ImageViewerCounter id="lightbox-counter" className="text-white/80" />
+                <div className="flex items-center gap-2">
+                  <Button
+                    id="lightbox-download"
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label="下载当前图片"
+                    loading={downloading}
+                    onClick={() => void downloadImage(currentLightboxImage)}
+                    className="size-10 rounded-full bg-white/10 text-white hover:bg-white/20 hover:text-white before:rounded-full focus-visible:ring-white"
+                  >
+                    <DownloadIcon className="size-4.5" />
+                  </Button>
+                  <ImageViewerClose id="lightbox-close" />
+                </div>
+              </>
+            }
+          >
+            {sorted.length > 1 ? (
+              <ImageViewerPrevious id="lightbox-prev" />
+            ) : (
+              <span className="size-10 shrink-0" aria-hidden="true" />
             )}
-          </DialogPanel>
-
-          {sorted.length > 1 && (
-            <DialogFooter className="justify-between">
-              <Button id="lightbox-prev" type="button" variant="outline" size="sm" onClick={goPrev}>
-                <ChevronLeftIcon />
-                <span>上一张</span>
-              </Button>
-              <Button id="lightbox-next" type="button" variant="outline" size="sm" onClick={goNext}>
-                <span>下一张</span>
-                <ChevronRightIcon />
-              </Button>
-            </DialogFooter>
-          )}
-        </DialogPopup>
-      </Dialog>
+            <ImageViewerCaption
+              id="lightbox-title"
+              className="min-w-0 flex-1 truncate px-2 text-center font-medium text-sm text-white"
+            />
+            {sorted.length > 1 ? (
+              <ImageViewerNext id="lightbox-next" />
+            ) : (
+              <span className="size-10 shrink-0" aria-hidden="true" />
+            )}
+          </ImageViewerContent>
+        </ImageViewer>
+      )}
     </div>
   );
 }

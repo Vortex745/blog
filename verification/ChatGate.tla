@@ -1,34 +1,35 @@
 ----------------------------- MODULE ChatGate -----------------------------
-\* 博客访客聊天门控 + bridge 运行生命周期 —— 设计级 TLA+ 模型。
+\* 博客访客聊天门控与 Pi 流式会话生命周期：设计级 TLA+ 模型。
 \*
-\* 代码对照（每个动作 = 代码里一个不可分的步骤）：
-\*   VisitorSends      apps/web/src/routes/api/ai/chat.ts:51-61   限流在 body 解析之前
-\*                     packages/core/src/rate-limit.ts:47-67      check() 先记录后判定（被拒也计数）
-\*   ValidateRejects   apps/web/src/routes/api/ai/chat.ts:63-81   校验失败返回 400，本次尝试已计数
-\*   Forward           apps/web/src/routes/api/ai/chat.ts:85-103  组装检索上下文后 fetch bridge，
-\*                     AbortSignal.any([请求信号, 300s 超时]) 把访客断连传下去
-\*   ClientAborts      chat.ts:102 + agent/bridge.py:250-252      访客断连 -> fetch abort -> finally run.aclose()
-\*   Delta/RunDone/RunFail  agent/bridge.py:229-249              事件逐个经 SSE 透传
-\*   PruneSweeps       agent/bridge.py:128-156                   TTL 清理只删 updated_at 早于 cutoff 的会话
+\* 代码对照：
+\*   VisitorSends        apps/web/src/routes/api/ai/chat.ts:66-80   限流在 body 解析之前
+\*                       packages/core/src/rate-limit.ts:47-67    check() 先记录后判定（被拒也计数）
+\*   ValidateRejects     apps/web/src/routes/api/ai/chat.ts:82-101  校验失败返回 400，本次尝试已计数
+\*   Forward             chat.ts:103-138                            组装检索上下文，配置就绪后启动流
+\*                       packages/core/src/pi/visitor-chat.ts:64-73 注册在途会话并调用 Pi
+\*   ClientAborts        chat.ts:122-146 + visitor-chat.ts:78-86,96-114  传递中止信号，静默结束并注销在途记录
+\*   Delta/RunDone/RunFail  visitor-chat.ts:78-110                    映射增量与终止事件，只在成功时保存 turn
+\*   PruneSweeps         visitor-chat.ts:111-125 + packages/core/src/visitor-chat-store.ts:64-95
+\*                       TTL 清理只删除早于 cutoff 且没有在途 run 的会话
 \*
 \* 建模选择：
 \*   粘性标志（bad429Seen / deltaAfterAbort / doneWithoutRun / prunedWhileActive）
 \*   由状态推导：真实现下守卫保证它恒 FALSE；mutation 破坏守卫时置位。
 \*   attempts 只保留窗口内时间戳（t + Window > now），限流语义不变。
-\*   一个 IP 恰好一个会话（session_key = "visitor:"+UUID，chat.ts:100）。
+\*   模型把一个限流 key 对应到一个会话并串行发请求；实际以 IP 限流、按 sessionId 持久化，
+\*   同一会话的并发 run 由 visitor-chat.ts 的计数跟踪，不在模型里枚举。
 \*
 \* 与 rate-limit.ts 的纯函数部分对应关系由 lean/ 目录下的 Lean 模型逐条证明，
 \* 并与真实实现做差分对拍（lean/diff.mjs）；本文件只负责并发交错。
 \*
-\* 诚实边界：单 run 时长 << TTL（生产 7 天）；bridge token/实例启动后不变（/reload 已删）；
-\* limiter 为进程内存态，blog 容器重启清零计数（模型无重启动作）。
+\* 模型假定 Pi 已配置，不模拟配置缺失（chat.ts:113-116 返回 503）、清理节流或进程重启。
 
 EXTENDS Naturals, Sequences, FiniteSets, TLC
 
-\* MaxReq  chat.ts:17  SlidingWindowRateLimiter({max: 10})
-\* Window  chat.ts:17  windowMs（60_000）折算的 tick 数
+\* MaxReq  chat.ts:22  SlidingWindowRateLimiter({max: 10})
+\* Window  chat.ts:22  windowMs（60_000）折算的 tick 数
 \* Visitors getClientKeyFromRequest 的客户端 key 集合
-\* TTL     bridge.py:29,58-63 AGENT_SESSION_TTL_DAYS 折算的 tick 数
+\* TTL     chat.ts:118-121 + visitor-chat-store.ts:7 AGENT_SESSION_TTL_DAYS 折算的 tick 数
 \* TimeBound 状态约束：now <= TimeBound
 CONSTANTS MaxReq, Window, Visitors, TTL, TimeBound
 
@@ -71,7 +72,7 @@ Init ==
   /\ doneWithoutRun = [ip \in Visitors |-> FALSE]
   /\ prunedWhileActive = [ip \in Visitors |-> FALSE]
 
-\* chat.ts:51-61 + rate-limit.ts:47-67：限流在解析之前；check() 先记录本次尝试再判定；新请求 = 新连接
+\* chat.ts:66-80 + rate-limit.ts:47-67：限流在解析之前；check() 先记录本次尝试再判定；新请求 = 新连接
 VisitorSends(ip) ==
   /\ phase[ip] \in {"idle", "replied", "failedSeen"}
   /\ LET pre == WinCount(ip)
@@ -89,7 +90,7 @@ VisitorSends(ip) ==
                  /\ bad429Seen' = [bad429Seen EXCEPT ![ip] = bad429Seen[ip] \/ pre < MaxReq]
        /\ UNCHANGED <<now, runActive, lastTurn, pruned, deltaAfterAbort, doneWithoutRun, prunedWhileActive>>
 
-\* chat.ts:63-81：校验失败 -> 400（本次尝试已在 VisitorSends 计入窗口）
+\* chat.ts:82-101：校验失败 -> 400（本次尝试已在 VisitorSends 计入窗口）
 ValidateRejects(ip) ==
   /\ phase[ip] = "validating"
   /\ phase' = [phase EXCEPT ![ip] = "idle"]
@@ -97,7 +98,7 @@ ValidateRejects(ip) ==
   /\ UNCHANGED <<now, attempts, runActive, clientGone, lastTurn, pruned,
                  bad429Seen, deltaAfterAbort, doneWithoutRun, prunedWhileActive>>
 
-\* chat.ts:85-103 + bridge.py:211-228：转发并启动 run；lastTurn 不变 ——
+\* chat.ts:103-138 + visitor-chat.ts:64-73：组装提示并启动 run；lastTurn 不变 ——
 \* 会话 updated_at 要等 turn 持久化（RunDone）才刷新，这正是 prune 竞态的来源
 Forward(ip) ==
   /\ phase[ip] = "validating"
@@ -106,7 +107,7 @@ Forward(ip) ==
   /\ UNCHANGED <<now, attempts, clientGone, lastTurn, pruned, lastEvent,
                  bad429Seen, deltaAfterAbort, doneWithoutRun, prunedWhileActive>>
 
-\* bridge.py:229-232：delta 只在 run 在途且访客连接存活时到达该访客
+\* chat.ts:139-140 + visitor-chat.ts:78-84：delta 只在 run 在途且访客连接存活时到达该访客
 Delta(ip) ==
   /\ phase[ip] = "streaming"
   /\ runActive[ip]
@@ -116,7 +117,7 @@ Delta(ip) ==
   /\ UNCHANGED <<now, attempts, phase, runActive, clientGone, lastTurn, pruned,
                  bad429Seen, doneWithoutRun, prunedWhileActive>>
 
-\* bridge.py:233-242：run 完成；turn 持久化 -> updated_at 刷新
+\* visitor-chat.ts:89-100 + visitor-chat-store.ts:31-49：run 完成；turn 持久化 -> updated_at 刷新
 RunDone(ip) ==
   /\ phase[ip] = "streaming"
   /\ runActive[ip]
@@ -127,7 +128,7 @@ RunDone(ip) ==
   /\ doneWithoutRun' = [doneWithoutRun EXCEPT ![ip] = doneWithoutRun[ip] \/ ~runActive[ip]]
   /\ UNCHANGED <<now, attempts, clientGone, pruned, bad429Seen, deltaAfterAbort, prunedWhileActive>>
 
-\* bridge.py:243-249：run 失败 -> run.failed 事件
+\* visitor-chat.ts:85-110：非中止失败 -> run.failed 事件
 RunFail(ip) ==
   /\ phase[ip] = "streaming"
   /\ runActive[ip]
@@ -137,7 +138,7 @@ RunFail(ip) ==
   /\ UNCHANGED <<now, attempts, clientGone, lastTurn, pruned,
                  bad429Seen, deltaAfterAbort, doneWithoutRun, prunedWhileActive>>
 
-\* chat.ts:102 + bridge.py:250-252：访客断连 -> fetch abort -> run 取消；
+\* chat.ts:122-146 + visitor-chat.ts:78-86,96-114：访客断连 -> 中止流并注销在途记录；
 \* 请求结束，回到可重发状态，之后不再有任何回复事件
 ClientAborts(ip) ==
   /\ phase[ip] \in {"validating", "streaming"}
@@ -147,7 +148,7 @@ ClientAborts(ip) ==
   /\ UNCHANGED <<now, attempts, lastTurn, pruned, lastEvent,
                  bad429Seen, deltaAfterAbort, doneWithoutRun, prunedWhileActive>>
 
-\* bridge.py:128-156 TTL worker：只删 lastTurn 早于 cutoff 且无在途 run 的会话；
+\* visitor-chat.ts:111-125 + visitor-chat-store.ts:64-95：只删 lastTurn 早于 cutoff 且无在途 run 的会话；
 \* updated_at 在整个流式期间停留在上一个完成的 turn —— 竞态窗口即在此
 PruneSweeps(s) ==
   /\ s \notin pruned

@@ -4,7 +4,7 @@
 
 | 层 | 工具 | 管什么 | 入口 |
 | --- | --- | --- | --- |
-| 并发交错 | TLA+ / TLC | 限流、校验、转发、断连、run 生命周期、TTL 清理在**所有交错**下的 4 条规则 | `node verification/run-tlc.mjs --mutations` |
+| 并发交错 | TLA+ / TLC | 限流、校验、断连、Pi 流式会话与 TTL 清理在**所有交错**下的 4 条规则 | `node verification/run-tlc.mjs --mutations` |
 | 纯函数语义 | Lean 4 | `SlidingWindowRateLimiter.check()` 的判定边界、内存上界、跨 key 隔离、静默解封 | `node verification/run-lean.mjs` |
 
 单测（`bun run test`）覆盖的是代表性路径；这两层补的是"所有交错"与"所有输入"。
@@ -15,7 +15,7 @@
 - Docker（跑 Lean）。镜像默认 `lean4:v4.35.0`，可用 `LEAN_IMAGE` 覆盖；**本机不需要装 Lean**。
 - bun（差分对拍要直接 import TS 源码）。
 
-## 一、TLA+ / TLC：聊天门控与 bridge 生命周期
+## 一、TLA+ / TLC：聊天门控与 Pi 流式会话
 
 模型 `ChatGate.tla`，配置 `ChatGate.cfg`（MaxReq=3、Window=4 tick、TTL=4 tick、TimeBound=6、单访客）。
 
@@ -50,15 +50,20 @@ node verification/run-tlc.mjs --mutations   # 基线 + 4 个变异体（验证�
 cd verification && java -XX:+UseParallelGC -cp tla2tools.jar tlc2.TLC -config ChatGate.cfg -workers 8 ChatGate.tla
 ```
 
-覆盖与同步点：`apps/web/src/routes/api/ai/chat.ts`（51-61 限流先于解析、63-81 校验、85-103 转发 + 断连信号）、
-`packages/core/src/rate-limit.ts`（47-67 记录后判定）、`agent/bridge.py`（128-156 TTL 清理、211-252 流式生命周期）。
-这些文件的行为改动后先跑本检查；模型与代码不符时改 spec 的建模，不要放宽规则。
+覆盖与同步点：
+
+- `apps/web/src/routes/api/ai/chat.ts`：66–80 限流先于解析，82–101 校验，103–146 组装检索提示、启动 SSE 并传递中止信号。
+- `packages/core/src/rate-limit.ts`：47–67 先记录再判定。
+- `packages/core/src/pi/visitor-chat.ts`：64–110 跟踪在途会话，调用 Pi，将增量和终止事件映射到 SSE；111–125 注销已结束的 run 后触发 TTL 检查。
+- `packages/core/src/visitor-chat-store.ts`：31–49 在写入完整轮次时更新会话时间，64–95 清理过期会话并排除在途会话。
+
+这些文件的行为改动后先跑本检查。模型与代码不符时更新建模，不要放宽规则。
 
 诚实边界：
 
-- 单访客。双访客隔离需要 SYMMETRY，实测平方级膨胀（52M+ 状态被截断），目前靠结构性论证：所有动作按 ip 索引自身状态、无跨访客读。
+- 模型只检查单访客，把限流 key 和会话一一对应并串行发请求；代码按 IP 限流、按 sessionId 持久化，并用在途计数支持同一会话的并发 run。
 - 不建模 blog 容器重启（limiter 是进程内存态，重启即清零）。
-- TTL 清理在代码里只看 `updated_at`；模型额外加了 `~runActive` 守卫。生产上单 run 远短于 7 天 TTL，这个差距由 `PruneSpareActive` 的语义约束着。
+- 模型假定 Pi 已配置，不覆盖缺少配置时的 503。TTL 只抽象删除条件，不建模 7 天默认值、`0` 禁用或每小时最多清理一次的触发节流。
 
 ## 二、Lean 4：限流器的纯函数语义
 
@@ -97,8 +102,8 @@ node verification/run-lean.mjs
 ## 覆盖不到的地方
 
 - 跨进程/多实例：limiter 是单进程内存态，多副本部署时每副本各算各的。
-- bridge 内部（nanobot SDK 的事件语义、provider 错误映射）：只在 `agent/bridge.py` 层面建模，SDK 内部不建模。
-- 网络层（nginx 超时、proxy 缓冲、断连信号的实际传播）：模型假设 abort 能到达 bridge。
+- Pi SDK 内部与提供方协议不建模。这里检查博客对增量、终止事件和在途会话的处理。
+- 网络层（反向代理超时与缓冲、断连信号的实际传播）：模型假设中止信号能到达博客进程。
 - 前端：聊天面板的流式渲染/错误态由 `verify-blog` 技能的浏览器配方覆盖，不在本目录。
 
 ## 相关技能

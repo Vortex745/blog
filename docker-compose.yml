@@ -17,9 +17,7 @@ services:
       # Container paths take precedence over paths in the mounted .env.
       SQLITE_DB_PATH: /app/data/blog.sqlite
       UPLOAD_DIR: /app/apps/web/public/uploads
-      # Agent sidecar (nanobot bridge) reachable only inside the compose network.
-      AGENT_BRIDGE_URL: http://agent:8000
-      AGENT_BRIDGE_TOKEN: ${AGENT_BRIDGE_TOKEN:-}
+      AGENT_SESSION_TTL_DAYS: ${AGENT_SESSION_TTL_DAYS:-7}
     volumes:
       # Persist the SQLite database together with its WAL/SHM files.
       - type: bind
@@ -47,48 +45,6 @@ services:
         max-file: "3"
         # Feeds the fluent-bit tag rewrite (see fluent-bit.conf).
         labels: "com.docker.compose.service"
-
-  agent:
-    build: ./agent
-    container_name: agent
-    init: true
-    restart: unless-stopped
-    expose:
-      - "8000"
-    environment:
-      LLM_BASE_URL: ${LLM_BASE_URL:-}
-      LLM_API_KEY: ${LLM_API_KEY:-}
-      LLM_MODEL: ${LLM_MODEL:-}
-      AI_GATEWAY_API_KEY: ${AI_GATEWAY_API_KEY:-}
-      AI_CHAT_MODEL: ${AI_CHAT_MODEL:-}
-      AGENT_BRIDGE_TOKEN: ${AGENT_BRIDGE_TOKEN:-}
-      AGENT_SESSION_TTL_DAYS: ${AGENT_SESSION_TTL_DAYS:-}
-    volumes:
-      # Persist config.json and sessions.sqlite3 for the nanobot runtime.
-      - type: bind
-        source: ./data/agent
-        target: /app/config
-    security_opt:
-      - no-new-privileges:true
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
-        # Feeds the fluent-bit tag rewrite (see fluent-bit.conf).
-        labels: "com.docker.compose.service"
-    healthcheck:
-      test:
-        [
-          "CMD",
-          "python",
-          "-c",
-          "import urllib.request, sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4).status == 200 else 1)",
-        ]
-      interval: 30s
-      timeout: 5s
-      start_period: 15s
-      retries: 3
 
   gitea:
     image: docker.gitea.com/gitea:28.0.0

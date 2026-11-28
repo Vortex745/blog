@@ -1,6 +1,6 @@
 import { toastManager } from "@blog/ui";
 import { Badge } from "@blog/ui/ui/badge";
-import { XIcon } from "lucide-react";
+import { XIcon } from "@blog/ui/icons";
 import { useState, type RefObject } from "react";
 
 type AdminTagInputProps = {

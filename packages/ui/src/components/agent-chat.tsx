@@ -1,145 +1,463 @@
-import { useCallback, useRef, useState, useSyncExternalStore } from "react";
-import {
-  AlertCircleIcon,
-  ArrowDownIcon,
-  MessageCircleIcon,
-  RotateCcwIcon,
-  XIcon,
-} from "lucide-react";
+import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { AlertCircleIcon, ArrowDownIcon, MessageCircleIcon, PlusIcon, XIcon } from "../icons";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import type {
+  AgentActivityCitation,
+  AgentActivityItem,
+  AgentActivityStatus,
+  AgentRunPhase,
+} from "../motion/agent-activity";
+import type { AgentCitationItem } from "../motion/agent-citations";
 import {
+  AgentHistoryDropdown,
   AgentMessageRow,
   AgentPromptComposer,
   AgentStreamingResponse,
+  type AgentChatSessionItem,
 } from "../motion/agent-primitives";
-import { EASE_OUT, SPRING_PRESS, SPRING_SWAP } from "../motion/ease";
+import {
+  EASE_OUT,
+  EASE_PANEL_CLOSE,
+  EASE_PANEL_OPEN,
+  SPRING_PRESS,
+  SPRING_SWAP,
+} from "../motion/ease";
 import { Alert, AlertDescription } from "../ui/alert";
 import { Button } from "../ui/button";
+import {
+  applyAgentChatEvent,
+  MAX_REASONING_CHARS,
+  parseAgentChatSseChunk,
+  type AgentChatStream,
+} from "./agent-chat-sse";
 
-type ChatMessage = { role: "user" | "assistant"; content: string };
-type ChatEvent =
-  | { type: "text.delta"; delta: string }
-  | { type: "run.completed"; content: string }
-  | { type: "run.failed"; message: string };
+type ChatActivitySnapshot = {
+  status: AgentActivityStatus;
+  phase: AgentRunPhase;
+  items: AgentActivityItem[];
+  durationSec?: number;
+};
+
+type ChatMessage = {
+  id: number;
+  role: "user" | "assistant";
+  content: string;
+  citations?: AgentCitationItem[];
+  activity?: ChatActivitySnapshot;
+};
+type ChatSession = {
+  id: string;
+  title: string;
+  messages: ChatMessage[];
+  updatedAt: number;
+};
+type ChatStoreState = {
+  activeSessionId: string;
+  sessions: ChatSession[];
+};
+type ChatPanel = "closed" | "open" | "history";
+type ActiveRun = { sessionId: string; assistantId: number; stop: () => void };
 
 const SESSION_KEY = "agent-chat-session-id";
 const HISTORY_KEY = "agent-chat-history";
+const SESSIONS_KEY = "agent-chat-sessions";
 const HISTORY_LIMIT = 50;
+const MAX_SESSIONS = 20;
+const MAX_CITATIONS = 6;
+const MAX_ACTIVITY_ITEMS = 12;
+const PERSIST_INTERVAL_MS = 500;
+let nextMessageId = 0;
 const FOLLOW_THRESHOLD_PX = 56;
 const SESSION_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const FALLBACK_ERROR = "AI 助手暂时不可用，请稍后再试。";
 const INTERRUPTED_ERROR = "连接中断，请稍后重试";
 
-// Panel morph timing adapted from beui.dev/components/blocks/feedback-widget.
-const PANEL_OPEN_EASE = [0.34, 1.16, 0.64, 1] as const;
-const PANEL_CLOSE_EASE = [0.22, 1, 0.36, 1] as const;
-
-function ensureSessionId(): string {
-  try {
-    const existing = localStorage.getItem(SESSION_KEY);
-    if (existing && SESSION_ID_PATTERN.test(existing)) return existing;
-    const id = crypto.randomUUID();
-    localStorage.setItem(SESSION_KEY, id);
-    return id;
-  } catch {
-    return crypto.randomUUID();
-  }
+function sanitizeCitationKind(kind: unknown): AgentCitationItem["kind"] {
+  return kind === "article" || kind === "project" || kind === "about" ? kind : undefined;
 }
 
-function loadHistory(): ChatMessage[] {
+function sanitizeCitations(input: unknown): AgentCitationItem[] {
+  if (!Array.isArray(input)) return [];
+  const results: AgentCitationItem[] = [];
+  const seen = new Set<string>();
+
+  for (const raw of input) {
+    if (results.length >= MAX_CITATIONS) break;
+    if (!raw || typeof raw !== "object") continue;
+    const item = raw as Record<string, unknown>;
+    const title = typeof item.title === "string" ? item.title.trim() : "";
+    if (!title) continue;
+
+    const url = typeof item.url === "string" && item.url.trim() ? item.url.trim() : undefined;
+    const rawId = typeof item.id === "string" && item.id.trim() ? item.id.trim() : "";
+    const id = rawId || url || `source-${results.length + 1}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
+
+    const kind = sanitizeCitationKind(item.kind);
+    const domain =
+      typeof item.domain === "string" && item.domain.trim() ? item.domain.trim() : undefined;
+
+    results.push({ id, title, url, kind, domain });
+  }
+
+  return results;
+}
+
+function sanitizeActivityCitation(
+  raw: unknown,
+  fallbackIndex: number,
+): AgentActivityCitation | null {
+  if (!raw || typeof raw !== "object") return null;
+  const item = raw as Record<string, unknown>;
+  const title = typeof item.title === "string" ? item.title.trim() : "";
+  const url = typeof item.url === "string" ? item.url.trim() : "";
+  if (!title || !url) return null;
+  const id =
+    typeof item.id === "string" && item.id.trim() ? item.id.trim() : `${url}-${fallbackIndex}`;
+  const kind = sanitizeCitationKind(item.kind) ?? "article";
+  return { id, title, url, kind };
+}
+
+function sanitizeActivity(input: unknown): ChatActivitySnapshot | undefined {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return undefined;
+  const record = input as Record<string, unknown>;
+  const rawItems = Array.isArray(record.items) ? record.items : [];
+  const items: AgentActivityItem[] = [];
+
+  for (const raw of rawItems) {
+    if (items.length >= MAX_ACTIVITY_ITEMS) break;
+    if (!raw || typeof raw !== "object") continue;
+    const entry = raw as Record<string, unknown>;
+    const id =
+      typeof entry.id === "string" && entry.id.trim()
+        ? entry.id.trim()
+        : `item-${items.length + 1}`;
+
+    if (entry.type === "step" && typeof entry.label === "string" && entry.label.trim()) {
+      const status = entry.status === "pending" ? "pending" : "complete";
+      const meta =
+        typeof entry.meta === "string" && entry.meta.trim() ? entry.meta.trim() : undefined;
+      items.push({ id, type: "step", label: entry.label.trim(), status, meta });
+    } else if (entry.type === "search" && typeof entry.query === "string") {
+      const rawResults = Array.isArray(entry.results) ? entry.results : [];
+      const results: AgentActivityCitation[] = [];
+      for (const candidate of rawResults) {
+        if (results.length >= MAX_CITATIONS) break;
+        const parsed = sanitizeActivityCitation(candidate, results.length);
+        if (parsed) results.push(parsed);
+      }
+      const moreCount =
+        typeof entry.moreCount === "number" &&
+        Number.isFinite(entry.moreCount) &&
+        entry.moreCount > 0
+          ? Math.floor(entry.moreCount)
+          : undefined;
+      items.push({ id, type: "search", query: entry.query.trim(), results, moreCount });
+    } else if (entry.type === "text" && typeof entry.content === "string" && entry.content.trim()) {
+      items.push({
+        id,
+        type: "text",
+        content: entry.content.slice(0, MAX_REASONING_CHARS),
+      });
+    }
+  }
+
+  const durationSec =
+    typeof record.durationSec === "number" &&
+    Number.isFinite(record.durationSec) &&
+    record.durationSec >= 0
+      ? record.durationSec
+      : undefined;
+
+  if (items.length === 0 && durationSec === undefined) return undefined;
+
+  // Normalize any persisted "working" snapshot to "complete".
+  return {
+    status: "complete",
+    phase: "complete",
+    items,
+    durationSec,
+  };
+}
+
+/**
+ * Safely decodes the base64url UTF-8 JSON payload sent in the `x-agent-sources` response header.
+ */
+export function parseAgentSourcesHeader(header: string | null): AgentCitationItem[] {
+  if (!header || !header.trim()) return [];
   try {
-    const raw = localStorage.getItem(HISTORY_KEY);
-    if (!raw) return [];
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    const valid = parsed.filter(
-      (item): item is ChatMessage =>
-        typeof item === "object" &&
-        item !== null &&
-        ((item as ChatMessage).role === "user" || (item as ChatMessage).role === "assistant") &&
-        typeof (item as ChatMessage).content === "string",
-    );
-    return valid
-      .filter((item) => !(item.role === "assistant" && !item.content))
-      .slice(-HISTORY_LIMIT);
+    const normalized = header.trim().replaceAll("-", "+").replaceAll("_", "/");
+    const pad = normalized.length % 4;
+    const padded = pad === 0 ? normalized : normalized + "=".repeat(4 - pad);
+    const binary = atob(padded);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    const decoded = new TextDecoder("utf-8").decode(bytes);
+    const parsed: unknown = JSON.parse(decoded);
+    return sanitizeCitations(parsed);
   } catch {
     return [];
   }
 }
 
-function saveHistory(messages: ChatMessage[]) {
+function sanitizeMessages(input: unknown): ChatMessage[] {
+  if (!Array.isArray(input)) return [];
+  const sanitized: ChatMessage[] = [];
+
+  for (const raw of input) {
+    if (!raw || typeof raw !== "object") continue;
+    const item = raw as Record<string, unknown>;
+    if ((item.role !== "user" && item.role !== "assistant") || typeof item.content !== "string") {
+      continue;
+    }
+    if (item.role === "assistant" && !item.content) continue;
+
+    if (item.role === "user") {
+      sanitized.push({ id: nextMessageId++, role: "user", content: item.content });
+      continue;
+    }
+
+    const citations = sanitizeCitations(item.citations);
+    const activity = sanitizeActivity(item.activity);
+    sanitized.push({
+      id: nextMessageId++,
+      role: "assistant",
+      content: item.content,
+      ...(citations.length > 0 ? { citations } : {}),
+      ...(activity ? { activity } : {}),
+    });
+  }
+
+  return sanitized.slice(-HISTORY_LIMIT);
+}
+
+function deriveSessionTitle(messages: readonly ChatMessage[]): string {
+  const firstUser = messages.find((item) => item.role === "user" && item.content.trim());
+  if (!firstUser) return "新对话";
+  const singleLine = firstUser.content.replace(/\s+/g, " ").trim();
+  return singleLine.length > 22 ? `${singleLine.slice(0, 22)}…` : singleLine;
+}
+
+function validSessionId(value: unknown): string | null {
+  return typeof value === "string" && SESSION_ID_PATTERN.test(value) ? value : null;
+}
+
+function createSessionId(): string {
+  return crypto.randomUUID();
+}
+
+function loadStore(): ChatStoreState {
+  try {
+    const rawSessions = localStorage.getItem(SESSIONS_KEY);
+    if (rawSessions) {
+      const parsed: unknown = JSON.parse(rawSessions);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        const record = parsed as { activeSessionId?: unknown; sessions?: unknown };
+        const rawList = Array.isArray(record.sessions) ? record.sessions : [];
+        const seen = new Set<string>();
+        const sessions: ChatSession[] = [];
+        for (const item of rawList) {
+          if (!item || typeof item !== "object") continue;
+          const candidate = item as Partial<ChatSession>;
+          const id = validSessionId(candidate.id);
+          if (!id || seen.has(id)) continue;
+          const messages = sanitizeMessages(candidate.messages);
+          if (messages.length === 0) continue;
+          seen.add(id);
+          sessions.push({
+            id,
+            title:
+              typeof candidate.title === "string" && candidate.title.trim()
+                ? candidate.title.trim()
+                : deriveSessionTitle(messages),
+            messages,
+            updatedAt:
+              typeof candidate.updatedAt === "number" && Number.isFinite(candidate.updatedAt)
+                ? candidate.updatedAt
+                : Date.now(),
+          });
+        }
+        sessions.sort((a, b) => b.updatedAt - a.updatedAt);
+        const capped = sessions.slice(0, MAX_SESSIONS);
+        const activeSessionId =
+          validSessionId(record.activeSessionId) ?? capped[0]?.id ?? createSessionId();
+        return { activeSessionId, sessions: capped };
+      }
+    }
+
+    // One-time migration from single-session legacy storage keys.
+    const legacyId = validSessionId(localStorage.getItem(SESSION_KEY)) ?? createSessionId();
+    const rawHistory = localStorage.getItem(HISTORY_KEY);
+    const legacyMessages = rawHistory ? sanitizeMessages(JSON.parse(rawHistory)) : [];
+    const sessions: ChatSession[] =
+      legacyMessages.length > 0
+        ? [
+            {
+              id: legacyId,
+              title: deriveSessionTitle(legacyMessages),
+              messages: legacyMessages,
+              updatedAt: Date.now(),
+            },
+          ]
+        : [];
+    return { activeSessionId: legacyId, sessions };
+  } catch {
+    return { activeSessionId: createSessionId(), sessions: [] };
+  }
+}
+
+function saveStore(state: ChatStoreState): void {
   try {
     localStorage.setItem(
-      HISTORY_KEY,
-      JSON.stringify(
-        messages
-          .filter((item) => !(item.role === "assistant" && !item.content))
-          .slice(-HISTORY_LIMIT),
-      ),
+      SESSIONS_KEY,
+      JSON.stringify({
+        activeSessionId: state.activeSessionId,
+        sessions: state.sessions.flatMap((session) => {
+          const messages = session.messages
+            .filter((item) => item.role === "user" || item.content)
+            .map(({ role, content, activity, citations }) => ({
+              role,
+              content,
+              activity,
+              citations,
+            }));
+          return messages.length ? [{ ...session, messages }] : [];
+        }),
+      }),
     );
   } catch {}
 }
 
 const EMPTY_MESSAGES: ChatMessage[] = [];
-let cachedHistory: ChatMessage[] | null = null;
-const historyListeners = new Set<() => void>();
+const EMPTY_STORE_STATE: ChatStoreState = { activeSessionId: "", sessions: [] };
+let cachedStore: ChatStoreState | null = null;
+const storeListeners = new Set<() => void>();
 
-function getHistorySnapshot(): ChatMessage[] {
-  if (typeof window === "undefined") return EMPTY_MESSAGES;
-  if (cachedHistory === null) {
-    cachedHistory = loadHistory();
+function getStoreSnapshot(): ChatStoreState {
+  if (typeof window === "undefined") return EMPTY_STORE_STATE;
+  if (cachedStore === null) {
+    cachedStore = loadStore();
   }
-  return cachedHistory;
+  return cachedStore;
 }
 
-function getHistoryServerSnapshot(): ChatMessage[] {
-  return EMPTY_MESSAGES;
+function getStoreServerSnapshot(): ChatStoreState {
+  return EMPTY_STORE_STATE;
 }
 
-function subscribeHistory(listener: () => void): () => void {
-  historyListeners.add(listener);
+function subscribeStore(listener: () => void, hasLocalRun: () => boolean): () => void {
+  storeListeners.add(listener);
   const onStorage = (event: StorageEvent) => {
-    if (event.key === HISTORY_KEY) {
-      cachedHistory = null;
+    // Storage snapshots omit an empty draft and its identity. The local run owns the cache until it saves its final snapshot.
+    if (hasLocalRun()) return;
+    if (
+      event.key === SESSIONS_KEY ||
+      event.key === HISTORY_KEY ||
+      event.key === SESSION_KEY ||
+      event.key === null
+    ) {
+      cachedStore = null;
       listener();
     }
   };
   window.addEventListener("storage", onStorage);
   return () => {
-    historyListeners.delete(listener);
+    storeListeners.delete(listener);
     window.removeEventListener("storage", onStorage);
   };
 }
 
-function commitHistory(updater: (current: ChatMessage[]) => ChatMessage[]): void {
-  const prev = getHistorySnapshot();
+function commitStore(
+  updater: (current: ChatStoreState) => ChatStoreState,
+  { persist = true }: { persist?: boolean } = {},
+): void {
+  const prev = getStoreSnapshot();
   const next = updater(prev);
   if (next === prev) return;
-  cachedHistory = next;
-  saveHistory(next);
-  for (const listener of historyListeners) {
+  cachedStore = next;
+  if (persist) saveStore(next);
+  for (const listener of storeListeners) {
     listener();
   }
 }
 
-export function AgentChat() {
+function getMessagesForSession(state: ChatStoreState, sessionId: string): ChatMessage[] {
+  return state.sessions.find((item) => item.id === sessionId)?.messages ?? EMPTY_MESSAGES;
+}
+
+function updateSessionMessages(
+  state: ChatStoreState,
+  sessionId: string,
+  updater: (current: ChatMessage[]) => ChatMessage[],
+): ChatStoreState {
+  const existing = state.sessions.find((item) => item.id === sessionId);
+  const prevMessages = existing?.messages ?? EMPTY_MESSAGES;
+  const nextMessages = updater(prevMessages);
+  if (nextMessages === prevMessages) return state;
+
+  const others = state.sessions.filter((item) => item.id !== sessionId);
+  if (nextMessages.length === 0) {
+    return {
+      activeSessionId: state.activeSessionId,
+      sessions: others,
+    };
+  }
+
+  const updatedSession: ChatSession = {
+    id: sessionId,
+    title: existing?.title ?? deriveSessionTitle(nextMessages),
+    messages: nextMessages.slice(-HISTORY_LIMIT),
+    updatedAt: Date.now(),
+  };
+
+  return {
+    activeSessionId: state.activeSessionId,
+    sessions: [updatedSession, ...others].slice(0, MAX_SESSIONS),
+  };
+}
+
+export interface AgentChatProps {
+  currentPath?: string;
+  onNavigate?: (href: string) => void;
+}
+
+export function AgentChat({ currentPath, onNavigate }: AgentChatProps = {}) {
   const reduce = useReducedMotion() ?? false;
-  const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [panel, setPanel] = useState<ChatPanel>("closed");
+  const [activeRun, setActiveRun] = useState<ActiveRun | null>(null);
+  const open = panel !== "closed";
   const [input, setInput] = useState("");
   const [error, setError] = useState("");
   const [showJumpToBottom, setShowJumpToBottom] = useState(false);
-  const messages = useSyncExternalStore(
-    subscribeHistory,
-    getHistorySnapshot,
-    getHistoryServerSnapshot,
+  const runRef = useRef<ActiveRun | null>(null);
+  const subscribe = useCallback(
+    (listener: () => void) => subscribeStore(listener, () => runRef.current !== null),
+    [],
+  );
+  const store = useSyncExternalStore(subscribe, getStoreSnapshot, getStoreServerSnapshot);
+
+  const messages = getMessagesForSession(store, store.activeSessionId);
+  const busy = activeRun !== null && activeRun.sessionId === store.activeSessionId;
+
+  const sessionItems = useMemo<AgentChatSessionItem[]>(
+    () =>
+      store.sessions
+        .filter((session) => session.messages.length > 0)
+        .map((session) => ({
+          id: session.id,
+          title: session.title,
+          messageCount: session.messages.filter(
+            (msg) => !(msg.role === "assistant" && !msg.content),
+          ).length,
+          updatedAt: session.updatedAt,
+        })),
+    [store.sessions],
   );
 
-  // Track how many messages already existed before the user sent one in this mount,
-  // so persisted history never replays entrance pop animations.
-  const [animatedFromIndex, setAnimatedFromIndex] = useState<number>(() => messages.length);
-
-  const controllerRef = useRef<AbortController | null>(null);
+  const [animatedIds, setAnimatedIds] = useState<readonly number[]>([]);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const fabRef = useRef<HTMLButtonElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
@@ -147,12 +465,26 @@ export function AgentChat() {
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const followingRef = useRef(true);
   const mountedRef = useRef(true);
+  const pendingScroll = useRef<{ frame: number; force: boolean } | null>(null);
+  const historyOpenRef = useRef(false);
   const escapeHandlerRef = useRef<((event: KeyboardEvent) => void) | null>(null);
 
+  const handleHistoryOpenChange = useCallback((nextOpen: boolean) => {
+    historyOpenRef.current = nextOpen;
+    setPanel((current) => (current === "closed" ? current : nextOpen ? "history" : "open"));
+  }, []);
+
   const scrollBottom = useCallback((force = false) => {
-    window.requestAnimationFrame(() => {
+    if (!panelRef.current?.hasAttribute("data-open") || (!force && !followingRef.current)) return;
+    if (pendingScroll.current) {
+      pendingScroll.current.force ||= force;
+      return;
+    }
+    const frame = window.requestAnimationFrame(() => {
+      const pending = pendingScroll.current;
+      pendingScroll.current = null;
       if (!mountedRef.current || !panelRef.current?.hasAttribute("data-open")) return;
-      if (!force && !followingRef.current) return;
+      if (!pending?.force && !followingRef.current) return;
       const viewport = viewportRef.current;
       if (viewport) {
         viewport.scrollTop = viewport.scrollHeight;
@@ -162,6 +494,7 @@ export function AgentChat() {
       followingRef.current = true;
       setShowJumpToBottom(false);
     });
+    pendingScroll.current = { frame, force };
   }, []);
 
   const handleViewportScroll = useCallback(() => {
@@ -175,32 +508,39 @@ export function AgentChat() {
 
   const detachEscape = useCallback(() => {
     if (escapeHandlerRef.current) {
-      document.removeEventListener("keydown", escapeHandlerRef.current);
+      document.removeEventListener("keydown", escapeHandlerRef.current, true);
       escapeHandlerRef.current = null;
     }
   }, []);
 
   const closePanel = useCallback(() => {
-    setOpen(false);
+    handleHistoryOpenChange(false);
+    setPanel("closed");
     detachEscape();
-    window.requestAnimationFrame(() => fabRef.current?.focus());
-  }, [detachEscape]);
+    window.requestAnimationFrame(() => {
+      if (!panelRef.current?.hasAttribute("data-open")) fabRef.current?.focus();
+    });
+  }, [detachEscape, handleHistoryOpenChange]);
 
   const openPanel = useCallback(() => {
-    setOpen(true);
-    setAnimatedFromIndex(getHistorySnapshot().length);
+    handleHistoryOpenChange(false);
+    setPanel("open");
+    setAnimatedIds([]);
     if (!escapeHandlerRef.current) {
       const onKeyDown = (event: KeyboardEvent) => {
-        if (event.key === "Escape") closePanel();
+        if (event.key === "Escape" && !historyOpenRef.current) {
+          closePanel();
+        }
       };
       escapeHandlerRef.current = onKeyDown;
-      document.addEventListener("keydown", onKeyDown);
+      document.addEventListener("keydown", onKeyDown, true);
     }
     window.requestAnimationFrame(() => {
+      if (!panelRef.current?.hasAttribute("data-open")) return;
       inputRef.current?.focus();
       scrollBottom(true);
     });
-  }, [closePanel, scrollBottom]);
+  }, [closePanel, handleHistoryOpenChange, scrollBottom]);
 
   const rootRef = useCallback(
     (node: HTMLDivElement | null) => {
@@ -208,7 +548,9 @@ export function AgentChat() {
       mountedRef.current = true;
       return () => {
         mountedRef.current = false;
-        controllerRef.current?.abort();
+        runRef.current?.stop();
+        if (pendingScroll.current) window.cancelAnimationFrame(pendingScroll.current.frame);
+        pendingScroll.current = null;
         detachEscape();
       };
     },
@@ -216,157 +558,282 @@ export function AgentChat() {
   );
 
   function startNewChat() {
-    controllerRef.current?.abort();
-    controllerRef.current = null;
-    try {
-      localStorage.removeItem(SESSION_KEY);
-      localStorage.removeItem(HISTORY_KEY);
-    } catch {}
-    ensureSessionId();
-    commitHistory(() => []);
-    setAnimatedFromIndex(0);
+    runRef.current?.stop();
+    const nextSessionId = createSessionId();
+    commitStore((current) => ({
+      activeSessionId: nextSessionId,
+      sessions: current.sessions.filter((session) => session.messages.length > 0),
+    }));
+    setAnimatedIds([]);
     setError("");
-    setBusy(false);
     followingRef.current = true;
     setShowJumpToBottom(false);
     openPanel();
   }
 
-  async function sendMessage(text: string) {
-    const sessionId = ensureSessionId();
+  function handleSelectSession(sessionId: string) {
+    const snapshot = getStoreSnapshot();
+    if (
+      sessionId === snapshot.activeSessionId ||
+      !snapshot.sessions.some((item) => item.id === sessionId)
+    )
+      return;
+    runRef.current?.stop();
+    commitStore((current) => ({
+      ...current,
+      activeSessionId: sessionId,
+    }));
+    setAnimatedIds([]);
     setError("");
-    setBusy(true);
     followingRef.current = true;
     setShowJumpToBottom(false);
-    commitHistory((current) => [
-      ...current,
-      { role: "user", content: text },
-      { role: "assistant", content: "" },
-    ]);
+    scrollBottom(true);
+    window.requestAnimationFrame(() => inputRef.current?.focus());
+  }
+
+  function handleDeleteSession(sessionId: string) {
+    const current = getStoreSnapshot();
+    const removingActive = current.activeSessionId === sessionId;
+    if (removingActive) {
+      runRef.current?.stop();
+    }
+    const remaining = getStoreSnapshot().sessions.filter((item) => item.id !== sessionId);
+    const nextActiveId = removingActive
+      ? (remaining[0]?.id ?? createSessionId())
+      : current.activeSessionId;
+    commitStore(() => ({
+      activeSessionId: nextActiveId,
+      sessions: remaining,
+    }));
+    if (removingActive) {
+      setAnimatedIds([]);
+      setError("");
+      scrollBottom(true);
+    }
+  }
+
+  function handleClearAllSessions() {
+    runRef.current?.stop();
+    const nextSessionId = createSessionId();
+    commitStore(() => ({
+      activeSessionId: nextSessionId,
+      sessions: [],
+    }));
+    setAnimatedIds([]);
+    setError("");
+    followingRef.current = true;
+    setShowJumpToBottom(false);
+  }
+
+  async function sendMessage(text: string) {
+    const sessionId = getStoreSnapshot().activeSessionId || createSessionId();
+    const userId = nextMessageId++;
+    const assistantId = nextMessageId++;
+    const controller = new AbortController();
+    const startedAt = Date.now();
+    let stream: AgentChatStream = { status: "streaming", content: "", reasoning: "" };
+
+    const run: ActiveRun = {
+      sessionId,
+      assistantId,
+      stop() {
+        finish();
+        controller.abort();
+      },
+    };
+    runRef.current = run;
+    setActiveRun(run);
+    setAnimatedIds([userId, assistantId]);
+    setError("");
+    followingRef.current = true;
+    setShowJumpToBottom(false);
+    commitStore((current) =>
+      updateSessionMessages({ ...current, activeSessionId: sessionId }, sessionId, (list) => [
+        ...list,
+        { id: userId, role: "user", content: text },
+        {
+          id: assistantId,
+          role: "assistant",
+          content: "",
+          activity: {
+            status: "working",
+            phase: "searching",
+            items: [{ id: "retrieve", type: "step", label: "检索站内内容", status: "active" }],
+          },
+        },
+      ]),
+    );
+    let lastPersistedAt = performance.now();
     scrollBottom(true);
 
-    const controller = new AbortController();
-    controllerRef.current = controller;
-    let completed = false;
-    let failed = false;
+    function patchAssistant(updater: (last: ChatMessage) => ChatMessage | null, persist = true) {
+      commitStore(
+        (current) =>
+          updateSessionMessages(current, sessionId, (list) => {
+            const last = list.at(-1);
+            if (last?.id !== assistantId) return list;
+            const next = updater(last);
+            if (next === last) return list;
+            return next ? [...list.slice(0, -1), next] : list.slice(0, -1);
+          }),
+        { persist },
+      );
+      if (persist) lastPersistedAt = performance.now();
+    }
 
-    const patchLastAssistant = (updater: (current: string) => string) => {
-      if (!mountedRef.current) return;
-      commitHistory((current) => {
-        if (current.length === 0) return current;
-        const lastIdx = current.length - 1;
-        const last = current[lastIdx];
-        if (last.role !== "assistant") return current;
-        const next = current.slice();
-        next[lastIdx] = { role: "assistant", content: updater(last.content) };
-        return next;
-      });
-      scrollBottom(false);
-    };
-
-    const dropEmptyAssistant = () => {
-      if (!mountedRef.current) return;
-      commitHistory((current) => {
-        if (current.length === 0) return current;
-        const last = current[current.length - 1];
-        if (last.role === "assistant" && !last.content) {
-          return current.slice(0, -1);
-        }
-        return current;
-      });
-    };
-
-    const processEventBlock = (eventBlock: string) => {
-      for (const line of eventBlock.split("\n")) {
-        if (!line.startsWith("data:")) continue;
-        let payload: ChatEvent;
-        try {
-          payload = JSON.parse(line.slice(5).trim()) as ChatEvent;
-        } catch {
-          continue;
-        }
-
-        if (payload.type === "text.delta" && typeof payload.delta === "string") {
-          patchLastAssistant((current) => current + payload.delta);
-        } else if (payload.type === "run.completed" && typeof payload.content === "string") {
-          patchLastAssistant(() => payload.content);
-          completed = true;
-        } else if (payload.type === "run.failed" && typeof payload.message === "string") {
-          failed = true;
-          if (mountedRef.current) setError(payload.message || FALLBACK_ERROR);
-          dropEmptyAssistant();
+    function projectReply(last: ChatMessage, terminal: boolean): ChatMessage | null {
+      if (terminal && !stream.content) return null;
+      const activity = last.activity;
+      if (!activity) return { ...last, content: stream.content };
+      let items = activity.items;
+      if (stream.reasoning) {
+        const reasoning: AgentActivityItem = {
+          id: "reasoning",
+          type: "text",
+          content: stream.reasoning,
+        };
+        const previous = items.find((item) => item.id === "reasoning");
+        if (!previous) items = [...items, reasoning];
+        else if (previous.type === "text" && previous.content !== stream.reasoning) {
+          items = items.map((item) => (item === previous ? reasoning : item));
         }
       }
-    };
+      const nextActivity: ChatActivitySnapshot =
+        activity.status === "working" && (terminal || stream.content)
+          ? {
+              status: "complete",
+              phase: "complete",
+              items: items.map((item) =>
+                item.type === "step" && item.status === "active"
+                  ? { ...item, status: "complete" }
+                  : item,
+              ),
+              durationSec: Math.max(0.1, Math.round((Date.now() - startedAt) / 100) / 10),
+            }
+          : items === activity.items
+            ? activity
+            : { ...activity, items };
+      return { ...last, content: stream.content, activity: nextActivity };
+    }
 
+    function finish(error = "") {
+      if (runRef.current !== run) return;
+      runRef.current = null;
+      patchAssistant((last) => projectReply(last, true));
+      if (!mountedRef.current) return;
+      setActiveRun(null);
+      if (getStoreSnapshot().activeSessionId !== sessionId) return;
+      if (error) setError(error);
+      scrollBottom();
+      window.requestAnimationFrame(() => {
+        if (
+          !runRef.current &&
+          getStoreSnapshot().activeSessionId === sessionId &&
+          panelRef.current?.hasAttribute("data-open")
+        ) {
+          inputRef.current?.focus();
+        }
+      });
+    }
+
+    let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
     try {
       const response = await fetch("/api/ai/chat", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ sessionId, message: text }),
+        body: JSON.stringify({ sessionId, message: text, ...(currentPath ? { currentPath } : {}) }),
         signal: controller.signal,
       });
+      if (runRef.current !== run) return;
 
       const contentType = response.headers.get("content-type") || "";
       if (!response.ok || !response.body || !contentType.includes("text/event-stream")) {
-        let message = FALLBACK_ERROR;
-        try {
-          const data: unknown = await response.json();
-          const serverMsg = (data as { message?: unknown })?.message;
-          if (typeof serverMsg === "string" && serverMsg) message = serverMsg;
-        } catch {}
-        if (mountedRef.current) setError(message);
-        dropEmptyAssistant();
+        const data: unknown = await response.json().catch(() => null);
+        const message = data && typeof data === "object" && "message" in data ? data.message : null;
+        finish(typeof message === "string" && message ? message : FALLBACK_ERROR);
         return;
       }
 
-      const reader = response.body.getReader();
+      const sources = parseAgentSourcesHeader(response.headers.get("x-agent-sources"));
+      const searchResults: AgentActivityCitation[] = sources
+        .filter((item): item is AgentCitationItem & { url: string } => Boolean(item.url))
+        .map(({ id, title, url, kind = "article" }) => ({ id, title, url, kind }));
+      const items: AgentActivityItem[] = [
+        {
+          id: "retrieve",
+          type: "step",
+          label: "检索站内内容",
+          status: "complete",
+          meta: sources.length > 0 ? `命中 ${sources.length} 篇` : "未命中",
+        },
+      ];
+      if (searchResults.length > 0) {
+        const query = text.replace(/\s+/g, " ").trim();
+        items.push({
+          id: "search-results",
+          type: "search",
+          query: query.length > 36 ? `${query.slice(0, 36)}…` : query,
+          results: searchResults,
+        });
+      }
+      items.push({ id: "solve", type: "step", label: "分析问题与组织回答", status: "active" });
+      patchAssistant((last) => ({
+        ...last,
+        citations: sources.length > 0 ? sources : undefined,
+        activity: { status: "working", phase: "solving", items },
+      }));
+      scrollBottom();
+
+      reader = response.body.getReader();
       const decoder = new TextDecoder();
       let buffer = "";
-
       for (;;) {
         const { done, value } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true }).replaceAll("\r\n", "\n");
-        let sep = buffer.indexOf("\n\n");
-        while (sep !== -1) {
-          const eventBlock = buffer.slice(0, sep);
-          buffer = buffer.slice(sep + 2);
-          sep = buffer.indexOf("\n\n");
-          processEventBlock(eventBlock);
+        if (runRef.current !== run) return;
+        const batch = parseAgentChatSseChunk(
+          buffer + decoder.decode(value, { stream: !done }),
+          done,
+        );
+        buffer = batch.remainder;
+        const next: AgentChatStream = batch.events.reduce(applyAgentChatEvent, stream);
+        const changed = next !== stream;
+        stream = next;
+        if (stream.status === "completed") {
+          finish();
+          return;
+        }
+        if (stream.status === "failed") {
+          finish(stream.message || FALLBACK_ERROR);
+          return;
+        }
+        if (done) {
+          finish(INTERRUPTED_ERROR);
+          return;
+        }
+        if (changed) {
+          patchAssistant(
+            (last) => projectReply(last, false),
+            performance.now() - lastPersistedAt >= PERSIST_INTERVAL_MS,
+          );
+          scrollBottom();
         }
       }
-
-      buffer += decoder.decode().replaceAll("\r\n", "\n");
-      if (buffer.trim()) {
-        processEventBlock(buffer);
-      }
-
-      if (!completed && !failed) {
-        if (mountedRef.current) setError(INTERRUPTED_ERROR);
-      }
-      dropEmptyAssistant();
-    } catch (err) {
-      if ((err as Error)?.name !== "AbortError" && mountedRef.current) {
-        setError(INTERRUPTED_ERROR);
-      }
-      dropEmptyAssistant();
+    } catch {
+      finish(INTERRUPTED_ERROR);
     } finally {
-      if (controllerRef.current === controller) {
-        controllerRef.current = null;
-      }
-      if (mountedRef.current) {
-        setBusy(false);
-        window.requestAnimationFrame(() => inputRef.current?.focus());
+      if (reader) {
+        void reader.cancel().catch(() => {});
+        reader.releaseLock();
       }
     }
   }
 
   function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
-    if (busy) {
-      controllerRef.current?.abort();
-      return;
+    if (runRef.current) {
+      const stopOnly = runRef.current.sessionId === getStoreSnapshot().activeSessionId;
+      runRef.current.stop();
+      if (stopOnly) return;
     }
     const text = input.trim();
     if (!text) return;
@@ -378,7 +845,7 @@ export function AgentChat() {
     <div
       ref={rootRef}
       id="agent-chat-root"
-      className="fixed right-4 bottom-4 z-40 sm:right-6 sm:bottom-6"
+      className="fixed right-3.5 bottom-[4.75rem] z-40 lg:right-6 min-[1440px]:bottom-6"
     >
       <motion.div
         ref={panelRef}
@@ -399,22 +866,31 @@ export function AgentChat() {
           reduce
             ? { duration: 0.14 }
             : open
-              ? { duration: 0.3, ease: PANEL_OPEN_EASE }
-              : { duration: 0.2, ease: PANEL_CLOSE_EASE }
+              ? { duration: 0.3, ease: EASE_PANEL_OPEN }
+              : { duration: 0.2, ease: EASE_PANEL_CLOSE }
         }
         className={
           open
-            ? "visible pointer-events-auto flex h-[min(30rem,calc(100svh-5rem))] w-[min(calc(100vw-2rem),23rem)] origin-bottom-right flex-col overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-lg/10"
-            : "invisible pointer-events-none absolute right-0 bottom-0 flex h-[min(30rem,calc(100svh-5rem))] w-[min(calc(100vw-2rem),23rem)] origin-bottom-right flex-col overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-lg/10"
+            ? "visible pointer-events-auto flex h-[min(30rem,calc(100svh-6.5rem))] w-[min(calc(100vw-2rem),23rem)] origin-bottom-right flex-col overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-[0_8px_24px_-8px_rgb(0_0_0/0.16)] min-[1440px]:h-[min(30rem,calc(100svh-5rem))]"
+            : "invisible pointer-events-none absolute right-0 bottom-0 flex h-[min(30rem,calc(100svh-6.5rem))] w-[min(calc(100vw-2rem),23rem)] origin-bottom-right flex-col overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-[0_8px_24px_-8px_rgb(0_0_0/0.16)] min-[1440px]:h-[min(30rem,calc(100svh-5rem))]"
         }
       >
-        {/* Minimal header */}
+        {/* Minimal header with history dropdown */}
         <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-border/70 px-3.5">
           <h2 className="truncate font-heading text-sm font-medium tracking-tight text-foreground">
             AI 助手
           </h2>
 
           <div className="flex shrink-0 items-center gap-0.5">
+            <AgentHistoryDropdown
+              open={panel === "history"}
+              onOpenChange={handleHistoryOpenChange}
+              sessions={sessionItems}
+              activeSessionId={store.activeSessionId}
+              onSelectSession={handleSelectSession}
+              onDeleteSession={handleDeleteSession}
+              onClearAll={handleClearAllSessions}
+            />
             <Button
               id="agent-chat-new"
               type="button"
@@ -425,7 +901,7 @@ export function AgentChat() {
               onClick={startNewChat}
               className="text-muted-foreground hover:text-foreground"
             >
-              <RotateCcwIcon className="size-3.5" />
+              <PlusIcon className="size-3.5" />
             </Button>
             <Button
               id="agent-chat-close"
@@ -454,14 +930,13 @@ export function AgentChat() {
               className="flex min-h-full flex-col gap-3"
               aria-live="polite"
             >
-              {messages.map((msg, idx) => {
-                const isLast = idx === messages.length - 1;
-                const isAssistantStreaming = msg.role === "assistant" && busy && isLast;
+              {messages.map((msg) => {
+                const isAssistantStreaming = activeRun?.assistantId === msg.id;
                 return (
                   <AgentMessageRow
-                    key={`${msg.role}-${idx}`}
+                    key={msg.id}
                     from={msg.role}
-                    animateIn={idx >= animatedFromIndex}
+                    animateIn={animatedIds.includes(msg.id)}
                   >
                     {msg.role === "user" ? (
                       msg.content
@@ -469,6 +944,9 @@ export function AgentChat() {
                       <AgentStreamingResponse
                         content={msg.content}
                         status={isAssistantStreaming ? "streaming" : "complete"}
+                        activity={msg.activity}
+                        citations={msg.citations}
+                        onNavigate={onNavigate}
                       />
                     )}
                   </AgentMessageRow>
@@ -547,8 +1025,8 @@ export function AgentChat() {
           tabIndex={open ? -1 : undefined}
           className={
             open
-              ? "invisible pointer-events-none rounded-full shadow-lg"
-              : "visible pointer-events-auto rounded-full shadow-lg"
+              ? "invisible pointer-events-none rounded-full shadow-[0_8px_24px_-8px_rgb(0_0_0/0.16)]"
+              : "visible pointer-events-auto rounded-full shadow-[0_8px_24px_-8px_rgb(0_0_0/0.16)]"
           }
         >
           <MessageCircleIcon className="size-5" />

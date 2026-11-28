@@ -7,7 +7,7 @@ import { Field, FieldLabel } from "@blog/ui/ui/field";
 import { Frame, FramePanel } from "@blog/ui/ui/frame";
 import { Input } from "@blog/ui/ui/input";
 import { Textarea } from "@blog/ui/ui/textarea";
-import { ArrowLeftIcon, CheckIcon, CopyIcon } from "lucide-react";
+import { ArrowLeftIcon, CheckIcon, CopyIcon } from "@blog/ui/icons";
 import { useMemo, useState } from "react";
 import { buildHead } from "../../lib/seo";
 
@@ -38,13 +38,13 @@ function GalleryNewPage() {
   return (
     <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:py-14">
       <div className="grid gap-8 lg:grid-cols-[0.85fr_1.15fr]">
-        <div className="flex flex-col items-start gap-4">
+        <div className="flex min-w-0 flex-col items-start gap-4">
           <Button variant="outline" size="sm" render={<Link to="/gallery" />}>
             <ArrowLeftIcon />
             <span>返回图片</span>
           </Button>
           <Badge variant="outline">NEW IMAGE</Badge>
-          <h1 className="font-heading text-3xl font-bold tracking-tight text-foreground sm:text-4xl">
+          <h1 className="font-heading text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
             添加图片
           </h1>
           <p className="text-muted-foreground text-sm leading-relaxed">
@@ -52,8 +52,8 @@ function GalleryNewPage() {
           </p>
         </div>
 
-        <Card>
-          <CardPanel className="flex flex-col gap-6 p-6">
+        <Card className="min-w-0">
+          <CardPanel className="flex min-w-0 flex-col gap-6 p-6">
             <form
               id="image-form"
               className="flex flex-col gap-4"
@@ -105,8 +105,8 @@ function GalleryNewPage() {
               </Field>
             </form>
 
-            <Frame>
-              <FramePanel className="flex flex-col gap-3 p-4">
+            <Frame className="min-w-0">
+              <FramePanel className="flex min-w-0 flex-col gap-3 p-4">
                 <div className="flex items-center justify-between gap-3">
                   <span className="font-mono font-medium text-xs text-muted-foreground uppercase">
                     Image Object

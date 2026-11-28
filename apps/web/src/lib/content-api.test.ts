@@ -14,7 +14,6 @@ import { ensureAdminUser, getAuth } from "@blog/core";
 import { GET as articlesGet, PUT as articlesPut } from "../routes/api/articles";
 import { GET as projectsGet, PUT as projectsPut } from "../routes/api/projects";
 import { GET as aboutGet, PUT as aboutPut } from "../routes/api/about";
-import { GET as homeGet, PUT as homePut } from "../routes/api/home";
 import { PUT as galleryPut } from "../routes/api/gallery";
 import { POST as uploadContentPost } from "../routes/api/upload/content";
 
@@ -45,7 +44,6 @@ test("content APIs reject unauthenticated writes", async () => {
     ["articles", articlesPut],
     ["projects", projectsPut],
     ["about", aboutPut],
-    ["home", homePut],
     ["gallery", galleryPut],
   ] as const;
 
@@ -157,7 +155,7 @@ test("projects round-trip through the content store", async () => {
   );
 });
 
-test("about and home content round-trip", async () => {
+test("about content round-trip", async () => {
   const aboutWrite = await aboutPut(
     context(
       new Request("https://example.com/api/about", {
@@ -175,31 +173,6 @@ test("about and home content round-trip", async () => {
   assert.equal(
     ((await aboutRead.json()) as { about: { bio: string } }).about.bio,
     "写代码，也写文字。",
-  );
-
-  const homeWrite = await homePut(
-    context(
-      new Request("https://example.com/api/home", {
-        method: "PUT",
-        body: JSON.stringify({
-          home: {
-            heroTitle: "每一次提交都是向前一步。",
-            quoteText: "Stay hungry.",
-            quoteAuthor: "Steve Jobs",
-          },
-        }),
-        headers: AUTH,
-      }),
-    ),
-  );
-  const homeSaved = (await homeWrite.json()) as { ok: boolean; home: { heroTitle: string } };
-  assert.equal(homeSaved.ok, true);
-  assert.equal(homeSaved.home.heroTitle, "每一次提交都是向前一步。");
-
-  const homeRead = await homeGet(context(new Request("https://example.com/api/home")));
-  assert.equal(
-    ((await homeRead.json()) as { home: { quoteAuthor: string } }).home.quoteAuthor,
-    "Steve Jobs",
   );
 });
 

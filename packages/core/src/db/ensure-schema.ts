@@ -1,7 +1,7 @@
 import type { BlogDatabase } from "./sqlite";
 
-// Bundled idempotent schema init for the 5 content tables plus the 4
-// Better Auth tables (user/session/account/verification). Executed at boot by
+// Bundled idempotent schema init for content, Better Auth and visitor chat.
+// Executed at boot by
 // initializeBlogDatabase(); deliberately NOT the drizzle-kit migrator: the
 // runtime must not read a migrations folder from disk because Astro's build
 // output would not ship it. Same zero-migration rolling-upgrade semantics as
@@ -43,17 +43,6 @@ export const BLOG_SCHEMA_SQL = `
       description text not null default '',
       philosophy text not null default '[]',
       skills text not null default '[]',
-      updated_at text
-    );
-
-    create table if not exists admin_home (
-      id text primary key,
-      generated_date text not null default '',
-      guidance text not null default '',
-      hero_title text not null default '',
-      hero_lead text not null default '',
-      quote_text text not null default '',
-      quote_author text not null default '',
       updated_at text
     );
 
@@ -120,6 +109,24 @@ export const BLOG_SCHEMA_SQL = `
     );
 
     create index if not exists verification_identifier_idx on verification (identifier);
+
+    create table if not exists visitor_chat_sessions (
+      id text primary key,
+      created_at integer not null,
+      updated_at integer not null
+    );
+
+    create index if not exists visitor_chat_sessions_updated_idx on visitor_chat_sessions (updated_at);
+
+    create table if not exists visitor_chat_messages (
+      id integer primary key autoincrement,
+      session_id text not null references visitor_chat_sessions (id) on delete cascade,
+      role text not null,
+      content text not null,
+      created_at integer not null
+    );
+
+    create index if not exists visitor_chat_messages_session_idx on visitor_chat_messages (session_id, id);
 `;
 
 export function ensureBlogSchema(db: BlogDatabase): void {

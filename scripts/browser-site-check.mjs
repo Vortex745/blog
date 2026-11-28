@@ -1,68 +1,73 @@
 /**
  * Full-site browser check (prove-it gate).
  *
- * Boots the built Astro server against an in-memory SQLite and a mock agent
- * bridge (SSE), seeds every content module through the real admin APIs, then
+ * Boots the built Start server against an in-memory SQLite and a loopback
+ * OpenAI-compatible SSE mock, seeds every content module through the real admin APIs, then
  * walks the site in headless Chrome: public pages, article detail,
- * RSS/sitemap, 404, admin login, the admin article list, and the visitor AI
- * chat panel. Any page error or console error fails the run. Screenshots
- * land in screenshots/.
+ * RSS/sitemap, 404, admin login, admin pages/modals, and the visitor AI
+ * chat panel (including multi-session history dropdown). Any page error or
+ * console error fails the run. Screenshots land in screenshots/.
  *
  * Usage: node scripts/browser-site-check.mjs   (requires `bun run build` first)
  */
 import { spawn } from "node:child_process";
-import { createServer } from "node:http";
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { chromium } from "playwright";
+import { createBrowserFixtureDirectory, startMockOpenAi } from "./mock-openai-sse.mjs";
 
 // 4601 fell into this machine's Hyper-V excluded range (4511-4610); 4620 sits in the open 4611-4710 band.
 const PORT = 4620;
-const BRIDGE_TOKEN = "site-check-bridge-token";
+const markdownArticleHref = "/articles/local-grape?from=chat#article-content";
+const markdownDeltas = [
+  "### 种植要点\n\n**阳光",
+  "充足**，保持 *通风*。根据站内文章 [1]。\n这是巡检流式回复。\n\n- 浇水\n- 修剪\n\n1. 选苗\n2. 定植\n\n> 注意排水\n\n检查 `[1]`。\n\n```txt\n编号 [1]",
+  `\n\`\`\`\n\n记录完成。\n\n[阅读种植全文](${markdownArticleHref})`,
+];
+const markdownReply = markdownDeltas.join("");
+const pageContextQuestion = "总结一下这篇文章。博主是谁？";
+let pageContextPrompt = "";
+let markdownStream;
 
-function sseEvent(payload) {
-  return `data: ${JSON.stringify(payload)}\n\n`;
-}
-
-const bridge = createServer((req, res) => {
-  if (req.url !== "/chat") {
-    res.writeHead(404).end();
-    return;
-  }
-  if (req.headers["x-agent-token"] !== BRIDGE_TOKEN) {
-    res.writeHead(401).end();
-    return;
-  }
-  req.resume();
-  req.on("end", () => {
-    res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
-    for (const part of ["这是", "巡检", "流式回复。"]) {
-      res.write(sseEvent({ type: "text.delta", delta: part }));
+const adminLlmQuestion = "验证后台共用的模型设置";
+const adminLlmReply = "后台巡检已连接同一个模拟模型。";
+const mockLlm = await startMockOpenAi({
+  apiKey: "site-check-llm-key",
+  model: "site-check-model",
+  onChat(messages, stream) {
+    const prompt = messages.findLast(({ role }) => role === "user")?.content;
+    if (prompt === adminLlmQuestion) {
+      stream.write({ content: adminLlmReply });
+      stream.end();
+      return;
     }
-    res.write(sseEvent({ type: "run.completed", content: "这是巡检流式回复。" }));
-    res.end();
-  });
+    stream.write({ reasoning_content: "正在核对站内文章内容…" });
+    if (typeof prompt === "string" && prompt.endsWith("\n\n[用户问题]\n" + pageContextQuestion)) {
+      pageContextPrompt = prompt;
+      stream.write({ content: "本文介绍葡萄种植 [1]。" });
+      stream.write({ content: "博主是巡检站长 [2]。" });
+      stream.end();
+      return;
+    }
+    // Release each Markdown delta only after Chrome has observed the previous state.
+    markdownStream = stream;
+  },
 });
-await new Promise((resolve) => bridge.listen(0, "127.0.0.1", resolve));
-const bridgePort = bridge.address().port;
 
-const server = spawn(process.execPath, ["server.mjs"], {
-  // The built Start bundle (dist/server/server.js) is wrapped by server.mjs,
-  // which also serves dist/client statics and the uploads dir from cwd.
-  // No UPLOAD_DIR override: files must be served right after being written to
-  // apps/web/public/uploads — the runtime-uploads guarantee under Docker too.
-  cwd: resolve("apps/web"),
+const fixtureDirectory = createBrowserFixtureDirectory();
+const server = spawn(process.execPath, [resolve("apps/web/server.mjs")], {
+  cwd: fixtureDirectory,
   env: {
     ...process.env,
     NODE_ENV: "production",
     HOST: "127.0.0.1",
     PORT: String(PORT),
     SQLITE_DB_PATH: ":memory:",
+    UPLOAD_DIR: resolve(fixtureDirectory, "public/uploads"),
     ADMIN_USERNAME: "admin",
     ADMIN_PASSWORD: "site-check-password",
     ADMIN_SECRET: "site-check-secret",
-    AGENT_BRIDGE_URL: `http://127.0.0.1:${bridgePort}`,
-    AGENT_BRIDGE_TOKEN: BRIDGE_TOKEN,
+    ...mockLlm.env,
   },
   stdio: ["ignore", "pipe", "pipe"],
 });
@@ -132,13 +137,6 @@ async function seedContent() {
   await put("/api/about", {
     about: { name: "巡检站长", bio: "这是一段用于全站巡检的关于页介绍。" },
   });
-  await put("/api/home", {
-    home: {
-      heroTitle: "全站巡检种子标题 XYZ42",
-      quoteText: "巡检引言 ABC99",
-      quoteAuthor: "Prove It",
-    },
-  });
 
   const form = new FormData();
   const png = Buffer.from(
@@ -158,7 +156,10 @@ async function seedContent() {
   const uploadedFile = await api(image.url);
   if (!uploadedFile.ok)
     throw new Error(`uploaded file not served: ${image.url} -> ${uploadedFile.status}`);
-  await put("/api/gallery", [{ id: "shot-1", title: "巡检截图", imageData: image.url }]);
+  await put("/api/gallery", [
+    { id: "shot-1", title: "巡检截图", imageData: image.url },
+    { id: "shot-2", title: "巡检截图二", imageData: image.url },
+  ]);
   return cookie;
 }
 
@@ -167,6 +168,37 @@ let adminSession = null;
 function check(name, ok, detail = "") {
   console.log(`${ok ? "✔" : "✖"} ${name}${detail ? ` — ${detail}` : ""}`);
   if (!ok) failures.push(name);
+}
+
+// Rects of the open chat panel and the bottom Dock. The panel must never cover the
+// Dock, or the search box and the theme toggle become unreachable while chat is open.
+async function measurePanelVsDock(page) {
+  return page.evaluate(() => {
+    const pick = (el) => {
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return {
+        left: Math.round(r.left),
+        right: Math.round(r.right),
+        top: Math.round(r.top),
+        bottom: Math.round(r.bottom),
+      };
+    };
+    return {
+      viewport: `${innerWidth}x${innerHeight}`,
+      panel: pick(document.getElementById("agent-chat-panel")),
+      dock: pick(document.querySelector('[data-slot="dock"]')),
+    };
+  });
+}
+
+function panelOverlapsDock(metrics) {
+  return Boolean(
+    metrics.panel &&
+    metrics.dock &&
+    metrics.panel.left < metrics.dock.right &&
+    metrics.panel.bottom > metrics.dock.top,
+  );
 }
 
 mkdirSync("screenshots", { recursive: true });
@@ -180,7 +212,7 @@ const consoleErrors = [];
 const pageErrors = [];
 // Console noise we deliberately tolerate, each tied to a known cause:
 // - the intentional 404 visit: browsers log the document's own 404 status.
-const CONSOLE_TOLERATED_PREFIXES = [`${base}/definitely-not-a-page`];
+const CONSOLE_TOLERATED_PREFIXES = [`${base}/definitely-not-a-page`, `${base}/admin/home`];
 function consoleErrorTolerated(text) {
   return CONSOLE_TOLERATED_PREFIXES.some((prefix) => text.startsWith(prefix));
 }
@@ -214,15 +246,17 @@ async function expectText(label, text) {
 }
 
 async function checkCossThemeAndSearch() {
-  await page
-    .locator('.search-result-card[data-slot="card"]')
-    .first()
-    .waitFor({ state: "visible", timeout: 8000 });
-  check("coss ui：动态搜索结果 Card 渲染", true);
+  await page.locator(".search-result-card").first().waitFor({ state: "visible", timeout: 8000 });
+  check("coss ui：动态搜索结果渲染", true);
 
   const lightBg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
   await page.click("#theme-toggle");
-  await page.waitForFunction(() => document.documentElement.classList.contains("dark"));
+  await page.waitForFunction(
+    () =>
+      document.documentElement.classList.contains("dark") &&
+      !document.documentElement.dataset.beuiVt,
+    { timeout: 3000 },
+  );
   const darkBg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
   check(
     "coss ui：主题切换按钮切换深色模式",
@@ -231,45 +265,144 @@ async function checkCossThemeAndSearch() {
   );
   await page.screenshot({ path: "screenshots/site-搜索页深色模式.png" });
   await page.click("#theme-toggle");
-  await page.waitForFunction(() => !document.documentElement.classList.contains("dark"));
-}
-
-async function checkQuoteLayout(label, authorId) {
-  const layout = await page.evaluate((id) => {
-    const author = document.getElementById(id);
-    const panel = author?.closest('[data-slot="frame-panel"]');
-    const sep = author?.previousElementSibling;
-    if (!author || !panel || !sep) return null;
-    const aRect = author.getBoundingClientRect();
-    const pRect = panel.getBoundingClientRect();
-    const sRect = sep.getBoundingClientRect();
-    return {
-      sepWidth: sRect.width,
-      authorRight: aRect.right,
-      panelRight: pRect.right,
-      authorLeft: aRect.left,
-      panelLeft: pRect.left,
-    };
-  }, authorId);
-  const ok =
-    layout !== null &&
-    layout.sepWidth <= 32 &&
-    layout.authorRight <= layout.panelRight + 1 &&
-    layout.authorLeft >= layout.panelLeft - 1;
-  check(
-    `${label}：引言分隔线与署名在卡片边界内`,
-    ok,
-    layout
-      ? `sep=${layout.sepWidth.toFixed(1)}px author=[${layout.authorLeft.toFixed(1)},${layout.authorRight.toFixed(1)}] panel=[${layout.panelLeft.toFixed(1)},${layout.panelRight.toFixed(1)}]`
-      : "缺少元素",
+  await page.waitForFunction(
+    () =>
+      !document.documentElement.classList.contains("dark") &&
+      !document.documentElement.dataset.beuiVt,
+    { timeout: 3000 },
   );
 }
 
 try {
   await visit("/", "首页");
-  await expectText("首页", "全站巡检种子标题 XYZ42");
+  await expectText("首页", "巡检站长");
+  await expectText("首页", "这是一段用于全站巡检的关于页介绍。");
   await expectText("首页", "葡萄种植指南");
-  await checkQuoteLayout("首页", "quote-author");
+  await expectText("首页", "PI 终端助手");
+  const headerCount = await page.locator("header").count();
+  check("首页：顶栏 header 已移除", headerCount === 0, `header count=${headerCount}`);
+
+  const dock = page.locator('[data-slot="public-dock"]');
+  const dockVisible = await dock.isVisible();
+  const dockRect = dockVisible
+    ? await dock.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        return { top: r.top, bottom: r.bottom, width: r.width, height: r.height };
+      })
+    : null;
+  check(
+    "首页：底部悬浮 Dock 可见且位于视口下半区",
+    Boolean(dockVisible && dockRect && dockRect.bottom > 600),
+    dockRect ? `top=${Math.round(dockRect.top)}, bottom=${Math.round(dockRect.bottom)}` : "不可见",
+  );
+
+  const navLabels = await page
+    .locator('nav[aria-label="主导航"] a')
+    .evaluateAll((els) => els.map((el) => (el.textContent || "").trim()));
+  const navIconCount = await page.locator('nav[aria-label="主导航"] a svg').count();
+  check(
+    "底部 Dock 导航顺序与图标：首页 / 归档 / 关于 / 图库",
+    JSON.stringify(navLabels) === JSON.stringify(["首页", "归档", "关于", "图库"]) &&
+      navIconCount === 4,
+    `${navLabels.join(" -> ")} (svg=${navIconCount})`,
+  );
+
+  // Expandable Dock nav & search resting / hover / click verification
+  const restingDockWidths = await page.evaluate(() => {
+    const links = Array.from(document.querySelectorAll('nav[aria-label="主导航"] a'));
+    const tabs = links.map((a) => ({
+      label: (a.textContent || "").trim(),
+      width: Math.round(a.getBoundingClientRect().width),
+      expanded: a.hasAttribute("data-expanded"),
+      current: a.getAttribute("aria-current") === "page",
+    }));
+    const searchEl = document.querySelector('[data-slot="dock-search"]');
+    return {
+      tabs,
+      searchWidth: searchEl ? Math.round(searchEl.getBoundingClientRect().width) : 0,
+      searchExpanded: Boolean(searchEl?.hasAttribute("data-expanded")),
+    };
+  });
+  check(
+    "底部 Dock 常态：仅选中项展开文字，未选中项与搜索为纯图标",
+    restingDockWidths.tabs.length === 4 &&
+      restingDockWidths.tabs[0].current &&
+      restingDockWidths.tabs[0].expanded &&
+      restingDockWidths.tabs[0].width > 56 &&
+      restingDockWidths.tabs.slice(1).every((t) => !t.expanded && t.width <= 42) &&
+      !restingDockWidths.searchExpanded &&
+      restingDockWidths.searchWidth <= 42,
+    `${restingDockWidths.tabs.map((t) => `${t.label}:${t.width}px`).join(" ")} | search:${restingDockWidths.searchWidth}px`,
+  );
+
+  const archiveNavLink = page.locator('nav[aria-label="主导航"] a', { hasText: "归档" });
+  await archiveNavLink.hover();
+  await page.waitForFunction(
+    () => {
+      const link = Array.from(document.querySelectorAll('nav[aria-label="主导航"] a')).find(
+        (el) => (el.textContent || "").trim() === "归档",
+      );
+      return Boolean(link && link.getBoundingClientRect().width > 56);
+    },
+    { timeout: 3000 },
+  );
+  await page.waitForTimeout(260);
+  await page.screenshot({ path: "screenshots/site-Dock悬停展开.png" });
+  const hoveredArchiveWidth = await archiveNavLink.evaluate((el) =>
+    Math.round(el.getBoundingClientRect().width),
+  );
+  await page.mouse.move(10, 10);
+  await page.waitForFunction(
+    () => {
+      const link = Array.from(document.querySelectorAll('nav[aria-label="主导航"] a')).find(
+        (el) => (el.textContent || "").trim() === "归档",
+      );
+      return Boolean(link && link.getBoundingClientRect().width <= 42);
+    },
+    { timeout: 3000 },
+  );
+  check(
+    "底部 Dock 悬停：未选中项悬停单项展开、移出收起",
+    hoveredArchiveWidth > 56,
+    `hover=${hoveredArchiveWidth}px`,
+  );
+
+  const dockSearch = page.locator('[data-slot="dock-search"]');
+  await dockSearch.hover();
+  await page.waitForFunction(
+    () => {
+      const el = document.querySelector('[data-slot="dock-search"]');
+      return Boolean(el && el.getBoundingClientRect().width > 120);
+    },
+    { timeout: 3000 },
+  );
+  await page.waitForTimeout(260);
+  await page.screenshot({ path: "screenshots/site-Dock搜索展开.png" });
+  await dockSearch.locator('button[type="submit"]').click();
+  const searchFocused = await dockSearch
+    .locator('input[name="q"]')
+    .evaluate((el) => document.activeElement === el);
+  const stayedOnHome = new URL(page.url()).pathname === "/";
+  await page.keyboard.press("Escape");
+  await page.mouse.move(10, 10);
+  await page.waitForFunction(
+    () => {
+      const el = document.querySelector('[data-slot="dock-search"]');
+      return Boolean(el && el.getBoundingClientRect().width <= 42);
+    },
+    { timeout: 3000 },
+  );
+  check(
+    "底部 Dock 搜索：悬停/点击展开并聚焦输入框、空词不误提交、Esc 收起",
+    searchFocused && stayedOnHome,
+    `focused=${searchFocused}, stayedOnHome=${stayedOnHome}`,
+  );
+  const placeholderImgCount = await page.locator('img[src*="placeholder"]').count();
+  check(
+    "首页：无封面内容不渲染默认占位图",
+    placeholderImgCount === 0,
+    `placeholder img count=${placeholderImgCount}`,
+  );
   const primaryHeroCtaCount = await page.locator('[data-slot="primary-hero-cta"]').count();
   check(
     "首页：「浏览项目」按钮已移除扩展动效（使用标准 Button）",
@@ -278,6 +411,96 @@ try {
   );
   const footerCount = await page.locator("footer").count();
   check("首页：无底部 footer 横条", footerCount === 0, `footer count=${footerCount}`);
+
+  // Client-side filter & navigation downward fly-in transition check
+  await page.locator('#home-type-filters button[data-filter="article"]').click();
+  await page.waitForURL((url) => url.searchParams.get("type") === "article", { timeout: 5000 });
+  const feedMotion = await page.locator("#home-feed-panel").evaluate((el) => ({
+    dir: el.getAttribute("data-transition-dir"),
+    animationName: getComputedStyle(el).animationName,
+  }));
+  check(
+    "首页筛选切换向下飞入过渡：全部 -> 文章为 down",
+    feedMotion.dir === "down" && feedMotion.animationName === "public-main-enter-down",
+    `dir=${feedMotion.dir}, animation=${feedMotion.animationName}`,
+  );
+
+  await page.evaluate(() => {
+    window.__siteCheckDockToken = "dock-spa-alive";
+  });
+  await page.locator('nav[aria-label="主导航"] a', { hasText: "归档" }).click();
+  await page.waitForURL((url) => url.pathname === "/archive", { timeout: 5000 });
+  const routeMotion = await page
+    .locator("main [data-transition-dir]")
+    .first()
+    .evaluate((el) => ({
+      dir: el.getAttribute("data-transition-dir"),
+      animationName: getComputedStyle(el).animationName,
+    }));
+  check(
+    "页面切换向下飞入过渡：首页 -> 归档为 down",
+    routeMotion.dir === "down" && routeMotion.animationName === "public-main-enter-down",
+    `dir=${routeMotion.dir}, animation=${routeMotion.animationName}`,
+  );
+  await page.mouse.move(10, 10);
+  await page.waitForFunction(
+    () => {
+      const links = Array.from(document.querySelectorAll('nav[aria-label="主导航"] a'));
+      const home = links.find((el) => (el.textContent || "").trim() === "首页");
+      const archive = links.find((el) => (el.textContent || "").trim() === "归档");
+      return Boolean(
+        home &&
+        archive &&
+        home.getBoundingClientRect().width <= 40 &&
+        archive.getBoundingClientRect().width >= 62,
+      );
+    },
+    { timeout: 3000 },
+  );
+  await page.waitForTimeout(220);
+  const afterSwitchWidths = await page.evaluate(() =>
+    Array.from(document.querySelectorAll('nav[aria-label="主导航"] a')).map((a) => ({
+      label: (a.textContent || "").trim(),
+      width: Math.round(a.getBoundingClientRect().width),
+      current: a.getAttribute("aria-current") === "page",
+    })),
+  );
+  check(
+    "底部 Dock 点击切换：归档保持展开、首页收起为纯图标",
+    afterSwitchWidths[0].width <= 42 &&
+      afterSwitchWidths[1].current &&
+      afterSwitchWidths[1].width > 56,
+    afterSwitchWidths.map((t) => `${t.label}:${t.width}px`).join(" "),
+  );
+
+  // Multi-hop SPA switch: 归档 -> 关于 -> 图库 must NOT trigger full-page reloads
+  // and the tracked indicator pill must settle cleanly onto the active tab.
+  await page.locator('nav[aria-label="主导航"] a', { hasText: "关于" }).click();
+  await page.waitForURL((url) => url.pathname === "/about", { timeout: 5000 });
+  await page.locator('nav[aria-label="主导航"] a', { hasText: "图库" }).click();
+  await page.waitForURL((url) => url.pathname === "/gallery", { timeout: 5000 });
+  await page.mouse.move(10, 10);
+  await page.waitForTimeout(340);
+  const dockMultiHop = await page.evaluate(() => {
+    const ind = document.querySelector('[data-slot="dock-nav-tabs"] [data-tabs-indicator]');
+    const active = document.querySelector('[data-slot="dock-nav-tab"][data-active]');
+    const ir = ind?.getBoundingClientRect();
+    const ar = active?.getBoundingClientRect();
+    return {
+      spaAlive: window.__siteCheckDockToken === "dock-spa-alive",
+      hydrationPending: window.__TSR_HYDRATION_PENDING__ === true,
+      dLeft: ir && ar ? Math.abs(ir.left - ar.left) : 999,
+      dWidth: ir && ar ? Math.abs(ir.width - ar.width) : 999,
+    };
+  });
+  check(
+    "底部 Dock 多跳切换：无整页重载且药丸指示器精准对齐激活项",
+    dockMultiHop.spaAlive &&
+      !dockMultiHop.hydrationPending &&
+      dockMultiHop.dLeft <= 2 &&
+      dockMultiHop.dWidth <= 2,
+    `spa=${dockMultiHop.spaAlive}, pending=${dockMultiHop.hydrationPending}, dL=${dockMultiHop.dLeft.toFixed(1)}, dW=${dockMultiHop.dWidth.toFixed(1)}`,
+  );
 
   await visit("/articles", "文章列表");
   await expectText("文章列表", "葡萄种植指南");
@@ -301,10 +524,24 @@ try {
   await page.locator(".gallery-card").first().click();
   await page.locator("#lightbox-root[data-open]").waitFor({ state: "visible" });
   await page.locator("#lightbox-image").waitFor({ state: "visible" });
-  check("coss ui：图库灯箱 Dialog 打开并展示图片", true);
+  const counterInitial = await page.locator("#lightbox-counter").innerText();
+  const zoomBtn = page.locator('[data-slot="image-viewer-zoom"]');
+  await zoomBtn.click();
+  const zoomedIn = await zoomBtn.getAttribute("aria-pressed");
+  await page.locator("#lightbox-next").click();
+  await page.waitForFunction(
+    () => document.getElementById("lightbox-counter")?.textContent?.trim() === "2 / 2",
+    { timeout: 3000 },
+  );
+  const zoomAfterSwitch = await zoomBtn.getAttribute("aria-pressed");
   await page.screenshot({ path: "screenshots/site-图库灯箱.png" });
   await page.locator("#lightbox-close").click();
   await page.locator("#lightbox-root").waitFor({ state: "hidden" });
+  check(
+    "beUI ImageViewer：图库展开、2× 缩放、切图重置缩放与关闭正常",
+    counterInitial.trim() === "1 / 2" && zoomedIn === "true" && zoomAfterSwitch === "false",
+    `counter=${counterInitial.trim()}, zoomed=${zoomedIn}, afterSwitch=${zoomAfterSwitch}`,
+  );
 
   await visit("/search?q=%E8%91%A1%E8%90%84", "搜索页");
   await expectText("搜索页", "葡萄种植指南");
@@ -317,6 +554,14 @@ try {
       Array.isArray(searchApi.items) &&
       searchApi.items.some((item) => item.title.includes("葡萄种植指南")),
     `items: ${searchApi.items?.length ?? 0}`,
+  );
+
+  // Confirm deleted /api/home endpoint is no longer served.
+  const deletedHomeApi = await api("/api/home");
+  check(
+    "已删除 API：/api/home 返回 404",
+    deletedHomeApi.status === 404,
+    `status=${deletedHomeApi.status}`,
   );
 
   await visit("/definitely-not-a-page", "404页", 404);
@@ -333,38 +578,125 @@ try {
       !sitemap.includes("/admin/"),
   );
 
-  // Admin: login through the real form, then walk ALL eight admin pages.
+  // Admin: login through the real form, then walk all active admin pages.
   await visit("/admin/login", "后台登录页");
-  await expectText("后台登录页", "管理后台登录");
+  await expectText("后台登录页", "子衿的个人博客后台");
   await page.fill("#username", "admin");
   await page.fill("#password", "site-check-password");
   await page.click("#login-form button");
   await page.waitForURL((url) => !url.pathname.endsWith("/admin/login"), { timeout: 10000 });
   check("后台登录跳转", !page.url().endsWith("/admin/login"), page.url());
   await visit("/admin", "后台总览");
-  await expectText("后台总览", "选择左侧菜单开始管理您的网站内容。");
   await expectText("后台总览", "站点仪表盘");
   await expectText("后台总览", "内容发布节奏");
   await expectText("后台总览", "内容资产构成");
   await expectText("后台总览", "运行状态与健康度");
   await expectText("后台总览", "葡萄种植指南");
+  const adminHomeLinkCount = await page
+    .locator('[data-slot="sidebar"] a[href="/admin/home"]')
+    .count();
+  check("后台侧栏已移除首页管理入口", adminHomeLinkCount === 0, `count=${adminHomeLinkCount}`);
+  await page.evaluate(() => {
+    window.__siteCheckAdminToken = "admin-spa-alive";
+  });
+  const sidebarPillStartY = await page
+    .locator('[data-slot="sidebar-active-pill"]')
+    .evaluate((el) => Math.round(el.getBoundingClientRect().top));
+  await page.locator('[data-slot="sidebar"] a[href="/admin/projects"]').click();
+  await page.waitForURL((url) => url.pathname === "/admin/projects", { timeout: 5000 });
+  await page.locator('[data-slot="sidebar"] a[href="/admin/gallery"]').click();
+  await page.waitForURL((url) => url.pathname === "/admin/gallery", { timeout: 5000 });
+  await page.waitForTimeout(320);
+  const sidebarMultiHop = await page.evaluate(() => {
+    const pill = document.querySelector('[data-slot="sidebar-active-pill"]');
+    return {
+      spaAlive: window.__siteCheckAdminToken === "admin-spa-alive",
+      hydrationPending: window.__TSR_HYDRATION_PENDING__ === true,
+      pillTop: pill ? Math.round(pill.getBoundingClientRect().top) : -1,
+    };
+  });
+  check(
+    "后台 AnimatedSidebar：多跳切换无整页重载且激活胶囊平滑移动",
+    sidebarMultiHop.spaAlive &&
+      !sidebarMultiHop.hydrationPending &&
+      sidebarMultiHop.pillTop > sidebarPillStartY,
+    `spa=${sidebarMultiHop.spaAlive}, y: ${sidebarPillStartY} -> ${sidebarMultiHop.pillTop}`,
+  );
+  await page.locator('[data-slot="sidebar"] a[href="/admin"]').first().click();
+  await page.waitForURL((url) => url.pathname === "/admin", { timeout: 5000 });
+  await page.waitForTimeout(260);
+  const expandedIconX = await page
+    .locator('[data-slot="sidebar"] [data-slot="sidebar-menu-icon"]')
+    .first()
+    .evaluate((el) => Math.round(el.getBoundingClientRect().left));
+  await page.locator('[data-slot="sidebar-trigger"]').first().click();
+  await page.waitForTimeout(340);
+  const collapsedSidebar = await page.evaluate(() => {
+    const sidebar = document.querySelector('[data-slot="sidebar"]');
+    const icon = document.querySelector('[data-slot="sidebar"] [data-slot="sidebar-menu-icon"]');
+    const pill = document.querySelector('[data-slot="sidebar-active-pill"]');
+    return {
+      state: sidebar?.getAttribute("data-state") ?? "",
+      width: sidebar ? Math.round(sidebar.getBoundingClientRect().width) : 0,
+      iconLeft: icon ? Math.round(icon.getBoundingClientRect().left) : -1,
+      hasPill: pill !== null,
+    };
+  });
+  await page.screenshot({ path: "screenshots/site-后台侧栏折叠.png" });
+  await page.locator('[data-slot="sidebar-trigger"]').first().click();
+  await page.waitForTimeout(340);
+  const restoredState = await page
+    .locator('[data-slot="sidebar"]')
+    .first()
+    .getAttribute("data-state");
+  check(
+    "后台 AnimatedSidebar：图标轨折叠保持激活胶囊且图标轴线零偏移",
+    collapsedSidebar.state === "collapsed" &&
+      collapsedSidebar.width <= 64 &&
+      collapsedSidebar.hasPill &&
+      Math.abs(collapsedSidebar.iconLeft - expandedIconX) <= 1 &&
+      restoredState === "expanded",
+    `state=${collapsedSidebar.state}->${restoredState}, w=${collapsedSidebar.width}px, iconX=${expandedIconX}->${collapsedSidebar.iconLeft}, pill=${collapsedSidebar.hasPill}`,
+  );
   await page.locator('[role="tab"]', { hasText: "近 30 天" }).click();
   await page.locator('[role="tab"]', { hasText: "全部" }).first().click();
   await page.locator('[role="tab"]', { hasText: "近 12 个月" }).click();
   await page.locator("[data-donut-legend]").first().click();
   await page.locator("button", { hasText: "清除筛选" }).click();
   await page.click("#btn-refresh-dashboard");
+  await page.getByText("site-check-model", { exact: false }).waitFor({ timeout: 5000 });
   await page.screenshot({ path: "screenshots/site-后台仪表盘.png", fullPage: true });
   check("后台仪表盘：时间范围/图表跨度/环图联动筛选与刷新交互通过", true);
-  await visit("/admin/home", "后台首页管理");
-  await expectText("后台首页管理", "引导 AI 为首页自动生成每日前言和引言。");
-  await checkQuoteLayout("后台首页管理", "preview-quote-author");
+  const visitorAiReadiness = page.getByRole("link", { name: /访客 AI 助手.*已就绪/ });
+  await visitorAiReadiness.waitFor({ state: "visible", timeout: 5000 });
+  check(
+    "后台仪表盘：访客 AI 助手使用主站 LLM 配置，状态为已就绪",
+    (await visitorAiReadiness.getAttribute("href")) === "/admin/api" &&
+      (await visitorAiReadiness.innerText()).includes("已接入主站 LLM / Gateway 配置"),
+  );
+
+  await visit("/admin/home", "后台已删首页管理", 404);
+
   await visit("/admin/projects", "后台项目管理");
   await expectText("后台项目管理", "PI 终端助手");
+  await page.click("#btn-add");
+  await page.locator("#project-modal[data-open]").waitFor({ state: "visible" });
+  await page.waitForFunction(
+    () => getComputedStyle(document.getElementById("project-modal")).opacity === "1",
+    { timeout: 3000 },
+  );
+  check("coss ui：后台项目弹窗打开", true);
+  await page.screenshot({ path: "screenshots/site-后台项目弹窗.png" });
+  await page.click("#btn-cancel");
+
   await visit("/admin/articles", "后台文章管理");
   await expectText("后台文章管理", "葡萄种植指南");
   await page.click("#btn-add");
   await page.locator("#article-modal[data-open]").waitFor({ state: "visible" });
+  await page.waitForFunction(
+    () => getComputedStyle(document.getElementById("article-modal")).opacity === "1",
+    { timeout: 3000 },
+  );
   check("coss ui：后台文章弹窗打开", true);
   await page.screenshot({ path: "screenshots/site-后台文章弹窗.png" });
   await page.click("#article-form button[type=submit]");
@@ -380,6 +712,7 @@ try {
   await page.screenshot({ path: "screenshots/site-后台确认框.png" });
   await page.click("#admin-dialog-cancel");
   await page.locator("#admin-confirm-dialog").waitFor({ state: "hidden" });
+
   await visit("/admin/gallery", "后台图库管理");
   await expectText("后台图库管理", "巡检截图");
   await visit("/admin/about", "后台关于管理");
@@ -391,8 +724,24 @@ try {
   } catch {
     check("后台关于管理：名字字段回填「巡检站长」", false, "超时未出现");
   }
+  await page.screenshot({ path: "screenshots/site-后台关于管理.png" });
+
   await visit("/admin/api", "后台AI设置页");
   await expectText("后台AI设置页", "LLM API 设置");
+  const adminLlmResult = await page.evaluate(async (question) => {
+    const response = await fetch("/api/llm", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ messages: [{ role: "user", content: question }] }),
+      signal: AbortSignal.timeout(5000),
+    });
+    return { status: response.status, ...(await response.json()) };
+  }, adminLlmQuestion);
+  check(
+    "后台 LLM API：不传配置覆盖也能使用和访客聊天相同的模拟模型",
+    adminLlmResult.status === 200 && adminLlmResult.ok && adminLlmResult.content === adminLlmReply,
+    "HTTP " + adminLlmResult.status,
+  );
 
   // Logout through the real UI: confirm dialog -> sign-out -> back to login.
   // The browser's own session cookie must stop resolving afterwards (the seed
@@ -408,7 +757,7 @@ try {
   });
   check("后台登出后会话失效", loggedOut === null, JSON.stringify(loggedOut));
 
-  // Visitor chat against the mock agent bridge.
+  // Visitor chat through the mock provider and the real visitor SSE endpoint.
   await visit("/", "聊天前首页");
   await page.click("#agent-chat-fab");
   await page.locator("#agent-chat-panel[data-open]").waitFor({ state: "visible", timeout: 5000 });
@@ -419,18 +768,397 @@ try {
   await page.screenshot({ path: "screenshots/site-聊天欢迎态.png" });
   const starterCount = await page.locator("[data-agent-starter]").count();
   check("AI 助手：极简空态无推荐问题提示词", starterCount === 0, `starter count=${starterCount}`);
-  await page.fill("#agent-chat-input", "这个博客讲什么？");
-  await page.click("#agent-chat-send");
-  await page
-    .getByText("这是巡检流式回复。", { exact: false })
-    .first()
-    .waitFor({ state: "visible", timeout: 15000 });
-  await page.locator('#agent-chat-panel button[aria-label="复制回复"]').first().waitFor({
+  const desktopPanelDock = await measurePanelVsDock(page);
+  check(
+    `AI 助手：展开面板不遮挡底部 Dock（${desktopPanelDock.viewport}）`,
+    !panelOverlapsDock(desktopPanelDock),
+    `panel=[${desktopPanelDock.panel?.left},${desktopPanelDock.panel?.bottom}] dock.right=${desktopPanelDock.dock?.right}`,
+  );
+  const openChat = page.locator("#agent-chat-panel[data-open]");
+  const reply = openChat.locator('[data-slot="agent-streaming-response"]');
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  // OpenAI cannot express late visitor events. Inject those only after the real terminal frame,
+  // and pass through complete live frames so the mid-stream checks still run against the route.
+  const lateEvents = await page.evaluateHandle(
+    (events) => {
+      const result = { injected: false };
+      const originalFetch = window.fetch;
+      window.fetch = async (...args) => {
+        if (args[0] !== "/api/ai/chat" || args[1]?.method !== "POST") return originalFetch(...args);
+        window.fetch = originalFetch;
+        const response = await originalFetch(...args);
+        if (!response.ok || !response.body) return response;
+        let pending = "";
+        const stream = response.body
+          .pipeThrough(new TextDecoderStream())
+          .pipeThrough(
+            new TransformStream({
+              transform(chunk, controller) {
+                pending += chunk;
+                const boundary = pending.lastIndexOf("\n\n") + 2;
+                if (boundary < 2) return;
+                const frames = pending.slice(0, boundary);
+                pending = pending.slice(boundary);
+                if (!result.injected && frames.includes('"type":"run.completed"')) {
+                  result.injected = true;
+                  controller.enqueue(frames + events);
+                } else {
+                  controller.enqueue(frames);
+                }
+              },
+            }),
+          )
+          .pipeThrough(new TextEncoderStream());
+        return new Response(stream, { status: response.status, headers: response.headers });
+      };
+      return result;
+    },
+    [
+      { type: "text.delta", delta: "多余片段" },
+      { type: "run.completed", content: "重复完成事件" },
+      { type: "run.failed", message: "迟到的失败事件" },
+    ]
+      .map((event) => "data: " + JSON.stringify(event) + "\n\n")
+      .join(""),
+  );
+  await page.fill("#agent-chat-input", "葡萄种植指南");
+  const [chatResponse] = await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        response.url() === base + "/api/ai/chat" && response.request().method() === "POST",
+      { timeout: 5000 },
+    ),
+    page.click("#agent-chat-send"),
+  ]);
+  const indicator = openChat.locator('[data-slot="thinking-indicator"]');
+  await indicator.waitFor({ state: "visible", timeout: 5000 });
+  const dots = await indicator.locator(".agent-chat-thinking-dot").evaluateAll((elements) =>
+    elements.map((dot) => ({
+      width: dot.getBoundingClientRect().width,
+      height: dot.getBoundingClientRect().height,
+      animation: getComputedStyle(dot).animationName,
+    })),
+  );
+  check(
+    "AI 助手：思考时显示三枚 CSS 动画圆点，不画 Canvas",
+    dots.length === 3 &&
+      dots.every(
+        ({ width, height, animation }) => width > 0 && height > 0 && animation !== "none",
+      ) &&
+      (await openChat.locator("canvas").count()) === 0,
+    JSON.stringify(dots),
+  );
+  await page.screenshot({ path: "screenshots/site-聊天思考态.png" });
+  markdownStream.write({ content: markdownDeltas[0] });
+  await reply.getByText("种植要点", { exact: true }).waitFor({ state: "visible", timeout: 5000 });
+  await reply.getByText("**阳光", { exact: true }).waitFor({ state: "visible", timeout: 5000 });
+
+  await page.click("#agent-chat-history");
+  const historyMenu = page.locator("#agent-chat-history-menu");
+  await historyMenu.getByRole("button", { name: /^葡萄种植指南/ }).click({ timeout: 5000 });
+  await historyMenu.waitFor({ state: "hidden", timeout: 5000 });
+  await openChat
+    .getByRole("button", { name: "停止生成" })
+    .waitFor({ state: "visible", timeout: 5000 });
+  markdownStream.write({ content: markdownDeltas[1] });
+  const blockCode = reply.locator("pre code").filter({ hasText: /^编号 \[1\]\s*$/ });
+  await blockCode.waitFor({ state: "visible", timeout: 5000 });
+  await reply
+    .locator("strong")
+    .filter({ hasText: /^阳光充足$/ })
+    .waitFor({
+      state: "visible",
+      timeout: 5000,
+    });
+  check("AI 助手：重新选择当前会话后仍接收增量，渲染跨帧粗体和未闭合围栏", true);
+
+  markdownStream.write({ content: markdownDeltas[2] });
+  markdownStream.end();
+  check("AI 助手：流式请求 HTTP 200", chatResponse.status() === 200);
+  await openChat.getByRole("button", { name: "发送", exact: true }).waitFor({
     state: "visible",
     timeout: 5000,
   });
+  await reply.getByText("记录完成。", { exact: true }).waitFor({ state: "visible", timeout: 5000 });
+  check(
+    "AI 助手：Markdown 保留强调、换行、列表、引用块和代码语义",
+    (await reply.locator("em").textContent({ timeout: 5000 })) === "通风" &&
+      (await reply.locator("p br").count()) === 1 &&
+      (await reply.locator("ul > li").allTextContents()).join("/") === "浇水/修剪" &&
+      (await reply.locator("ol > li").allTextContents()).join("/") === "选苗/定植" &&
+      (await reply.locator("blockquote").textContent({ timeout: 5000 }))?.trim() === "注意排水" &&
+      (await reply.locator("p code").textContent({ timeout: 5000 })) === "[1]" &&
+      (await blockCode.count()) === 1,
+  );
+  const lateEventText = await openChat.innerText();
+  check(
+    "AI 助手：完成后只保留一条回复，忽略迟到的增量与终止事件",
+    (await lateEvents.evaluate(({ injected }) => injected)) &&
+      (await reply.count()) === 1 &&
+      !/多余片段|重复完成事件|迟到的失败事件/.test(lateEventText),
+  );
+
+  const streamingDecorations = reply.locator(
+    '[data-slot="thinking-shimmer"], [data-slot="thinking-indicator"], .agent-chat-thinking-dot, [class~="motion-safe:animate-caret-blink"]',
+  );
+  check(
+    "AI 助手：完成后不再渲染闪光文字、思考圆点和流式光标",
+    (await streamingDecorations.count()) === 0,
+  );
+
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: base });
+  await reply.getByRole("button", { name: "复制回复" }).click({ timeout: 5000 });
+  await reply
+    .getByRole("button", { name: "已复制回复" })
+    .waitFor({ state: "visible", timeout: 5000 });
+  const clipboardText = await page.evaluate(() => navigator.clipboard.readText());
+  check(
+    "AI 助手：复制回复保留原始 Markdown",
+    clipboardText.replaceAll("\r\n", "\n") === markdownReply,
+  );
+
+  // Verify AgentActivity renders, expands on click, and shows the retrieval query.
+  const agentActivity = page.locator('#agent-chat-panel [data-slot="agent-activity"]').first();
+  await agentActivity.waitFor({ state: "visible", timeout: 5000 });
+  const activityToggle = agentActivity.locator("button").first();
+  if ((await activityToggle.getAttribute("aria-expanded")) !== "true") {
+    await activityToggle.click();
+  }
+  await page.waitForFunction(
+    () => {
+      const root = document.querySelector('#agent-chat-panel [data-slot="agent-activity"]');
+      if (!root) return false;
+      const disclosure = root.querySelector('[data-slot="agent-disclosure"]');
+      if (!disclosure) return false;
+      return (
+        disclosure.getAttribute("data-state") === "open" &&
+        !disclosure.hasAttribute("inert") &&
+        disclosure.getBoundingClientRect().height > 0 &&
+        (disclosure.textContent || "").includes("葡萄种植指南")
+      );
+    },
+    { timeout: 5000 },
+  );
+  check("AI 助手：活动过程面板展开并显示站内检索词", true);
+  await activityToggle.click();
+  await page.waitForFunction(
+    () => {
+      const disclosure = document.querySelector(
+        '#agent-chat-panel [data-slot="agent-activity"] [data-slot="agent-disclosure"]',
+      );
+      return disclosure?.getAttribute("data-state") === "closed" && disclosure.clientHeight === 0;
+    },
+    undefined,
+    { timeout: 5000 },
+  );
+  const runningLoops = await agentActivity
+    .locator('[data-slot="agent-disclosure"]')
+    .evaluate(
+      (disclosure) =>
+        disclosure
+          .getAnimations({ subtree: true })
+          .filter(
+            (animation) =>
+              animation.playState === "running" &&
+              animation.effect?.getTiming().iterations === Infinity,
+          ).length,
+    );
+  check("AI 助手：活动面板收起后内容高度归零，内部没有运行中的无限动画", runningLoops === 0);
+
+  // Verify inline [1] citation marker renders and expands [data-slot="citations"] to the article link.
+  const citationMarkers = reply.locator('[data-slot="citation-marker"]');
+  const citationMarker = reply
+    .locator("p")
+    .filter({ hasText: "根据站内文章" })
+    .locator('[data-slot="citation-marker"]');
+  await citationMarker.waitFor({ state: "visible", timeout: 5000 });
+  const citationMarkerText = ((await citationMarker.textContent()) || "").trim();
+  check(
+    "AI 助手：只有正文 [1] 渲染为引用角标，代码里的 [1] 保留原文",
+    citationMarkerText === "1" && (await citationMarkers.count()) === 1,
+    `text=${citationMarkerText}`,
+  );
+  await citationMarker.click();
+  const citations = page.locator('#agent-chat-panel [data-slot="citations"]').first();
+  await citations.waitFor({ state: "visible", timeout: 5000 });
+  await page.waitForFunction(
+    () => {
+      const root = document.querySelector('#agent-chat-panel [data-slot="citations"]');
+      if (!root) return false;
+      const disclosure = root.querySelector('[data-slot="agent-disclosure"]');
+      const link = root.querySelector('a[href="/articles/local-grape"]');
+      if (!disclosure || !link) return false;
+      const rect = link.getBoundingClientRect();
+      return (
+        disclosure.getAttribute("data-state") === "open" &&
+        !disclosure.hasAttribute("inert") &&
+        getComputedStyle(disclosure).opacity === "1" &&
+        rect.width > 0 &&
+        rect.height >= 24
+      );
+    },
+    { timeout: 5000 },
+  );
   await page.screenshot({ path: "screenshots/site-聊天流式回复.png" });
-  check("AI 助手流式回复与复制操作渲染", true);
+  check("AI 助手：点击引用角标展开参考来源并指向 /articles/local-grape", true);
+
+  // Start new chat -> open history dropdown -> verify saved session & switch back
+  await page.click("#agent-chat-new");
+  await page.waitForFunction(
+    () => (document.getElementById("agent-chat-messages")?.children.length ?? 0) <= 1,
+    { timeout: 3000 },
+  );
+  await page.click("#agent-chat-history");
+  await page.locator("#agent-chat-history-menu").waitFor({ state: "visible", timeout: 3000 });
+  await page.waitForFunction(
+    () => getComputedStyle(document.getElementById("agent-chat-history-menu")).opacity === "1",
+    { timeout: 3000 },
+  );
+  await page.screenshot({ path: "screenshots/site-聊天消息记录.png" });
+  const savedHistoryItem = page.locator("[data-chat-session-item]").first();
+  await savedHistoryItem.waitFor({ state: "visible", timeout: 3000 });
+  await savedHistoryItem.locator("button").first().click();
+  await page
+    .getByText("这是巡检流式回复。", { exact: false })
+    .first()
+    .waitFor({ state: "visible", timeout: 5000 });
+  await page
+    .locator('#agent-chat-panel [data-slot="citations"]')
+    .first()
+    .waitFor({ state: "visible", timeout: 5000 });
+  await reply.locator("strong", { hasText: "阳光充足" }).waitFor({ timeout: 5000 });
+  const restoredActivity = openChat.locator('[data-slot="agent-activity"]').first();
+  const restoredToggle = restoredActivity.locator("button").first();
+  if ((await restoredToggle.getAttribute("aria-expanded", { timeout: 5000 })) !== "true") {
+    await restoredToggle.click({ timeout: 5000 });
+  }
+  await restoredActivity
+    .locator('[data-slot="agent-disclosure"][data-state="open"]')
+    .getByText("葡萄种植指南", { exact: true })
+    .first()
+    .waitFor({ state: "visible", timeout: 5000 });
+  await restoredActivity.scrollIntoViewIfNeeded({ timeout: 5000 });
+  await page.screenshot({ path: "screenshots/site-聊天恢复历史.png" });
+  check("AI 助手：从消息记录恢复 Markdown、引用和站内检索活动", true);
+
+  await reply.getByRole("link", { name: "阅读种植全文", exact: true }).click({ timeout: 5000 });
+  await page.waitForURL(base + markdownArticleHref, { timeout: 5000 });
+  await page.locator("main article#article-content").getByText("阳光充足").waitFor({
+    state: "visible",
+    timeout: 5000,
+  });
+  await openChat.waitFor({ state: "visible", timeout: 5000 });
+  check("AI 助手：Markdown 链接打开文章并保留查询参数、锚点和聊天面板", true, page.url());
+  await page.click("#agent-chat-new");
+  await page.fill("#agent-chat-input", pageContextQuestion);
+  const [pageContextRequest] = await Promise.all([
+    page.waitForRequest(
+      (request) => request.url() === `${base}/api/ai/chat` && request.method() === "POST",
+      { timeout: 5000 },
+    ),
+    page.click("#agent-chat-send"),
+  ]);
+  const { currentPath } = pageContextRequest.postDataJSON();
+  check("AI 助手：请求携带当前文章路径", currentPath === "/articles/local-grape", currentPath);
+
+  await openChat
+    .getByRole("button", { name: "复制回复" })
+    .waitFor({ state: "visible", timeout: 5000 });
+  check(
+    "AI 助手：mock 收到优先引用的当前文章与正文摘录",
+    pageContextPrompt.includes("- [1] 葡萄种植指南 — /articles/local-grape") &&
+      pageContextPrompt.includes("当前正在浏览") &&
+      pageContextPrompt.includes("阳光充足"),
+  );
+  check(
+    "AI 助手：mock 收到关于页引用与简介",
+    pageContextPrompt.includes("- [2] 关于博主 — /about") &&
+      pageContextPrompt.includes("全站巡检的关于页介绍"),
+  );
+  await openChat.getByRole("button", { name: "查看引用 2", exact: true }).click();
+  const aboutCitation = openChat.locator('[data-slot="citations"] a[href="/about"]');
+  await aboutCitation
+    .getByText("关于", { exact: true })
+    .waitFor({ state: "visible", timeout: 5000 });
+  await aboutCitation.click();
+  await page.waitForURL((url) => url.pathname === "/about", { timeout: 5000 });
+  await page
+    .locator("main")
+    .getByRole("heading", { name: "巡检站长", exact: true })
+    .waitFor({ state: "visible", timeout: 5000 });
+  await aboutCitation.waitFor({ state: "visible", timeout: 5000 });
+  await page.screenshot({ path: "screenshots/site-聊天关于页引用.png" });
+  check("AI 助手：关于引用可展开并导航到关于页，聊天保持打开", true);
+
+  // Mobile viewport (375x812) check: zero horizontal overflow and non-overlapping Dock + FAB.
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(`${base}/`, { waitUntil: "networkidle" });
+  const mobileDock = page.locator('[data-slot="public-dock"]');
+  const mobileFab = page.locator("#agent-chat-fab");
+  await mobileDock.waitFor({ state: "visible", timeout: 5000 });
+  await mobileFab.waitFor({ state: "visible", timeout: 5000 });
+  const mobileMetrics = await page.evaluate(() => {
+    const dockEl = document.querySelector('[data-slot="public-dock"]');
+    const fabEl = document.getElementById("agent-chat-fab");
+    const dockRect = dockEl?.getBoundingClientRect();
+    const fabRect = fabEl?.getBoundingClientRect();
+    return {
+      scrollWidth: document.documentElement.scrollWidth,
+      dockRect: dockRect
+        ? {
+            top: dockRect.top,
+            bottom: dockRect.bottom,
+            width: dockRect.width,
+            height: dockRect.height,
+          }
+        : null,
+      fabRect: fabRect
+        ? {
+            top: fabRect.top,
+            bottom: fabRect.bottom,
+            width: fabRect.width,
+            height: fabRect.height,
+          }
+        : null,
+    };
+  });
+  check(
+    "移动端（375×812）：无横向溢出",
+    mobileMetrics.scrollWidth <= 375,
+    `scrollWidth=${mobileMetrics.scrollWidth}`,
+  );
+  const mobileNoOverlap = Boolean(
+    mobileMetrics.dockRect &&
+    mobileMetrics.fabRect &&
+    mobileMetrics.dockRect.width > 0 &&
+    mobileMetrics.dockRect.height > 0 &&
+    mobileMetrics.fabRect.width > 0 &&
+    mobileMetrics.fabRect.height > 0 &&
+    mobileMetrics.fabRect.bottom <= mobileMetrics.dockRect.top + 1,
+  );
+  check(
+    "移动端（375×812）：底部 Dock 与 AI 助手按钮同时可见且不重叠",
+    mobileNoOverlap,
+    mobileMetrics.dockRect && mobileMetrics.fabRect
+      ? `fab.bottom=${Math.round(mobileMetrics.fabRect.bottom)}, dock.top=${Math.round(mobileMetrics.dockRect.top)}`
+      : `dock=${Boolean(mobileMetrics.dockRect)}, fab=${Boolean(mobileMetrics.fabRect)}`,
+  );
+  await page.screenshot({ path: "screenshots/site-移动端Dock.png" });
+  await mobileFab.click();
+  await page.locator("#agent-chat-panel[data-open]").waitFor({ state: "visible", timeout: 5000 });
+  // The open animation scales the panel from 0.94, so measure only after it settles.
+  await page.waitForFunction(
+    () => getComputedStyle(document.getElementById("agent-chat-panel")).opacity === "1",
+    { timeout: 3000 },
+  );
+  const mobilePanelDock = await measurePanelVsDock(page);
+  check(
+    "移动端（375×812）：展开的 AI 助手面板不遮挡底部 Dock",
+    !panelOverlapsDock(mobilePanelDock),
+    `panel=[${mobilePanelDock.panel?.left},${mobilePanelDock.panel?.bottom}] dock.right=${mobilePanelDock.dock?.right}`,
+  );
+  await page.screenshot({ path: "screenshots/site-移动端聊天面板.png" });
+  await page.setViewportSize({ width: 1280, height: 720 });
 
   check("无页面未捕获异常", pageErrors.length === 0, pageErrors.join(" | "));
   const blocking = consoleErrors.filter((error) => !consoleErrorTolerated(error));
@@ -449,7 +1177,7 @@ try {
 } finally {
   await browser.close();
   server.kill();
-  bridge.close();
+  mockLlm.close();
 }
 
 if (failures.length > 0) {

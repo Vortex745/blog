@@ -22,7 +22,7 @@ export function GallerySort({
     <MotionPillGroup>
       <RadioGroupPrimitive
         aria-label="图库排序"
-        className="relative z-0 flex w-fit items-center justify-center gap-0.5 rounded-lg bg-muted p-0.5"
+        className="relative z-0 flex w-fit items-center justify-center gap-0.5 rounded-full bg-muted p-0.5"
         data-slot="segmented-control"
         value={sortMode}
         onValueChange={(value) => {
@@ -36,10 +36,10 @@ export function GallerySort({
             key={option.value}
             value={option.value}
             data-slot="segmented-control-item"
-            className="relative isolate inline-flex h-8.5 shrink-0 cursor-pointer select-none items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-transparent px-[calc(--spacing(2.5)-1px)] font-medium text-base text-muted-foreground/72 outline-2 outline-transparent transition-[color,outline-color] hover:text-muted-foreground focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-64 data-checked:text-foreground data-disabled:pointer-events-none data-disabled:opacity-64 sm:h-7.5 sm:text-sm"
+            className="relative isolate inline-flex h-8.5 shrink-0 cursor-pointer select-none items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-transparent px-3 font-medium text-base text-muted-foreground/72 outline-2 outline-transparent transition-[color,outline-color] hover:text-muted-foreground focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-64 data-checked:text-foreground data-disabled:pointer-events-none data-disabled:opacity-64 sm:h-7.5 sm:text-sm"
           >
             {sortMode === option.value && (
-              <MotionPill className="rounded-md bg-background shadow-sm/5 dark:bg-input" />
+              <MotionPill className="rounded-full bg-background shadow-sm/5 dark:bg-input" />
             )}
             {option.label}
           </RadioPrimitive.Root>

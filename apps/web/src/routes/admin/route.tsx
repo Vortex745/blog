@@ -3,37 +3,36 @@ import { createServerFn } from "@tanstack/react-start";
 import { getRequestHeader } from "@tanstack/react-start/server";
 import { getAuth } from "@blog/core";
 import { AdminConfirmDialogHost, confirmDialog } from "@blog/ui";
+import {
+  AnimatedSidebar,
+  AnimatedSidebarContent,
+  AnimatedSidebarFooter,
+  AnimatedSidebarGroup,
+  AnimatedSidebarGroupContent,
+  AnimatedSidebarGroupLabel,
+  AnimatedSidebarHeader,
+  AnimatedSidebarInset,
+  AnimatedSidebarMenu,
+  AnimatedSidebarMenuButton,
+  AnimatedSidebarMenuItem,
+  AnimatedSidebarProvider,
+  AnimatedSidebarSeparator,
+  AnimatedSidebarTrigger,
+  useAnimatedSidebar,
+} from "@blog/ui/motion/animated-sidebar";
 import { Badge } from "@blog/ui/ui/badge";
 import { Button } from "@blog/ui/ui/button";
 import { Separator } from "@blog/ui/ui/separator";
 import {
-  Sidebar,
-  SidebarContent,
-  SidebarFooter,
-  SidebarGroup,
-  SidebarGroupContent,
-  SidebarGroupLabel,
-  SidebarHeader,
-  SidebarInset,
-  SidebarMenu,
-  SidebarMenuButton,
-  SidebarMenuItem,
-  SidebarProvider,
-  SidebarSeparator,
-  SidebarTrigger,
-  useSidebar,
-} from "@blog/ui/ui/sidebar";
-import {
   ArrowLeftIcon,
   FolderKanbanIcon,
-  HomeIcon,
   ImagesIcon,
   InfoIcon,
   KeyRoundIcon,
   LayoutDashboardIcon,
   LogOutIcon,
   NewspaperIcon,
-} from "lucide-react";
+} from "@blog/ui/icons";
 import { useEffect } from "react";
 
 export const adminSessionCheck = createServerFn({ method: "GET" }).handler(async () => {
@@ -47,7 +46,6 @@ export const adminSessionCheck = createServerFn({ method: "GET" }).handler(async
 
 const adminNavItems = [
   { id: "dashboard", label: "总览", href: "/admin", icon: LayoutDashboardIcon },
-  { id: "home", label: "首页", href: "/admin/home", icon: HomeIcon },
   { id: "projects", label: "项目", href: "/admin/projects", icon: FolderKanbanIcon },
   { id: "articles", label: "文章", href: "/admin/articles", icon: NewspaperIcon },
   { id: "gallery", label: "图库", href: "/admin/gallery", icon: ImagesIcon },
@@ -86,45 +84,57 @@ function redirectToLogin(reason: string) {
 }
 
 function AdminSidebarBrand() {
-  const { setOpenMobile } = useSidebar();
+  const { setOpenMobile, state, isMobile } = useAnimatedSidebar();
+  const collapsed = state === "collapsed" && !isMobile;
 
   return (
-    <div className="flex items-center justify-between gap-2 group-data-[collapsible=icon]:justify-center">
+    <div className="flex h-8 items-center justify-between gap-2 overflow-hidden px-1">
       <Link
         to="/admin"
         onClick={() => setOpenMobile(false)}
-        className="font-heading text-base font-semibold tracking-tight text-sidebar-foreground hover:opacity-80"
+        className="whitespace-nowrap font-heading text-base font-semibold tracking-tight text-sidebar-accent-foreground transition-opacity hover:opacity-80"
       >
         子衿
       </Link>
-      <Badge variant="secondary" size="sm" className="group-data-[collapsible=icon]:hidden">
+      <Badge
+        variant="secondary"
+        size="sm"
+        aria-hidden={collapsed || undefined}
+        className={
+          collapsed
+            ? "pointer-events-none shrink-0 opacity-0 transition-opacity duration-150"
+            : "shrink-0 opacity-100 transition-opacity duration-150"
+        }
+      >
         管理后台
       </Badge>
     </div>
   );
 }
 
-function AdminSidebarNav({ activeHref }: { activeHref?: string }) {
-  const { setOpenMobile } = useSidebar();
+function AdminSidebarNav({ activeId }: { activeId: string }) {
+  const { setOpenMobile } = useAnimatedSidebar();
 
   return (
-    <SidebarMenu>
-      {adminNavItems.map((item) => {
-        const Icon = item.icon;
-        return (
-          <SidebarMenuItem key={item.id}>
-            <SidebarMenuButton
-              isActive={item.href === activeHref}
-              tooltip={item.label}
-              render={<Link to={item.href} onClick={() => setOpenMobile(false)} />}
-            >
-              <Icon />
-              <span>{item.label}</span>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-        );
-      })}
-    </SidebarMenu>
+    <nav aria-label="后台主导航">
+      <AnimatedSidebarMenu>
+        {adminNavItems.map((item) => {
+          const Icon = item.icon;
+          return (
+            <AnimatedSidebarMenuItem key={item.id} itemId={item.id}>
+              <AnimatedSidebarMenuButton
+                isActive={activeId === item.id}
+                icon={<Icon />}
+                tooltip={item.label}
+                render={<Link to={item.href} onClick={() => setOpenMobile(false)} />}
+              >
+                {item.label}
+              </AnimatedSidebarMenuButton>
+            </AnimatedSidebarMenuItem>
+          );
+        })}
+      </AnimatedSidebarMenu>
+    </nav>
   );
 }
 
@@ -171,53 +181,58 @@ function AdminLayout() {
     item.id === "dashboard" ? pathname === "/admin" : pathname.startsWith(item.href),
   );
   const current = activeItem?.id ?? "";
-  const activeHref = activeItem?.href;
 
   return (
-    <SidebarProvider>
-      <Sidebar collapsible="icon">
-        <SidebarHeader className="px-3 py-3">
+    <AnimatedSidebarProvider>
+      <AnimatedSidebar collapsible="icon" ariaLabel="管理后台侧边栏">
+        <AnimatedSidebarHeader>
           <AdminSidebarBrand />
-        </SidebarHeader>
+        </AnimatedSidebarHeader>
 
-        <SidebarSeparator />
+        <AnimatedSidebarSeparator />
 
-        <SidebarContent>
-          <SidebarGroup>
-            <SidebarGroupLabel>内容管理</SidebarGroupLabel>
-            <SidebarGroupContent>
-              <AdminSidebarNav activeHref={activeHref} />
-            </SidebarGroupContent>
-          </SidebarGroup>
-        </SidebarContent>
+        <AnimatedSidebarContent>
+          <AnimatedSidebarGroup>
+            <AnimatedSidebarGroupLabel>内容管理</AnimatedSidebarGroupLabel>
+            <AnimatedSidebarGroupContent>
+              <AdminSidebarNav activeId={current} />
+            </AnimatedSidebarGroupContent>
+          </AnimatedSidebarGroup>
+        </AnimatedSidebarContent>
 
-        <SidebarFooter className="gap-1.5 p-2">
-          <SidebarMenu>
-            <SidebarMenuItem>
-              <SidebarMenuButton
+        <AnimatedSidebarFooter>
+          <AnimatedSidebarMenu>
+            <AnimatedSidebarMenuItem itemId="logout">
+              <AnimatedSidebarMenuButton
                 id="admin-logout"
+                type="button"
+                icon={<LogOutIcon />}
                 tooltip="退出登录"
+                showActivePill={false}
                 onClick={() => void handleLogout()}
-                className="text-destructive-foreground hover:bg-destructive/10 hover:text-destructive-foreground"
+                className="text-destructive-foreground hover:text-destructive-foreground"
               >
-                <LogOutIcon />
-                <span>退出登录</span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-            <SidebarMenuItem>
-              <SidebarMenuButton tooltip="返回网站" render={<a href="/" />}>
-                <ArrowLeftIcon />
-                <span>返回网站</span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-          </SidebarMenu>
-        </SidebarFooter>
-      </Sidebar>
+                退出登录
+              </AnimatedSidebarMenuButton>
+            </AnimatedSidebarMenuItem>
+            <AnimatedSidebarMenuItem itemId="back-home">
+              <AnimatedSidebarMenuButton
+                icon={<ArrowLeftIcon />}
+                tooltip="返回网站"
+                showActivePill={false}
+                render={<a href="/" />}
+              >
+                返回网站
+              </AnimatedSidebarMenuButton>
+            </AnimatedSidebarMenuItem>
+          </AnimatedSidebarMenu>
+        </AnimatedSidebarFooter>
+      </AnimatedSidebar>
 
-      <SidebarInset>
+      <AnimatedSidebarInset>
         <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center justify-between gap-3 border-b bg-background/95 px-4 backdrop-blur-sm sm:px-6">
           <div className="flex items-center gap-2.5">
-            <SidebarTrigger aria-label="切换导航栏" />
+            <AnimatedSidebarTrigger aria-label="切换导航栏" />
             <Separator orientation="vertical" className="h-4" />
             <span className="font-medium text-sm text-foreground">
               {activeItem?.label ?? "管理后台"}
@@ -240,9 +255,9 @@ function AdminLayout() {
         >
           <Outlet />
         </main>
-      </SidebarInset>
+      </AnimatedSidebarInset>
 
       <AdminConfirmDialogHost />
-    </SidebarProvider>
+    </AnimatedSidebarProvider>
   );
 }

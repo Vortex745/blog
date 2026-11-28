@@ -22,7 +22,6 @@ import { Route as AdminAboutRouteImport } from './routes/admin/about'
 import { Route as AdminApiRouteImport } from './routes/admin/api'
 import { Route as AdminArticlesRouteImport } from './routes/admin/articles'
 import { Route as AdminGalleryRouteImport } from './routes/admin/gallery'
-import { Route as AdminHomeRouteImport } from './routes/admin/home'
 import { Route as AdminLoginRouteImport } from './routes/admin/login'
 import { Route as AdminProjectsRouteImport } from './routes/admin/projects'
 import { Route as ApiAboutRouteImport } from './routes/api/about'
@@ -30,7 +29,6 @@ import { Route as ApiArticlesRouteImport } from './routes/api/articles'
 import { Route as ApiEnvConfigRouteImport } from './routes/api/env-config'
 import { Route as ApiGalleryRouteImport } from './routes/api/gallery'
 import { Route as ApiGithubRepoRouteImport } from './routes/api/github-repo'
-import { Route as ApiHomeRouteImport } from './routes/api/home'
 import { Route as ApiLlmRouteImport } from './routes/api/llm'
 import { Route as ApiLlmModelsRouteImport } from './routes/api/llm-models'
 import { Route as ApiProjectsRouteImport } from './routes/api/projects'
@@ -114,11 +112,6 @@ const AdminGalleryRoute = AdminGalleryRouteImport.update({
   path: '/gallery',
   getParentRoute: () => AdminRouteRoute,
 } as any)
-const AdminHomeRoute = AdminHomeRouteImport.update({
-  id: '/home',
-  path: '/home',
-  getParentRoute: () => AdminRouteRoute,
-} as any)
 const AdminLoginRoute = AdminLoginRouteImport.update({
   id: '/login',
   path: '/login',
@@ -152,11 +145,6 @@ const ApiGalleryRoute = ApiGalleryRouteImport.update({
 const ApiGithubRepoRoute = ApiGithubRepoRouteImport.update({
   id: '/api/github-repo',
   path: '/api/github-repo',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ApiHomeRoute = ApiHomeRouteImport.update({
-  id: '/api/home',
-  path: '/api/home',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiLlmRoute = ApiLlmRouteImport.update({
@@ -258,7 +246,6 @@ export interface FileRoutesByFullPath {
   '/admin/api': typeof AdminApiRoute
   '/admin/articles': typeof AdminArticlesRoute
   '/admin/gallery': typeof AdminGalleryRoute
-  '/admin/home': typeof AdminHomeRoute
   '/admin/login': typeof AdminLoginRoute
   '/admin/projects': typeof AdminProjectsRoute
   '/api/about': typeof ApiAboutRoute
@@ -266,7 +253,6 @@ export interface FileRoutesByFullPath {
   '/api/env-config': typeof ApiEnvConfigRoute
   '/api/gallery': typeof ApiGalleryRoute
   '/api/github-repo': typeof ApiGithubRepoRoute
-  '/api/home': typeof ApiHomeRoute
   '/api/llm': typeof ApiLlmRoute
   '/api/llm-models': typeof ApiLlmModelsRoute
   '/api/projects': typeof ApiProjectsRoute
@@ -298,7 +284,6 @@ export interface FileRoutesByTo {
   '/admin/api': typeof AdminApiRoute
   '/admin/articles': typeof AdminArticlesRoute
   '/admin/gallery': typeof AdminGalleryRoute
-  '/admin/home': typeof AdminHomeRoute
   '/admin/login': typeof AdminLoginRoute
   '/admin/projects': typeof AdminProjectsRoute
   '/api/about': typeof ApiAboutRoute
@@ -306,7 +291,6 @@ export interface FileRoutesByTo {
   '/api/env-config': typeof ApiEnvConfigRoute
   '/api/gallery': typeof ApiGalleryRoute
   '/api/github-repo': typeof ApiGithubRepoRoute
-  '/api/home': typeof ApiHomeRoute
   '/api/llm': typeof ApiLlmRoute
   '/api/llm-models': typeof ApiLlmModelsRoute
   '/api/projects': typeof ApiProjectsRoute
@@ -340,7 +324,6 @@ export interface FileRoutesById {
   '/admin/api': typeof AdminApiRoute
   '/admin/articles': typeof AdminArticlesRoute
   '/admin/gallery': typeof AdminGalleryRoute
-  '/admin/home': typeof AdminHomeRoute
   '/admin/login': typeof AdminLoginRoute
   '/admin/projects': typeof AdminProjectsRoute
   '/api/about': typeof ApiAboutRoute
@@ -348,7 +331,6 @@ export interface FileRoutesById {
   '/api/env-config': typeof ApiEnvConfigRoute
   '/api/gallery': typeof ApiGalleryRoute
   '/api/github-repo': typeof ApiGithubRepoRoute
-  '/api/home': typeof ApiHomeRoute
   '/api/llm': typeof ApiLlmRoute
   '/api/llm-models': typeof ApiLlmModelsRoute
   '/api/projects': typeof ApiProjectsRoute
@@ -383,7 +365,6 @@ export interface FileRouteTypes {
     | '/admin/api'
     | '/admin/articles'
     | '/admin/gallery'
-    | '/admin/home'
     | '/admin/login'
     | '/admin/projects'
     | '/api/about'
@@ -391,7 +372,6 @@ export interface FileRouteTypes {
     | '/api/env-config'
     | '/api/gallery'
     | '/api/github-repo'
-    | '/api/home'
     | '/api/llm'
     | '/api/llm-models'
     | '/api/projects'
@@ -423,7 +403,6 @@ export interface FileRouteTypes {
     | '/admin/api'
     | '/admin/articles'
     | '/admin/gallery'
-    | '/admin/home'
     | '/admin/login'
     | '/admin/projects'
     | '/api/about'
@@ -431,7 +410,6 @@ export interface FileRouteTypes {
     | '/api/env-config'
     | '/api/gallery'
     | '/api/github-repo'
-    | '/api/home'
     | '/api/llm'
     | '/api/llm-models'
     | '/api/projects'
@@ -464,7 +442,6 @@ export interface FileRouteTypes {
     | '/admin/api'
     | '/admin/articles'
     | '/admin/gallery'
-    | '/admin/home'
     | '/admin/login'
     | '/admin/projects'
     | '/api/about'
@@ -472,7 +449,6 @@ export interface FileRouteTypes {
     | '/api/env-config'
     | '/api/gallery'
     | '/api/github-repo'
-    | '/api/home'
     | '/api/llm'
     | '/api/llm-models'
     | '/api/projects'
@@ -507,7 +483,6 @@ export interface RootRouteChildren {
   ApiEnvConfigRoute: typeof ApiEnvConfigRoute
   ApiGalleryRoute: typeof ApiGalleryRoute
   ApiGithubRepoRoute: typeof ApiGithubRepoRoute
-  ApiHomeRoute: typeof ApiHomeRoute
   ApiLlmRoute: typeof ApiLlmRoute
   ApiLlmModelsRoute: typeof ApiLlmModelsRoute
   ApiProjectsRoute: typeof ApiProjectsRoute
@@ -620,13 +595,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminGalleryRouteImport
       parentRoute: typeof AdminRouteRoute
     }
-    '/admin/home': {
-      id: '/admin/home'
-      path: '/home'
-      fullPath: '/admin/home'
-      preLoaderRoute: typeof AdminHomeRouteImport
-      parentRoute: typeof AdminRouteRoute
-    }
     '/admin/login': {
       id: '/admin/login'
       path: '/login'
@@ -674,13 +642,6 @@ declare module '@tanstack/react-router' {
       path: '/api/github-repo'
       fullPath: '/api/github-repo'
       preLoaderRoute: typeof ApiGithubRepoRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/home': {
-      id: '/api/home'
-      path: '/api/home'
-      fullPath: '/api/home'
-      preLoaderRoute: typeof ApiHomeRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/llm': {
@@ -810,7 +771,6 @@ interface AdminRouteRouteChildren {
   AdminApiRoute: typeof AdminApiRoute
   AdminArticlesRoute: typeof AdminArticlesRoute
   AdminGalleryRoute: typeof AdminGalleryRoute
-  AdminHomeRoute: typeof AdminHomeRoute
   AdminLoginRoute: typeof AdminLoginRoute
   AdminProjectsRoute: typeof AdminProjectsRoute
   AdminIndexRoute: typeof AdminIndexRoute
@@ -821,7 +781,6 @@ const AdminRouteRouteChildren: AdminRouteRouteChildren = {
   AdminApiRoute: AdminApiRoute,
   AdminArticlesRoute: AdminArticlesRoute,
   AdminGalleryRoute: AdminGalleryRoute,
-  AdminHomeRoute: AdminHomeRoute,
   AdminLoginRoute: AdminLoginRoute,
   AdminProjectsRoute: AdminProjectsRoute,
   AdminIndexRoute: AdminIndexRoute,
@@ -845,7 +804,6 @@ const rootRouteChildren: RootRouteChildren = {
   ApiEnvConfigRoute: ApiEnvConfigRoute,
   ApiGalleryRoute: ApiGalleryRoute,
   ApiGithubRepoRoute: ApiGithubRepoRoute,
-  ApiHomeRoute: ApiHomeRoute,
   ApiLlmRoute: ApiLlmRoute,
   ApiLlmModelsRoute: ApiLlmModelsRoute,
   ApiProjectsRoute: ApiProjectsRoute,

@@ -6,7 +6,6 @@ import {
   envConfigUpdateSchema,
   galleryPutSchema,
   githubRepoQuerySchema,
-  homePutSchema,
   aboutPutSchema,
   imageUrlSyntaxSchema,
   imageUrlProtocolSchema,
@@ -52,14 +51,10 @@ test("projects and gallery schemas extract their envelope keys", () => {
   assert.deepEqual(galleryPutSchema.parse({ gallery: [shot], extra: 1 }), [shot]);
 });
 
-test("about and home schemas unwrap payloadKey objects with bare-object fallback", () => {
+test("about schema unwraps payloadKey objects with bare-object fallback", () => {
   const about = { name: "测试站长", bio: "写代码，也写文字。" };
   assert.deepEqual(aboutPutSchema.parse({ about }), about);
   assert.deepEqual(aboutPutSchema.parse(about), about);
-
-  const home = { heroTitle: "标题" };
-  assert.deepEqual(homePutSchema.parse({ home }), home);
-  assert.deepEqual(homePutSchema.parse(home), home);
   // 非对象 payload 按空对象归一化，保持今天的回退语义。
   assert.deepEqual(aboutPutSchema.parse("不是对象"), {});
 });
@@ -91,6 +86,38 @@ test("ai/chat schema trims and accepts a valid session id and message", () => {
   const parsed = aiChatSchema.parse({ sessionId: ` ${UUID} `, message: "  你好  " });
   assert.equal(parsed.sessionId, UUID);
   assert.equal(parsed.message, "你好");
+});
+
+test("ai/chat schema keeps only the normalized current pathname", () => {
+  const input = { sessionId: UUID, message: "你好" };
+  assert.equal(aiChatSchema.parse(input).currentPath, undefined);
+  assert.equal(
+    aiChatSchema.parse({ ...input, currentPath: "  /articles/local-%E8%91%A1?a=b#part  " })
+      .currentPath,
+    "/articles/local-%E8%91%A1",
+  );
+  assert.equal(
+    aiChatSchema.parse({ ...input, currentPath: "/about#part?other" }).currentPath,
+    "/about",
+  );
+  const boundary = "/" + "x".repeat(255);
+  assert.equal(
+    aiChatSchema.parse({ ...input, currentPath: `${boundary}?ignore` }).currentPath,
+    boundary,
+  );
+  for (const currentPath of [
+    null,
+    42,
+    {},
+    "",
+    "about",
+    "https://evil.com",
+    "//evil",
+    "/\\evil",
+    `${boundary}x`,
+  ]) {
+    assert.equal(aiChatSchema.parse({ ...input, currentPath }).currentPath, undefined);
+  }
 });
 
 test("github-repo schema rejects bad owner params and accepts valid ones", () => {

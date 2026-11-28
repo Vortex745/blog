@@ -2,7 +2,7 @@
 @source "../../../../packages/ui/src";
 @import "tw-animate-css";
 @plugin "@tailwindcss/typography";
-@import "@fontsource-variable/inter" layer(base);
+@import "allo-font/friendly" layer(base);
 @import "@fontsource-variable/geist-mono" layer(base);
 
 @custom-variant dark (&:is(.dark *));
@@ -19,7 +19,7 @@
     "Geist Mono Variable", "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
     monospace;
   --font-sans:
-    "Inter Variable", "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
+    "Allo", "OPPO Sans 4.0", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
     "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
@@ -162,23 +162,23 @@
   --warning: var(--color-amber-500);
   --warning-foreground: var(--color-amber-700);
   --accent: --alpha(var(--color-black) / 4%);
-  --accent-foreground: var(--color-neutral-800);
+  --accent-foreground: var(--color-neutral-900);
   --background: var(--color-white);
   --border: --alpha(var(--color-black) / 8%);
   --card: var(--color-white);
-  --card-foreground: var(--color-neutral-800);
+  --card-foreground: var(--color-neutral-900);
   --destructive: var(--color-red-500);
-  --foreground: var(--color-neutral-800);
+  --foreground: var(--color-neutral-900);
   --input: --alpha(var(--color-black) / 10%);
   --muted: --alpha(var(--color-black) / 4%);
-  --muted-foreground: color-mix(in srgb, var(--color-neutral-500) 90%, var(--color-black));
+  --muted-foreground: color-mix(in srgb, var(--color-neutral-500) 86%, var(--color-black));
   --popover: var(--color-white);
-  --popover-foreground: var(--color-neutral-800);
-  --primary: var(--color-neutral-800);
+  --popover-foreground: var(--color-neutral-900);
+  --primary: var(--color-neutral-900);
   --primary-foreground: var(--color-neutral-50);
   --ring: var(--color-neutral-400);
   --secondary: --alpha(var(--color-black) / 4%);
-  --secondary-foreground: var(--color-neutral-800);
+  --secondary-foreground: var(--color-neutral-900);
   --chart-1: var(--color-orange-600);
   --chart-2: var(--color-teal-600);
   --chart-3: var(--color-cyan-900);
@@ -228,7 +228,7 @@
   --chart-1: var(--color-blue-700);
   --chart-2: var(--color-emerald-500);
   --chart-3: var(--color-amber-500);
-  --chart-4: var(--color-purple-500);
+  --chart-4: var(--color-cyan-500);
   --chart-5: var(--color-rose-500);
   --code: color-mix(in srgb, var(--background) 98%, var(--color-white));
   --code-foreground: var(--foreground);
@@ -241,6 +241,44 @@
   --sidebar-primary: var(--color-neutral-100);
   --sidebar-primary-foreground: var(--color-neutral-800);
   --sidebar-ring: var(--color-neutral-400);
+}
+
+/* Public surface scoped canvas & card tokens (isolated from /admin/*) */
+.public-surface {
+  --background: oklch(0.96 0 0);
+  --card: var(--color-white);
+  --public-accent: var(--color-neutral-900);
+  --public-accent-soft: --alpha(var(--color-black) / 6%);
+}
+
+.dark .public-surface {
+  --background: oklch(0.15 0 0);
+  --card: oklch(0.21 0 0);
+  --public-accent: var(--color-neutral-100);
+  --public-accent-soft: --alpha(var(--color-white) / 8%);
+}
+
+/* Cards on the public surface stay crisp and border-defined without double micro-shadows. */
+.public-surface [data-slot="card"] {
+  box-shadow: none;
+}
+
+.public-surface [data-slot="card"]::before {
+  display: none;
+}
+
+.archive-dash-line {
+  position: relative;
+}
+
+.archive-dash-line::before {
+  content: "";
+  position: absolute;
+  top: -0.75rem;
+  bottom: -0.75rem;
+  left: 0.75rem;
+  border-left: 2px dashed var(--border);
+  pointer-events: none;
 }
 
 @layer base {
@@ -264,6 +302,8 @@
 
 /* Public prose bound to coss ui tokens */
 .prose-coss {
+  font-size: 1rem;
+  line-height: 1.85;
   --tw-prose-body: var(--foreground);
   --tw-prose-headings: var(--foreground);
   --tw-prose-links: var(--info-foreground);
@@ -280,8 +320,33 @@
   --tw-prose-td-borders: var(--border);
 }
 
+.prose.prose-coss :where(h2, h3, h4):not(:where([class~="not-prose"], [class~="not-prose"] *)) {
+  letter-spacing: -0.015em;
+}
+
+.prose.prose-coss :where(blockquote):not(:where([class~="not-prose"], [class~="not-prose"] *)) {
+  font-style: normal;
+  border-inline-start-width: 2px;
+}
+
+.prose.prose-coss
+  :where(blockquote p:first-of-type):not(
+    :where([class~="not-prose"], [class~="not-prose"] *)
+  )::before,
+.prose.prose-coss
+  :where(blockquote p:last-of-type):not(
+    :where([class~="not-prose"], [class~="not-prose"] *)
+  )::after {
+  content: none;
+}
+
 .prose-coss pre {
   border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.prose.prose-coss :where(img):not(:where([class~="not-prose"], [class~="not-prose"] *)) {
+  border-radius: var(--radius-lg);
 }
 
 /* Admin live Markdown block editor (paired with admin-markdown-renderer.ts) */
@@ -310,7 +375,8 @@
 .markdown-live-editor {
   position: relative;
   width: 100%;
-  min-height: 14rem;
+  min-height: var(--markdown-editor-min-h, 14rem);
+  max-height: var(--markdown-editor-max-h, none);
   overflow: auto;
   padding: 0.75rem 1rem;
   border: 1px solid var(--input);
@@ -360,7 +426,7 @@
   margin: 0.85em 0 0.45em;
   color: var(--foreground);
   font-family: var(--font-heading);
-  font-weight: 700;
+  font-weight: 600;
   line-height: 1.25;
 }
 
@@ -418,18 +484,6 @@
 }
 
 /* Restraint-first motion seams (Emil Kowalski tokens) */
-.quote-swap-enter {
-  opacity: 1;
-  transform: translateY(0);
-  transition:
-    opacity 220ms var(--ease-out),
-    transform 220ms var(--ease-out);
-  @starting-style {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-}
-
 [data-slot="alert"] {
   opacity: 1;
   transform: translateY(0);
@@ -582,7 +636,37 @@
   animation: beui-vt-blinds 650ms var(--ease-out) both;
 }
 
+@keyframes public-main-enter-down {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -20px, 0) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes public-main-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.public-main-enter[data-transition-dir="down"] {
+  transform-origin: top center;
+  animation: public-main-enter-down 240ms var(--ease-out) backwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .public-main-enter[data-transition-dir] {
+    animation-name: public-main-fade;
+    animation-duration: 140ms;
+  }
+
   .beui-text-shimmer {
     animation: none !important;
     background-image: none;
@@ -592,14 +676,6 @@
   :root[data-beui-vt]::view-transition-old(root),
   :root[data-beui-vt]::view-transition-new(root) {
     animation: none !important;
-  }
-
-  .quote-swap-enter {
-    transition: opacity 180ms var(--ease-out);
-    @starting-style {
-      opacity: 0;
-      transform: none;
-    }
   }
 
   [data-slot="alert"] {

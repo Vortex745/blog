@@ -18,7 +18,7 @@ export {
   coss_theme_tokens_valid,
 } from "./shared.ts";
 
-const EXCLUDED_ADMIN_BUTTON_TEXTS = ["退出登录", "重置", "清除今日结果", "执行润色", "删除"];
+const EXCLUDED_ADMIN_BUTTON_TEXTS = ["退出登录", "重置", "执行润色", "删除"];
 
 function isAllowedAdminHref(href: string | null): boolean {
   if (href === null || href.startsWith("#")) return true;
@@ -37,21 +37,17 @@ const adminSignals = extract((state) => {
   const ready = doc.readyState === "complete";
   const hasSidebar = doc.querySelector('[data-slot="sidebar"]') !== null;
   const hasSidebarTrigger = doc.querySelector('[data-slot="sidebar-trigger"]') !== null;
-  const exitLink = doc.querySelector<HTMLElement>('header a[href="/"]');
-  const exitRect = exitLink?.getBoundingClientRect();
+  const exitLinkRects = Array.from(doc.querySelectorAll('a[href="/"]'), (link) =>
+    link.getBoundingClientRect(),
+  )
+    .filter(({ width, height }) => width > 0 && height > 0)
+    .map(({ left, right, top, bottom }) => ({ left, right, top, bottom }));
   return {
     pathname,
     ready,
     isLoginRedirect: pathname.startsWith("/admin/login"),
     hasSidebarControl: hasSidebar || hasSidebarTrigger,
-    exitLinkRect: exitRect
-      ? {
-          left: exitRect.left,
-          right: exitRect.right,
-          top: exitRect.top,
-          bottom: exitRect.bottom,
-        }
-      : null,
+    exitLinkRects,
   };
 });
 
@@ -60,9 +56,9 @@ const adminTargets = extract((state) =>
     state.document,
     state.window,
     [
-      '[data-slot="sidebar"] a',
+      '[data-slot="sidebar"] a[href^="/admin"]',
       '[data-slot="sidebar-trigger"]',
-      '[data-slot="card"] a[href^="/admin"]',
+      'main a[href^="/admin"]',
       '#admin-dashboard [role="tab"]',
       "#admin-dashboard [data-donut-legend]",
       "#admin-dashboard [data-bar-column]",
@@ -99,13 +95,11 @@ const safeAdminDefaults = defaultActions.filter((action) => {
   if (isAction(action, "Click")) {
     const fp = action.Click.fingerprint;
     const pt = action.Click.point;
-    const exitRect = adminSignals.current.exitLinkRect;
     if (
-      exitRect &&
-      pt.x >= exitRect.left - 4 &&
-      pt.x <= exitRect.right + 4 &&
-      pt.y >= exitRect.top - 4 &&
-      pt.y <= exitRect.bottom + 4
+      adminSignals.current.exitLinkRects.some(
+        ({ left, right, top, bottom }) =>
+          pt.x >= left - 4 && pt.x <= right + 4 && pt.y >= top - 4 && pt.y <= bottom + 4,
+      )
     ) {
       return false;
     }
@@ -114,7 +108,6 @@ const safeAdminDefaults = defaultActions.filter((action) => {
       fp.id === "btn-reset" ||
       fp.id === "btn-polish" ||
       fp.id === "btn-polish-project" ||
-      fp.id === "btn-generate-daily" ||
       fp.id === "btn-save-llm" ||
       fp.id === "btn-add-url" ||
       fp.id === "btn-insert-url" ||

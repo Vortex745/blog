@@ -109,11 +109,15 @@ IMGBB_API_KEY="your-imgbb-key"
 GITHUB_TOKEN="optional-github-token"
 ```
 
-## AI 助手（agent 容器）
+## 访客 AI 助手
 
-访客侧 AI 助手由独立的 agent 容器承担：nanobot SDK（Python 3.12）外面包了一层自写的 HTTP/SSE bridge（`agent/bridge.py`），博客的 `/api/ai/chat` 只做限流、站内关键词检索（与站内搜索同源的合并逻辑）和 SSE 透传。零工具配置——shell、文件、联网、图像生成全部关闭，模型只依据检索到的站内内容回答。
+`/api/ai/chat` 先限流和检索站内内容，再通过博客进程内的 `pi-ai` 发起流式对话。访客助手优先使用已配置的 Gateway，否则与后台 AI 润色共用 `LLM_*`。在 `/admin/api` 保存直连配置后，两端的下一次直连请求即使用新配置，无需重启。
 
-部署前在 `.env` 里设置 `AGENT_BRIDGE_TOKEN`（博客与 agent 容器的内网共享密钥，务必强随机值）。对话会话保留在 `./data/agent` 卷内，默认 7 天清理（`AGENT_SESSION_TTL_DAYS` 可调）。agent 容器的 LLM 配置在容器创建时从 `.env` 固化，修改后台或 `.env` 的 LLM 配置后需要 `docker compose up -d agent` 重建容器生效（`restart` 不会重读环境变量）。
+检索结果优先列出访客当前浏览的页面，包含标题、简介、文章摘录或关于页资料。模型可以用 `[1]`、`[2]` 引用。前端用 `x-agent-sources` 响应头显示可点击的来源。回复和推理仍走现有 SSE 格式。访客助手不调用外部工具。
+
+成功回复后，SQLite 只保存访客原问题和助手最终回复，不存检索提示。模型最多读取最近 20 条历史消息，每个会话最多保存 40 条消息。`AGENT_SESSION_TTL_DAYS` 默认是 7，设为 0 时不清理过期会话。原侧车的 `./data/agent` 数据保留在原处，不导入 SQLite。
+
+发布新版镜像后，由站长在部署目录执行 `docker compose up -d --remove-orphans blog` 下线旧容器。上线后用真实配置检查文章总结、关于页引用和直连模型切换。若回滚，恢复包含旧侧车配置的版本和退役前备份的完整 `agent/` 源码（包括 Git 忽略的 `workspace/SOUL.md`），再执行 `docker compose up -d --build agent blog`。仅回退 Git 不会恢复该文件。不要清理 `./data/agent` 或删除新版追加的 SQLite 表。
 
 ## 后台认证配置
 
@@ -370,7 +374,7 @@ restrict,command="/usr/local/bin/blog-deploy" ssh-ed25519 AAAA... gitea-cd
 
 不要在部署主机上执行 `docker compose up -d --build blog`，它会用本地构建覆盖 `changye-blog:local`，相当于绕过 CD。需要回退时用部署工作流或 `blog-deploy rollback`。
 
-在部署主机应用本仓库最新的 `docker-compose.yml`（`docker compose up -d --remove-orphans blog`，`--remove-orphans` 负责清理已删除的 Nginx 服务），并把 `Caddyfile` 同步到 `/root/caddy/Caddyfile` 后执行 `docker exec caddy caddy reload --config /etc/caddy/Caddyfile`。之后 CD 只切换 `blog` 容器。修改 `agent` 或 `Caddyfile` 仍需手动重建对应服务。
+在部署主机应用本仓库的 `docker-compose.yml`。发布新版博客镜像后，运行 `docker compose up -d --remove-orphans blog`，下线旧 `agent` 容器并保留宿主机的 `./data/agent`。CD 仍只切换 `blog` 容器。修改 `Caddyfile` 后，将它同步到 `/root/caddy/Caddyfile`，再运行 `docker exec caddy caddy reload --config /etc/caddy/Caddyfile`。
 
 #### 发布与回滚
 

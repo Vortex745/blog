@@ -7,13 +7,19 @@ import { confirmDialog, toastManager } from "@blog/ui";
 import { Alert, AlertDescription } from "@blog/ui/ui/alert";
 import { Badge } from "@blog/ui/ui/badge";
 import { Button } from "@blog/ui/ui/button";
-import { Card, CardAction, CardHeader, CardPanel, CardTitle } from "@blog/ui/ui/card";
-import { Dialog, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "@blog/ui/ui/dialog";
+import {
+  Dialog,
+  DialogFooter,
+  DialogHeader,
+  DialogPanel,
+  DialogPopup,
+  DialogTitle,
+} from "@blog/ui/ui/dialog";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@blog/ui/ui/empty";
-import { Field, FieldDescription, FieldLabel } from "@blog/ui/ui/field";
+import { Field, FieldLabel } from "@blog/ui/ui/field";
 import { Input } from "@blog/ui/ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "@blog/ui/ui/select";
-import { FolderKanbanIcon, GitBranchIcon, PencilIcon, PlusIcon, Trash2Icon } from "lucide-react";
+import { FolderKanbanIcon, GitBranchIcon, PencilIcon, PlusIcon, Trash2Icon } from "@blog/ui/icons";
 import { useRef, useState } from "react";
 import {
   AdminAiPolishPanel,
@@ -64,9 +70,9 @@ const PROJECT_TOOLBAR_ACTIONS: readonly MarkdownToolbarAction[] = [
 ];
 
 const PROJECT_POLISH_PRESETS: readonly PolishPresetItem[] = [
-  { key: "polite", label: "润色修饰", systemPrompt: PROJECT_POLISH_PROMPTS.polite },
-  { key: "concise", label: "精简紧凑", systemPrompt: PROJECT_POLISH_PROMPTS.concise },
-  { key: "expand", label: "扩写丰富", systemPrompt: PROJECT_POLISH_PROMPTS.expand },
+  { key: "polite", label: "润色", systemPrompt: PROJECT_POLISH_PROMPTS.polite },
+  { key: "concise", label: "精简", systemPrompt: PROJECT_POLISH_PROMPTS.concise },
+  { key: "expand", label: "扩写", systemPrompt: PROJECT_POLISH_PROMPTS.expand },
 ];
 
 const README_SUMMARIZE_PROMPT =
@@ -429,14 +435,14 @@ function AdminProjectsPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="flex flex-col gap-1">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
           <h1 className="font-heading text-2xl font-semibold tracking-tight text-foreground">
             项目管理
           </h1>
-          <p className="text-muted-foreground text-sm">
-            管理项目列表，支持添加、编辑、删除项目和可选封面上传。
-          </p>
+          <Badge id="project-count" variant="secondary">
+            {projects.length} 个项目
+          </Badge>
         </div>
 
         <Button type="button" id="btn-add" onClick={openCreateDialog}>
@@ -451,83 +457,71 @@ function AdminProjectsPage() {
         </Alert>
       )}
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">项目列表</CardTitle>
-          <CardAction>
-            <Badge id="project-count" variant="secondary">
-              {projects.length} 个项目
-            </Badge>
-          </CardAction>
-        </CardHeader>
+      {projects.length === 0 ? (
+        <div className="rounded-2xl border bg-card py-12">
+          <Empty>
+            <EmptyMedia variant="icon">
+              <FolderKanbanIcon />
+            </EmptyMedia>
+            <EmptyHeader>
+              <EmptyTitle>暂无项目</EmptyTitle>
+              <EmptyDescription>点击右上角“添加项目”按钮创建第一个项目。</EmptyDescription>
+            </EmptyHeader>
+          </Empty>
+        </div>
+      ) : (
+        <div id="project-list" className="divide-y divide-border rounded-2xl border bg-card">
+          {projects.map((p, index) => {
+            const allTags = [...splitProjectTags(p.tech), ...(p.category ? [p.category] : [])];
+            return (
+              <div
+                key={p.id ?? `${p.title}-${index}`}
+                className="flex flex-col gap-3 p-4 sm:flex-row sm:items-start sm:justify-between sm:p-5"
+              >
+                <div className="flex min-w-0 flex-1 flex-col gap-2">
+                  <div className="flex flex-wrap items-center gap-2 text-muted-foreground text-xs">
+                    <time dateTime={p.date || ""}>{p.date ? formatDate(p.date, "iso") : "-"}</time>
+                    {allTags.map((tag, tagIdx) => (
+                      <Badge key={`${tag}-${tagIdx}`} variant="outline" size="sm">
+                        {tag}
+                      </Badge>
+                    ))}
+                  </div>
+                  <div className="font-semibold text-base text-foreground">{p.title}</div>
+                  <p className="line-clamp-2 text-muted-foreground text-sm">
+                    {p.description?.substring(0, 140) || ""}
+                  </p>
+                </div>
 
-        <CardPanel>
-          {projects.length === 0 ? (
-            <Empty>
-              <EmptyMedia variant="icon">
-                <FolderKanbanIcon />
-              </EmptyMedia>
-              <EmptyHeader>
-                <EmptyTitle>暂无项目</EmptyTitle>
-                <EmptyDescription>点击右上角“添加项目”按钮创建第一个项目。</EmptyDescription>
-              </EmptyHeader>
-            </Empty>
-          ) : (
-            <div id="project-list" className="flex flex-col gap-3">
-              {projects.map((p, index) => {
-                const allTags = [...splitProjectTags(p.tech), ...(p.category ? [p.category] : [])];
-                return (
-                  <Card key={p.id ?? `${p.title}-${index}`}>
-                    <CardPanel className="flex flex-col gap-3 p-4 sm:flex-row sm:items-start sm:justify-between">
-                      <div className="flex min-w-0 flex-1 flex-col gap-2">
-                        <div className="flex flex-wrap items-center gap-2 text-muted-foreground text-xs">
-                          <time dateTime={p.date || ""}>
-                            {p.date ? formatDate(p.date, "iso") : "-"}
-                          </time>
-                          {allTags.map((tag, tagIdx) => (
-                            <Badge key={`${tag}-${tagIdx}`} variant="outline" size="sm">
-                              {tag}
-                            </Badge>
-                          ))}
-                        </div>
-                        <div className="font-semibold text-base text-foreground">{p.title}</div>
-                        <p className="line-clamp-2 text-muted-foreground text-sm">
-                          {p.description?.substring(0, 140) || ""}
-                        </p>
-                      </div>
-
-                      <div className="flex shrink-0 items-center gap-1.5">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="icon-sm"
-                          data-action="edit"
-                          title="编辑"
-                          aria-label={`编辑 ${p.title}`}
-                          onClick={() => openEditDialog(index)}
-                        >
-                          <PencilIcon className="size-4" />
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="destructive-outline"
-                          size="icon-sm"
-                          data-action="delete"
-                          title="删除"
-                          aria-label={`删除 ${p.title}`}
-                          onClick={() => void handleDelete(index)}
-                        >
-                          <Trash2Icon className="size-4" />
-                        </Button>
-                      </div>
-                    </CardPanel>
-                  </Card>
-                );
-              })}
-            </div>
-          )}
-        </CardPanel>
-      </Card>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon-sm"
+                    data-action="edit"
+                    title="编辑"
+                    aria-label={`编辑 ${p.title}`}
+                    onClick={() => openEditDialog(index)}
+                  >
+                    <PencilIcon className="size-4" />
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="destructive-outline"
+                    size="icon-sm"
+                    data-action="delete"
+                    title="删除"
+                    aria-label={`删除 ${p.title}`}
+                    onClick={() => void handleDelete(index)}
+                  >
+                    <Trash2Icon className="size-4" />
+                  </Button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
 
       <Dialog
         open={dialogOpen}
@@ -535,194 +529,210 @@ function AdminProjectsPage() {
           if (!open) closeDialog();
         }}
       >
-        <DialogPopup id="project-modal" className="max-w-3xl">
-          <DialogHeader>
-            <DialogTitle id="modal-title">
+        <DialogPopup id="project-modal" className="max-w-2xl">
+          <DialogHeader className="px-5 py-3.5">
+            <DialogTitle id="modal-title" className="text-lg">
               {editIndex !== null ? "编辑项目" : "添加项目"}
             </DialogTitle>
           </DialogHeader>
 
-          <DialogPanel>
-            <form
-              id="project-form"
-              noValidate
-              className="flex flex-col gap-4"
-              onSubmit={handleSubmit}
-            >
-              <div className="grid gap-4 sm:grid-cols-3">
-                <Field className="w-full sm:col-span-2">
-                  <FieldLabel htmlFor="p-title">
-                    项目名称 <span className="text-destructive">*</span>
-                  </FieldLabel>
-                  <Input
-                    id="p-title"
-                    name="title"
-                    type="text"
-                    placeholder="输入项目名称"
+          <form
+            id="project-form"
+            noValidate
+            className="flex min-h-0 flex-1 flex-col"
+            onSubmit={handleSubmit}
+          >
+            <DialogPanel className="px-5 py-3">
+              <div className="flex flex-col gap-3">
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <Field className="w-full sm:col-span-2">
+                    <FieldLabel htmlFor="p-title">
+                      名称 <span className="text-destructive">*</span>
+                    </FieldLabel>
+                    <Input
+                      id="p-title"
+                      name="title"
+                      type="text"
+                      placeholder="项目名称"
+                      required
+                      value={title}
+                      onChange={(event) => setTitle(event.target.value)}
+                    />
+                  </Field>
+
+                  <Field className="w-full">
+                    <FieldLabel htmlFor="p-category">
+                      分类 <span className="text-destructive">*</span>
+                    </FieldLabel>
+                    <Select
+                      items={PROJECT_CATEGORIES}
+                      value={category || null}
+                      onValueChange={(nextValue) => setCategory(nextValue ?? "")}
+                    >
+                      <SelectTrigger id="p-category">
+                        <SelectValue placeholder="选择" />
+                      </SelectTrigger>
+                      <SelectPopup>
+                        {PROJECT_CATEGORIES.map((item) => (
+                          <SelectItem key={item.value} value={item.value}>
+                            {item.label}
+                          </SelectItem>
+                        ))}
+                      </SelectPopup>
+                    </Select>
+                  </Field>
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Field className="w-full">
+                    <FieldLabel htmlFor="p-github">GitHub</FieldLabel>
+                    <div className="flex w-full items-center gap-1.5">
+                      <Input
+                        id="p-github"
+                        name="github"
+                        type="url"
+                        placeholder="github.com/owner/repo"
+                        value={githubUrl}
+                        onChange={(event) => setGithubUrl(event.target.value)}
+                      />
+                      <Button
+                        type="button"
+                        id="btn-github-fill"
+                        size="sm"
+                        variant="outline"
+                        loading={Boolean(githubStatusText)}
+                        onClick={() => void handleGithubFill()}
+                      >
+                        <GitBranchIcon className="size-3.5" />
+                        <span>{githubStatusText || "填充"}</span>
+                      </Button>
+                    </div>
+                  </Field>
+
+                  <Field className="w-full">
+                    <FieldLabel htmlFor="p-url">链接</FieldLabel>
+                    <Input
+                      id="p-url"
+                      name="url"
+                      type="url"
+                      placeholder="https://..."
+                      value={url}
+                      onChange={(event) => setUrl(event.target.value)}
+                    />
+                  </Field>
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-2 sm:items-end">
+                  <Field className="w-full">
+                    <div className="flex w-full items-center justify-between gap-2">
+                      <FieldLabel htmlFor="project-tag-input">
+                        标签 <span className="text-destructive">*</span>
+                      </FieldLabel>
+                      <span className="font-mono text-xs text-muted-foreground tabular-nums">
+                        {techTags.length}/{PROJECT_TAG_LIMIT}
+                      </span>
+                    </div>
+                    <AdminTagInput
+                      id="project-tag-input"
+                      tags={techTags}
+                      onChange={setTechTags}
+                      max={PROJECT_TAG_LIMIT}
+                      requireHash
+                      prefixHashOnBadge
+                      placeholder="#标签 回车"
+                      maxPlaceholder="已达上限"
+                      inputRef={tagInputRef}
+                      onError={(msg) => setStatus({ text: msg, variant: "error" })}
+                    />
+                  </Field>
+
+                  <Field className="w-full">
+                    <FieldLabel>封面</FieldLabel>
+                    <AdminImageUploadField
+                      id="p-image"
+                      previewUrl={imageData}
+                      placeholderUrl={ADMIN_IMAGE_PLACEHOLDER}
+                      onChangeUrl={setImageData}
+                      endpoint="/api/upload/cover"
+                      maxSize={COVER_IMAGE_MAX_SIZE}
+                      variant="cover"
+                      title="上传封面"
+                      hint="可选"
+                      removeLabel="移除封面"
+                    />
+                  </Field>
+                </div>
+
+                <Field className="w-full">
+                  <div className="flex w-full flex-wrap items-center justify-between gap-2">
+                    <FieldLabel htmlFor="p-desc">
+                      介绍 <span className="text-destructive">*</span>
+                    </FieldLabel>
+                    <AdminMarkdownToolbar
+                      actions={PROJECT_TOOLBAR_ACTIONS}
+                      onAction={(action) =>
+                        applyMarkdownToolbarAction(descRef.current, action, setDescription, "block")
+                      }
+                      onTogglePolish={() => void handleTogglePolish()}
+                      polishActive={polishOpen}
+                      polishButtonId="btn-polish-project"
+                    />
+                  </div>
+
+                  <AdminMarkdownEditor
+                    id="p-desc"
+                    name="description"
+                    textareaRef={descRef}
+                    rows={6}
+                    value={description}
+                    onValueChange={setDescription}
+                    placeholder="Markdown 简介"
                     required
-                    value={title}
-                    onChange={(event) => setTitle(event.target.value)}
+                    minHeightClassName="min-h-36"
+                    editorMinHeight="9rem"
+                    editorMaxHeight="15rem"
                   />
-                </Field>
 
-                <Field className="w-full">
-                  <FieldLabel htmlFor="p-category">
-                    分类 <span className="text-destructive">*</span>
-                  </FieldLabel>
-                  <Select
-                    items={PROJECT_CATEGORIES}
-                    value={category || null}
-                    onValueChange={(nextValue) => setCategory(nextValue ?? "")}
-                  >
-                    <SelectTrigger id="p-category">
-                      <SelectValue placeholder="请选择" />
-                    </SelectTrigger>
-                    <SelectPopup>
-                      {PROJECT_CATEGORIES.map((item) => (
-                        <SelectItem key={item.value} value={item.value}>
-                          {item.label}
-                        </SelectItem>
-                      ))}
-                    </SelectPopup>
-                  </Select>
-                </Field>
-              </div>
-
-              <div className="grid gap-4 sm:grid-cols-2">
-                <Field className="w-full">
-                  <FieldLabel htmlFor="project-tag-input">
-                    技术标签 <span className="text-destructive">*</span>
-                  </FieldLabel>
-                  <AdminTagInput
-                    id="project-tag-input"
-                    tags={techTags}
-                    onChange={setTechTags}
-                    max={PROJECT_TAG_LIMIT}
-                    requireHash
-                    prefixHashOnBadge
-                    placeholder="输入 #Astro 后按回车添加"
-                    maxPlaceholder={`已达 ${PROJECT_TAG_LIMIT} 个上限`}
-                    inputRef={tagInputRef}
-                    onError={(msg) => setStatus({ text: msg, variant: "error" })}
-                  />
-                  <FieldDescription>输入 # 后回车添加</FieldDescription>
-                </Field>
-
-                <Field className="w-full">
-                  <FieldLabel htmlFor="p-url">项目地址</FieldLabel>
-                  <Input
-                    id="p-url"
-                    name="url"
-                    type="url"
-                    placeholder="https://example.com"
-                    value={url}
-                    onChange={(event) => setUrl(event.target.value)}
+                  <AdminAiPolishPanel
+                    open={polishOpen}
+                    onOpenChange={setPolishOpen}
+                    sourceContent={description}
+                    presets={PROJECT_POLISH_PRESETS}
+                    customPlaceholder="自定义指令（可选）"
+                    onApply={(polished) => {
+                      setDescription(polished);
+                      toastManager.add({ title: "已应用润色", type: "success" });
+                    }}
+                    ids={{
+                      panel: "project-polish-options",
+                      run: "btn-project-polish-run",
+                      cancel: "btn-project-polish-cancel",
+                      custom: "project-polish-custom",
+                      status: "project-polish-status",
+                      diff: "project-polish-diff",
+                      apply: "btn-project-polish-apply",
+                      discard: "btn-project-polish-discard",
+                    }}
                   />
                 </Field>
               </div>
+            </DialogPanel>
 
-              <Field className="w-full">
-                <FieldLabel htmlFor="p-github">GitHub 链接</FieldLabel>
-                <div className="flex w-full items-center gap-2">
-                  <Input
-                    id="p-github"
-                    name="github"
-                    type="url"
-                    placeholder="https://github.com/owner/repo"
-                    value={githubUrl}
-                    onChange={(event) => setGithubUrl(event.target.value)}
-                  />
-                  <Button
-                    type="button"
-                    id="btn-github-fill"
-                    variant="outline"
-                    loading={Boolean(githubStatusText)}
-                    onClick={() => void handleGithubFill()}
-                  >
-                    <GitBranchIcon className="size-4" />
-                    <span>{githubStatusText || "自动填充"}</span>
-                  </Button>
-                </div>
-                <FieldDescription>自动读取仓库简介、标签并由 AI 总结</FieldDescription>
-              </Field>
-
-              <Field className="w-full">
-                <div className="flex w-full flex-wrap items-center justify-between gap-2">
-                  <FieldLabel htmlFor="p-desc">
-                    项目介绍 <span className="text-destructive">*</span>
-                  </FieldLabel>
-                  <AdminMarkdownToolbar
-                    actions={PROJECT_TOOLBAR_ACTIONS}
-                    onAction={(action) =>
-                      applyMarkdownToolbarAction(descRef.current, action, setDescription, "block")
-                    }
-                    onTogglePolish={() => void handleTogglePolish()}
-                    polishActive={polishOpen}
-                    polishButtonId="btn-polish-project"
-                  />
-                </div>
-
-                <AdminMarkdownEditor
-                  id="p-desc"
-                  name="description"
-                  textareaRef={descRef}
-                  rows={8}
-                  value={description}
-                  onValueChange={setDescription}
-                  placeholder="使用 Markdown 输入项目详细介绍"
-                  required
-                  minHeightClassName="min-h-44"
-                />
-
-                <AdminAiPolishPanel
-                  open={polishOpen}
-                  onOpenChange={setPolishOpen}
-                  sourceContent={description}
-                  presets={PROJECT_POLISH_PRESETS}
-                  customPlaceholder="自定义润色指令，如：更偏作品集介绍语气（可选）"
-                  onApply={(polished) => {
-                    setDescription(polished);
-                    toastManager.add({ title: "已应用润色结果", type: "success" });
-                  }}
-                  ids={{
-                    panel: "project-polish-options",
-                    run: "btn-project-polish-run",
-                    cancel: "btn-project-polish-cancel",
-                    custom: "project-polish-custom",
-                    status: "project-polish-status",
-                    diff: "project-polish-diff",
-                    apply: "btn-project-polish-apply",
-                    discard: "btn-project-polish-discard",
-                  }}
-                />
-              </Field>
-
-              <Field className="w-full">
-                <FieldLabel>项目封面（可选）</FieldLabel>
-                <AdminImageUploadField
-                  id="p-image"
-                  previewUrl={imageData}
-                  placeholderUrl={ADMIN_IMAGE_PLACEHOLDER}
-                  onChangeUrl={setImageData}
-                  endpoint="/api/upload/cover"
-                  maxSize={COVER_IMAGE_MAX_SIZE}
-                  variant="cover"
-                  title="点击上传或拖拽图片到此处"
-                  hint="可不上传；前台将使用默认占位图"
-                  removeLabel="移除图片"
-                />
-              </Field>
-
-              <div className="flex items-center justify-end gap-2 border-t pt-4">
-                <Button type="button" id="btn-cancel" variant="outline" onClick={closeDialog}>
-                  取消
-                </Button>
-                <Button type="submit" loading={saving}>
-                  保存
-                </Button>
-              </div>
-            </form>
-          </DialogPanel>
+            <DialogFooter className="px-5 py-3">
+              <Button
+                type="button"
+                id="btn-cancel"
+                size="sm"
+                variant="outline"
+                onClick={closeDialog}
+              >
+                取消
+              </Button>
+              <Button type="submit" size="sm" loading={saving}>
+                保存
+              </Button>
+            </DialogFooter>
+          </form>
         </DialogPopup>
       </Dialog>
     </div>

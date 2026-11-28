@@ -1,8 +1,18 @@
 "use client";
 
-import { ArrowUpIcon, CheckIcon, CopyIcon, LoaderCircleIcon, SquareIcon } from "lucide-react";
+import {
+  ArrowUpIcon,
+  CheckIcon,
+  ChevronDownIcon,
+  CopyIcon,
+  HistoryIcon,
+  MessageCircleIcon,
+  SquareIcon,
+  Trash2Icon,
+} from "../icons";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
+  memo,
   type FormEvent,
   type KeyboardEvent,
   type ReactNode,
@@ -12,41 +22,21 @@ import {
   useState,
 } from "react";
 import { cn } from "../lib/utils";
+import { Button } from "../ui/button";
+import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { ActionSwapIcon } from "./action-swap";
-import { EASE_OUT, SPRING_PRESS, SPRING_SWAP } from "./ease";
+import {
+  AgentActivity,
+  ThinkingOrbPill,
+  type AgentActivityItem,
+  type AgentActivityStatus,
+  type AgentRunPhase,
+} from "./agent-activity";
+import { Citations, shouldShowCitations, type AgentCitationItem } from "./agent-citations";
+import { AgentMarkdown } from "./agent-markdown";
+import { EASE_OUT, SPRING_MESSAGE, SPRING_PRESS, SPRING_SWAP } from "./ease";
 
-// Trailing-edge spring entrance adapted from beui.dev/components/agents/message.
-const MESSAGE_POP_UP = {
-  type: "spring",
-  stiffness: 480,
-  damping: 32,
-  mass: 0.62,
-} as const;
-
-export interface ThinkingShimmerProps {
-  children?: ReactNode;
-  className?: string;
-}
-
-/**
- * Shimmering agent status text adapted from beui.dev/components/agents/loading-states.
- * Uses static `.beui-text-shimmer` keyframes in globals.css (zero useEffect, reduced-motion safe).
- */
-export function ThinkingShimmer({ children = "思考中…", className }: ThinkingShimmerProps) {
-  return (
-    <span
-      role="status"
-      aria-label={typeof children === "string" ? children : "正在思考"}
-      data-slot="thinking-shimmer"
-      className={cn(
-        "beui-text-shimmer inline-flex items-center font-medium text-xs leading-5",
-        className,
-      )}
-    >
-      {children}
-    </span>
-  );
-}
+export { ThinkingShimmer, type ThinkingShimmerProps } from "./agent-disclosure";
 
 export interface AgentMessageRowProps {
   from: "user" | "assistant";
@@ -86,7 +76,7 @@ export function AgentMessageRow({
             : false
       }
       animate={{ opacity: 1, y: 0, scale: 1 }}
-      transition={reduce ? { duration: 0.12, ease: EASE_OUT } : MESSAGE_POP_UP}
+      transition={reduce ? { duration: 0.12, ease: EASE_OUT } : SPRING_MESSAGE}
       style={{ transformOrigin: isUser ? "100% 100%" : "0% 100%" }}
       className={cn(
         "group/message flex w-full items-start gap-2.5",
@@ -117,9 +107,9 @@ export function AgentMessageRow({
           data-slot="agent-message-bubble"
           data-variant={isUser ? "solid" : "plain"}
           className={cn(
-            "relative text-sm leading-6 break-words whitespace-pre-wrap",
+            "relative text-sm leading-6 break-words",
             isUser
-              ? "max-w-[85%] rounded-2xl rounded-br-sm bg-primary px-3.5 py-2 text-primary-foreground"
+              ? "max-w-[85%] rounded-2xl rounded-br-sm bg-primary px-3.5 py-2 whitespace-pre-wrap text-primary-foreground"
               : "w-full max-w-full px-0.5 py-0.5 text-foreground",
           )}
         >
@@ -132,39 +122,93 @@ export function AgentMessageRow({
 
 export type AgentResponseStatus = "streaming" | "complete" | "error";
 
+export interface AgentStreamingActivityData {
+  status: AgentActivityStatus;
+  phase: AgentRunPhase;
+  items: readonly AgentActivityItem[];
+  durationSec?: number;
+}
+
 export interface AgentStreamingResponseProps {
   content: string;
   status: AgentResponseStatus;
   thinkingLabel?: string;
+  activity?: AgentStreamingActivityData;
+  citations?: readonly AgentCitationItem[];
+  onNavigate?: (href: string) => void;
   className?: string;
 }
 
 /**
  * Stable streamed response surface adapted from beui.dev/components/agents/streaming-response.
- * Shows ThinkingShimmer while awaiting first token and reveals a spring copy action on completion.
  */
-export function AgentStreamingResponse({
+export const AgentStreamingResponse = memo(function AgentStreamingResponse({
   content,
   status,
   thinkingLabel = "思考中…",
+  activity,
+  citations,
+  onNavigate,
   className,
 }: AgentStreamingResponseProps) {
   const reduce = useReducedMotion() ?? false;
   const [copied, setCopied] = useState(false);
+  const [citationsOpen, setCitationsOpen] = useState(false);
+  const [highlightedCitationId, setHighlightedCitationId] = useState<string | null>(null);
   const copyTimerRef = useRef<number | undefined>(undefined);
+  const highlightTimerRef = useRef<number | undefined>(undefined);
+  const rootNodeRef = useRef<HTMLDivElement | null>(null);
 
   const containerRef = useCallback((node: HTMLDivElement | null) => {
+    rootNodeRef.current = node;
     if (!node) return;
     return () => {
+      rootNodeRef.current = null;
       if (copyTimerRef.current !== undefined) {
         window.clearTimeout(copyTimerRef.current);
         copyTimerRef.current = undefined;
+      }
+      if (highlightTimerRef.current !== undefined) {
+        window.clearTimeout(highlightTimerRef.current);
+        highlightTimerRef.current = undefined;
       }
     };
   }, []);
 
   const isStreaming = status === "streaming";
   const showActions = status === "complete" && content.trim().length > 0;
+  const activeCitations = citations && citations.length > 0 ? citations : [];
+  const citationsAllowed = shouldShowCitations(content, activeCitations);
+  const showCitationsPanel = status === "complete" && citationsAllowed;
+  const hasActivity = Boolean(
+    activity &&
+    (activity.status === "working" ||
+      activity.items.length > 0 ||
+      activity.durationSec !== undefined),
+  );
+
+  function handleSelectCitation(citationId: string) {
+    setCitationsOpen(true);
+    setHighlightedCitationId(citationId);
+    if (highlightTimerRef.current !== undefined) {
+      window.clearTimeout(highlightTimerRef.current);
+    }
+    highlightTimerRef.current = window.setTimeout(() => {
+      setHighlightedCitationId((current) => (current === citationId ? null : current));
+    }, 2200);
+
+    window.requestAnimationFrame(() => {
+      const root = rootNodeRef.current;
+      if (!root) return;
+      const items = root.querySelectorAll<HTMLElement>('[data-slot="citation-item"]');
+      for (const item of items) {
+        if (item.dataset.citationId === citationId) {
+          item.scrollIntoView({ block: "nearest", behavior: reduce ? "auto" : "smooth" });
+          break;
+        }
+      }
+    });
+  }
 
   async function handleCopy() {
     if (!content) return;
@@ -186,25 +230,42 @@ export function AgentStreamingResponse({
       aria-busy={isStreaming}
       className={cn("flex w-full flex-col", className)}
     >
+      {hasActivity && activity && (
+        <AgentActivity
+          status={activity.status}
+          phase={activity.phase}
+          items={activity.items}
+          durationSec={activity.durationSec}
+          onNavigate={onNavigate}
+          className={content ? "mb-2" : undefined}
+        />
+      )}
+
       {content ? (
-        <div className="min-w-0 text-sm leading-6 text-foreground">
-          <span>{content}</span>
-          {isStreaming && (
-            <span
-              aria-hidden="true"
-              className="ml-1 inline-block h-3.5 w-1.5 translate-y-0.5 rounded-[2px] bg-foreground/70 align-baseline motion-safe:animate-caret-blink"
-            />
-          )}
-        </div>
-      ) : isStreaming ? (
-        <div className="flex items-center gap-2 py-0.5">
-          <LoaderCircleIcon
-            className="size-3.5 shrink-0 text-muted-foreground/80 motion-safe:animate-spin"
-            aria-hidden="true"
-          />
-          <ThinkingShimmer>{thinkingLabel}</ThinkingShimmer>
+        <AgentMarkdown
+          content={content}
+          citations={citationsAllowed ? activeCitations : undefined}
+          highlightedCitationId={highlightedCitationId}
+          onSelectCitation={handleSelectCitation}
+          onNavigate={onNavigate}
+          isStreaming={isStreaming}
+        />
+      ) : isStreaming && !hasActivity ? (
+        <div className="py-0.5">
+          <ThinkingOrbPill phase="solving" label={thinkingLabel} />
         </div>
       ) : null}
+
+      {showCitationsPanel && (
+        <Citations
+          citations={activeCitations}
+          open={citationsOpen}
+          onOpenChange={setCitationsOpen}
+          highlightedId={highlightedCitationId}
+          onNavigate={onNavigate}
+          className="mt-2"
+        />
+      )}
 
       <AnimatePresence initial={false}>
         {showActions && (
@@ -241,7 +302,7 @@ export function AgentStreamingResponse({
       </AnimatePresence>
     </div>
   );
-}
+});
 
 export interface AgentPromptComposerProps {
   formId?: string;
@@ -302,7 +363,9 @@ export function AgentPromptComposer({
       event.defaultPrevented ||
       event.key !== "Enter" ||
       event.shiftKey ||
-      event.nativeEvent.isComposing
+      event.nativeEvent.isComposing ||
+      // Safari reports isComposing=false on the Enter that confirms an IME candidate (keyCode 229).
+      event.keyCode === 229
     ) {
       return;
     }
@@ -317,7 +380,7 @@ export function AgentPromptComposer({
       data-slot="agent-prompt-composer"
       onSubmit={handleFormSubmit}
       className={cn(
-        "flex w-full items-end gap-1.5 rounded-xl border border-input bg-background p-1.5 pl-3 transition-[border-color,box-shadow] focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/20 dark:bg-input/24",
+        "flex w-full items-end gap-1.5 rounded-3xl border border-input bg-background p-1.5 pl-3.5 transition-[border-color,box-shadow] focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/20 dark:bg-input/24",
         className,
       )}
     >
@@ -353,7 +416,7 @@ export function AgentPromptComposer({
         whileTap={reduce || !canSend ? undefined : { scale: 0.92 }}
         transition={SPRING_PRESS}
         className={cn(
-          "relative inline-flex size-8 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-md outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-35",
+          "relative inline-flex size-8 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-full outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-35",
           busy
             ? "border border-destructive/30 bg-destructive/10 text-destructive-foreground hover:bg-destructive/15"
             : "bg-primary text-primary-foreground hover:bg-primary/90",
@@ -377,5 +440,159 @@ export function AgentPromptComposer({
         </AnimatePresence>
       </motion.button>
     </form>
+  );
+}
+
+export interface AgentChatSessionItem {
+  id: string;
+  title: string;
+  messageCount: number;
+  updatedAt: number;
+}
+
+export interface AgentHistoryDropdownProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  sessions: readonly AgentChatSessionItem[];
+  activeSessionId: string;
+  onSelectSession: (sessionId: string) => void;
+  onDeleteSession: (sessionId: string) => void;
+  onClearAll: () => void;
+  disabled?: boolean;
+}
+
+function formatSessionTimestamp(timestamp: number): string {
+  const date = new Date(timestamp);
+  if (Number.isNaN(date.getTime())) return "";
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  const hour = String(date.getHours()).padStart(2, "0");
+  const minute = String(date.getMinutes()).padStart(2, "0");
+  return `${month}-${day} ${hour}:${minute}`;
+}
+
+/**
+ * Icon + dropdown conversation history switcher built on Base UI Popover (zero useEffect).
+ */
+export function AgentHistoryDropdown({
+  open,
+  onOpenChange,
+  sessions,
+  activeSessionId,
+  onSelectSession,
+  onDeleteSession,
+  onClearAll,
+  disabled = false,
+}: AgentHistoryDropdownProps) {
+  return (
+    <Popover open={open} onOpenChange={onOpenChange}>
+      <PopoverTrigger
+        render={
+          <Button
+            id="agent-chat-history"
+            type="button"
+            variant="ghost"
+            size="xs"
+            disabled={disabled}
+            aria-label="消息记录"
+            title="消息记录"
+            className="h-7 gap-1 px-1.5 text-muted-foreground hover:text-foreground"
+          />
+        }
+      >
+        <HistoryIcon className="size-3.5" />
+        {sessions.length > 0 && (
+          <span className="font-mono text-[11px] tabular-nums">{sessions.length}</span>
+        )}
+        <ChevronDownIcon className="size-3 opacity-70" />
+      </PopoverTrigger>
+
+      <PopoverPopup
+        id="agent-chat-history-menu"
+        align="end"
+        side="bottom"
+        sideOffset={6}
+        className="w-68 overflow-hidden p-0"
+      >
+        <div className="flex items-center justify-between gap-2 border-b border-border/70 px-3 py-2">
+          <span className="font-medium text-xs text-foreground">消息记录</span>
+          {sessions.length > 0 && (
+            <button
+              id="agent-chat-history-clear"
+              type="button"
+              onClick={() => {
+                onClearAll();
+                onOpenChange(false);
+              }}
+              className="cursor-pointer rounded-md px-1.5 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-accent hover:text-destructive-foreground"
+            >
+              清空
+            </button>
+          )}
+        </div>
+
+        <div className="max-h-56 overflow-y-auto p-1">
+          {sessions.length === 0 ? (
+            <div className="flex flex-col items-center justify-center gap-1.5 py-6 text-center text-muted-foreground text-xs">
+              <HistoryIcon className="size-4 opacity-50" />
+              <span>暂无消息记录</span>
+            </div>
+          ) : (
+            <div className="flex flex-col gap-0.5" role="list" aria-label="历史对话列表">
+              {sessions.map((session) => {
+                const isActive = session.id === activeSessionId;
+                const timeLabel = formatSessionTimestamp(session.updatedAt);
+                return (
+                  <div
+                    key={session.id}
+                    role="listitem"
+                    data-chat-session-item={session.id}
+                    className={cn(
+                      "group flex items-center gap-1 rounded-lg transition-colors",
+                      isActive ? "bg-accent/80" : "hover:bg-accent/50",
+                    )}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onOpenChange(false);
+                        onSelectSession(session.id);
+                      }}
+                      className="flex min-w-0 flex-1 cursor-pointer items-start gap-2 rounded-lg px-2 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <MessageCircleIcon className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate font-medium text-xs text-foreground">
+                          {session.title}
+                        </div>
+                        <div className="text-[11px] text-muted-foreground tabular-nums">
+                          {session.messageCount} 条{timeLabel ? ` · ${timeLabel}` : ""}
+                        </div>
+                      </div>
+                      {isActive && (
+                        <CheckIcon className="mt-0.5 size-3.5 shrink-0 text-foreground" />
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      aria-label={`删除记录 ${session.title}`}
+                      title="删除记录"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onDeleteSession(session.id);
+                      }}
+                      className="mr-1 inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground/70 outline-none transition-colors hover:bg-background/80 hover:text-destructive-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <Trash2Icon className="size-3.5" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </PopoverPopup>
+    </Popover>
   );
 }

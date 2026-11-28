@@ -16,7 +16,7 @@ import { Card, CardAction, CardFooter, CardHeader, CardPanel, CardTitle } from "
 import { Field, FieldLabel } from "@blog/ui/ui/field";
 import { Input } from "@blog/ui/ui/input";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@blog/ui/ui/input-group";
-import { EyeIcon, EyeOffIcon } from "lucide-react";
+import { EyeIcon, EyeOffIcon } from "@blog/ui/icons";
 import { useCallback, useRef, useState } from "react";
 import { requestLlmChat } from "../../scripts/admin-llm";
 import { buildHead } from "../../lib/seo";
@@ -227,12 +227,9 @@ function AdminApiPage() {
 
   return (
     <div ref={pageRef} className="flex flex-col gap-6">
-      <div className="flex flex-col gap-1">
-        <h1 className="font-heading text-2xl font-semibold tracking-tight text-foreground">
-          API 管理
-        </h1>
-        <p className="text-muted-foreground text-sm">配置 LLM API 连接信息，供后台 AI 功能调用。</p>
-      </div>
+      <h1 className="font-heading text-2xl font-semibold tracking-tight text-foreground">
+        API 管理
+      </h1>
 
       <Card id="card-llm">
         <CardHeader>

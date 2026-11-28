@@ -2,7 +2,7 @@
 
 import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
-import { ArrowRightIcon } from "lucide-react";
+import { ArrowRightIcon } from "../icons";
 import { motion, useReducedMotion } from "motion/react";
 import type * as React from "react";
 import { useState } from "react";

@@ -34,11 +34,14 @@ function safeUrl(value: string, allowImageData = false): string {
   return "";
 }
 
-export function stripMarkdown(value: string): string {
+export function stripMarkdown(value: string, { preserveWordPunctuation = false } = {}): string {
   return value
     .replace(/!\[[^\]]*]\([^)]*\)/g, "")
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-    .replace(/[`*_>#-]/g, "")
+    .replace(
+      preserveWordPunctuation ? /((?<=[a-z0-9])[-_]+(?=[a-z0-9]))|[`*_>#-]/gi : /[`*_>#-]/g,
+      preserveWordPunctuation ? "$1" : "",
+    )
     .replace(/\s+/g, " ")
     .trim();
 }

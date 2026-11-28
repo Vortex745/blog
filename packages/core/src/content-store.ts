@@ -4,19 +4,12 @@ import type { BlogDatabase } from "./db/sqlite";
 import { getSharedDatabase, sqliteStorageConfigured } from "./db/sqlite";
 import * as tables from "./db/schema";
 import { profile } from "./data/profile";
-import type {
-  DomainArticle,
-  DomainProject,
-  DomainAbout,
-  DomainGallery,
-  DomainHome,
-} from "./domain-types";
+import type { DomainArticle, DomainProject, DomainAbout, DomainGallery } from "./domain-types";
 import {
   normalizeDomainArticle,
   normalizeDomainProject,
   normalizeDomainAbout,
   normalizeDomainGallery,
-  normalizeDomainHome,
 } from "./domain-types";
 
 // Re-export domain types for convenience of callers
@@ -25,7 +18,6 @@ export type {
   DomainProject as ContentProject,
   DomainAbout as ContentAbout,
   DomainGallery as ContentGallery,
-  DomainHome as ContentHome,
 };
 
 export type ContentStoreOptions = {
@@ -36,7 +28,6 @@ export type ContentStoreOptions = {
 type ArticleRow = typeof tables.adminArticles.$inferSelect;
 type ProjectRow = typeof tables.adminProjects.$inferSelect;
 type AboutRow = typeof tables.adminAbout.$inferSelect;
-type HomeRow = typeof tables.adminHome.$inferSelect;
 type GalleryRow = typeof tables.adminGallery.$inferSelect;
 
 export type DrizzleContentDatabase = BetterSQLite3Database<typeof tables>;
@@ -65,7 +56,6 @@ export function hasAnyContent(options?: ContentStoreOptions): boolean {
             (select count(*) from ${tables.adminArticles}) +
             (select count(*) from ${tables.adminProjects}) +
             (select count(*) from ${tables.adminAbout}) +
-            (select count(*) from ${tables.adminHome}) +
             (select count(*) from ${tables.adminGallery}) as total`,
     );
     return (row?.total ?? 0) > 0;
@@ -112,10 +102,6 @@ export function normalizeProjects(value: unknown): DomainProject[] {
 
 export function normalizeAbout(value: unknown): DomainAbout {
   return normalizeDomainAbout(value, profile);
-}
-
-export function normalizeHome(value: unknown): DomainHome {
-  return normalizeDomainHome(value);
 }
 
 export function normalizeGallery(value: unknown): DomainGallery[] {
@@ -179,18 +165,6 @@ function rowToAbout(row: AboutRow): DomainAbout {
     },
     profile,
   );
-}
-
-function rowToHome(row: HomeRow): DomainHome {
-  return normalizeDomainHome({
-    generatedDate: row.generated_date,
-    guidance: row.guidance,
-    heroTitle: row.hero_title,
-    heroLead: row.hero_lead,
-    quoteText: row.quote_text,
-    quoteAuthor: row.quote_author,
-    updatedAt: row.updated_at,
-  });
 }
 
 function rowToGallery(row: GalleryRow, index: number): DomainGallery | null {
@@ -402,39 +376,6 @@ export async function writeContentGallery(
           .run();
       });
     });
-  });
-
-  return normalized;
-}
-
-export async function readContentHome(options?: ContentStoreOptions): Promise<DomainHome> {
-  return withDatabase(options, (db) => {
-    const row = db.select().from(tables.adminHome).limit(1).get();
-    return row ? rowToHome(row) : normalizeHome({});
-  });
-}
-
-export async function writeContentHome(
-  home: unknown,
-  options?: ContentStoreOptions,
-): Promise<DomainHome> {
-  const normalized = normalizeHome(home);
-
-  withDatabase(options, (db) => {
-    const values = {
-      id: "home",
-      generated_date: normalized.generatedDate,
-      guidance: normalized.guidance,
-      hero_title: normalized.heroTitle,
-      hero_lead: normalized.heroLead,
-      quote_text: normalized.quoteText,
-      quote_author: normalized.quoteAuthor,
-      updated_at: normalized.updatedAt ? normalized.updatedAt.toISOString() : null,
-    };
-    db.insert(tables.adminHome)
-      .values(values)
-      .onConflictDoUpdate({ target: tables.adminHome.id, set: values })
-      .run();
   });
 
   return normalized;

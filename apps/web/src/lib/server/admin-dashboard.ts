@@ -1,10 +1,4 @@
-import type {
-  DomainAbout,
-  DomainArticle,
-  DomainGallery,
-  DomainHome,
-  DomainProject,
-} from "@blog/core";
+import type { DomainAbout, DomainArticle, DomainGallery, DomainProject } from "@blog/core";
 import { stripMarkdown } from "@blog/core/markdown";
 
 export type AdminDashboardKind = "article" | "project" | "gallery";
@@ -49,12 +43,10 @@ export type AdminDashboardCounts = {
 };
 
 export type AdminDashboardHealth = {
-  homeGeneratedToday: boolean;
-  homeGeneratedDate: string;
   llmConfigured: boolean;
   llmModel: string;
   llmHost: string;
-  agentBridgeConfigured: boolean;
+  visitorChatConfigured: boolean;
   aboutComplete: boolean;
   aboutName: string;
   skillsCount: number;
@@ -80,12 +72,11 @@ export type BuildAdminDashboardInput = {
   articles: readonly DomainArticle[];
   projects: readonly DomainProject[];
   gallery: readonly DomainGallery[];
-  home: DomainHome;
   about: DomainAbout;
   llmBaseUrl: string;
   llmModel: string;
   llmApiKeyPresent: boolean;
-  agentBridgeConfigured: boolean;
+  visitorChatConfigured: boolean;
   uploads: { fileCount: number; totalBytes: number };
   now?: Date;
 };
@@ -298,7 +289,6 @@ export function buildAdminDashboardSummary(input: BuildAdminDashboardInput): Adm
     .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
     .slice(0, 12);
 
-  const today = formatLocalDateKey(now);
   const llmBaseUrl = input.llmBaseUrl.trim();
   const llmModel = input.llmModel.trim();
   const llmConfigured = Boolean(input.llmApiKeyPresent && llmBaseUrl && llmModel);
@@ -315,12 +305,10 @@ export function buildAdminDashboardSummary(input: BuildAdminDashboardInput): Adm
     ranges,
     monthlySeries: buildTrailingMonthlySeries(input.articles, input.projects, input.gallery, now),
     health: {
-      homeGeneratedToday: input.home.generatedDate === today,
-      homeGeneratedDate: input.home.generatedDate,
       llmConfigured,
       llmModel,
       llmHost: parseHostname(llmBaseUrl),
-      agentBridgeConfigured: input.agentBridgeConfigured,
+      visitorChatConfigured: input.visitorChatConfigured,
       aboutComplete,
       aboutName: input.about.name,
       skillsCount: input.about.skills.length,

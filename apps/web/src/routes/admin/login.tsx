@@ -1,17 +1,10 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { Alert, AlertDescription } from "@blog/ui/ui/alert";
 import { Button } from "@blog/ui/ui/button";
-import {
-  Card,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardPanel,
-  CardTitle,
-} from "@blog/ui/ui/card";
+import { Card, CardFooter, CardHeader, CardPanel, CardTitle } from "@blog/ui/ui/card";
 import { Field, FieldLabel } from "@blog/ui/ui/field";
 import { Input } from "@blog/ui/ui/input";
-import { AlertCircleIcon, ArrowLeftIcon, LogInIcon } from "lucide-react";
+import { AlertCircleIcon, ArrowLeftIcon, LogInIcon } from "@blog/ui/icons";
 import { useState } from "react";
 
 export const Route = createFileRoute("/admin/login")({
@@ -80,7 +73,6 @@ function AdminLoginPage() {
       <Card className="w-full max-w-sm">
         <CardHeader className="text-center">
           <CardTitle className="text-xl">子衿的个人博客后台</CardTitle>
-          <CardDescription>管理后台登录</CardDescription>
         </CardHeader>
 
         <CardPanel>

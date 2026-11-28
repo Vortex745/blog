@@ -1,6 +1,6 @@
 "use client";
 
-import { MoonIcon, SunIcon } from "lucide-react";
+import { MoonIcon, SunIcon } from "../icons";
 import { useReducedMotion } from "motion/react";
 import type * as React from "react";
 import { flushSync } from "react-dom";

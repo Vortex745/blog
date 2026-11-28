@@ -87,3 +87,12 @@ data/agent/
 data/oo/
 progress.md
 t1-test.png
+
+# Local dev runtime, tool state, and TLC trace artifacts
+apps/web/data/
+apps/web/.tanstack/
+.agents/
+.zcode/
+verification/**/*_TTrace_*
+/--id
+/info/

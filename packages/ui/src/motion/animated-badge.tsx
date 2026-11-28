@@ -7,8 +7,8 @@ import {
   InfoIcon,
   LoaderCircleIcon,
   XIcon,
-  type LucideIcon,
-} from "lucide-react";
+  type BlogIcon,
+} from "../icons";
 import {
   AnimatePresence,
   motion,
@@ -52,7 +52,7 @@ const ICON_CLASS: Record<AnimatedBadgeSize, string> = {
   md: "size-3.5",
 };
 
-const STATUS_ICONS: Record<AnimatedBadgeStatus, LucideIcon> = {
+const STATUS_ICONS: Record<AnimatedBadgeStatus, BlogIcon> = {
   neutral: CircleIcon,
   info: InfoIcon,
   success: CheckIcon,
@@ -103,7 +103,7 @@ export function AnimatedBadge({
       data-slot="animated-badge"
       data-status={status}
       className={cn(
-        "relative inline-flex shrink-0 items-center justify-center overflow-hidden whitespace-nowrap rounded-md border font-medium transition-colors duration-200",
+        "relative inline-flex shrink-0 items-center justify-center overflow-hidden whitespace-nowrap rounded-full border font-medium transition-colors duration-200",
         STATUS_CLASS[status],
         SIZE_CLASS[size],
         className,

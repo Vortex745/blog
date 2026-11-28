@@ -248,7 +248,7 @@ export function MotionBarChart({
                 <span
                   key={bucket.id}
                   className={cn(
-                    "min-w-0 truncate text-center text-[10px] tabular-nums transition-colors sm:text-[11px]",
+                    "min-w-0 truncate text-center text-[11px] tabular-nums transition-colors",
                     isFocused ? "font-medium text-foreground" : "text-muted-foreground",
                   )}
                 >

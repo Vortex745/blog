@@ -1,12 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "vitest";
-import {
-  normalizeAbout,
-  normalizeArticles,
-  normalizeGallery,
-  normalizeHome,
-  normalizeProjects,
-} from "@blog/core";
+import { normalizeAbout, normalizeArticles, normalizeGallery, normalizeProjects } from "@blog/core";
 import { buildAdminDashboardSummary } from "./admin-dashboard";
 
 describe("buildAdminDashboardSummary", () => {
@@ -17,12 +11,11 @@ describe("buildAdminDashboardSummary", () => {
       articles: [],
       projects: [],
       gallery: [],
-      home: normalizeHome({}),
       about: normalizeAbout({ name: "", bio: "", skills: [], philosophy: [] }),
       llmBaseUrl: "",
       llmModel: "",
       llmApiKeyPresent: false,
-      agentBridgeConfigured: false,
+      visitorChatConfigured: false,
       uploads: { fileCount: 0, totalBytes: 0 },
       now: fixedNow,
     });
@@ -35,9 +28,8 @@ describe("buildAdminDashboardSummary", () => {
     assert.equal(summary.monthlySeries.length, 12);
     assert.equal(summary.monthlySeries[11]?.id, "2026-11");
     assert.equal(summary.monthlySeries[0]?.id, "2025-12");
-    assert.equal(summary.health.homeGeneratedToday, false);
     assert.equal(summary.health.llmConfigured, false);
-    assert.equal(summary.health.agentBridgeConfigured, false);
+    assert.equal(summary.health.visitorChatConfigured, false);
     assert.equal(summary.recentActivity.length, 0);
     assert.equal(summary.topTags.length, 0);
   });
@@ -82,11 +74,6 @@ describe("buildAdminDashboardSummary", () => {
         date: "2026-11-22T08:00:00.000Z",
       },
     ]);
-    const home = normalizeHome({
-      generatedDate: "2026-11-24",
-      heroTitle: "今日标题",
-      quoteText: "今日引言",
-    });
     const about = normalizeAbout({
       name: "子衿",
       bio: "全栈工程师",
@@ -98,12 +85,11 @@ describe("buildAdminDashboardSummary", () => {
       articles,
       projects,
       gallery,
-      home,
       about,
       llmBaseUrl: "https://api.siliconflow.cn/v1?secret=do-not-leak",
       llmModel: "deepseek-ai/DeepSeek-V4.1-Flash",
       llmApiKeyPresent: true,
-      agentBridgeConfigured: true,
+      visitorChatConfigured: true,
       uploads: { fileCount: 3, totalBytes: 20480 },
       now: fixedNow,
     });
@@ -132,10 +118,9 @@ describe("buildAdminDashboardSummary", () => {
     );
 
     // Health checks and safe host extraction (never leaks query string)
-    assert.equal(summary.health.homeGeneratedToday, true);
     assert.equal(summary.health.llmConfigured, true);
     assert.equal(summary.health.llmHost, "api.siliconflow.cn");
-    assert.equal(summary.health.agentBridgeConfigured, true);
+    assert.equal(summary.health.visitorChatConfigured, true);
     assert.equal(summary.health.aboutComplete, true);
     assert.equal(summary.health.articlesMissingCover, 1);
     assert.equal(summary.health.articlesMissingTags, 1);

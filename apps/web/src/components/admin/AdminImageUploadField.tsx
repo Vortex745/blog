@@ -1,14 +1,13 @@
 import { Alert, AlertDescription } from "@blog/ui/ui/alert";
 import { Button } from "@blog/ui/ui/button";
-import { Frame, FramePanel } from "@blog/ui/ui/frame";
 import {
   Progress,
+  ProgressIndicator,
   ProgressLabel,
   ProgressTrack,
-  ProgressIndicator,
   ProgressValue,
 } from "@blog/ui/ui/progress";
-import { RotateCcwIcon, XIcon } from "lucide-react";
+import { RotateCcwIcon, UploadIcon, XIcon } from "@blog/ui/icons";
 import { useRef, useState } from "react";
 import {
   IMAGE_ACCEPT_TYPES,
@@ -27,7 +26,7 @@ type AdminImageUploadFieldProps = {
   maxSize: number;
   variant: "cover" | "avatar";
   title: string;
-  hint: string;
+  hint?: string;
   removeLabel: string;
   supportsDragDrop?: boolean;
 };
@@ -41,7 +40,7 @@ export function AdminImageUploadField({
   maxSize,
   variant,
   title,
-  hint,
+  hint = "",
   removeLabel,
   supportsDragDrop = true,
 }: AdminImageUploadFieldProps) {
@@ -61,32 +60,29 @@ export function AdminImageUploadField({
       setStatus({
         text:
           check.reason === "type"
-            ? "仅支持 JPG、PNG、GIF、WebP 格式"
-            : `文件过大 (${check.sizeMb}MB)，最大支持 ${check.maxSizeMb}MB`,
+            ? "仅支持 JPG / PNG / GIF / WebP"
+            : `文件过大 (${check.sizeMb}MB)，上限 ${check.maxSizeMb}MB`,
         variant: "error",
       });
       return;
     }
 
     setProgress(0);
-    setStatus({
-      text: variant === "avatar" ? "正在上传头像..." : "正在上传封面图片...",
-      variant: "info",
-    });
+    setStatus({ text: "上传中…", variant: "info" });
 
     try {
       const image = await uploadImageWithProgress(endpoint, file, setProgress);
       setProgress(100);
       onChangeUrl(image.url);
-      setStatus({
-        text: variant === "avatar" ? "头像上传成功" : "封面图片上传成功",
-        variant: "success",
-      });
-      window.setTimeout(() => setProgress(null), 500);
+      setStatus({ text: "已上传", variant: "success" });
+      window.setTimeout(() => {
+        setProgress(null);
+        setStatus(null);
+      }, 900);
     } catch (err) {
       setProgress(null);
       setStatus({
-        text: err instanceof Error ? err.message : "图片上传失败",
+        text: err instanceof Error ? err.message : "上传失败",
         variant: "error",
       });
     }
@@ -95,108 +91,116 @@ export function AdminImageUploadField({
   function handleReset() {
     onChangeUrl(variant === "avatar" ? placeholderUrl : "");
     if (inputRef.current) inputRef.current.value = "";
-    setStatus(variant === "avatar" ? { text: "已恢复默认头像", variant: "info" } : null);
+    setStatus(null);
   }
 
   return (
-    <div className="flex flex-col gap-3">
-      <Frame className={dragOver ? "ring-2 ring-ring" : undefined}>
-        <FramePanel
-          className="relative flex cursor-pointer items-center justify-center p-4"
-          onClick={() => inputRef.current?.click()}
-          onDragOver={
-            supportsDragDrop
-              ? (event) => {
-                  event.preventDefault();
-                  setDragOver(true);
-                }
-              : undefined
+    <div className="flex w-full flex-col gap-1.5">
+      <div
+        role="button"
+        tabIndex={0}
+        onClick={() => inputRef.current?.click()}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            inputRef.current?.click();
           }
-          onDragLeave={supportsDragDrop ? () => setDragOver(false) : undefined}
-          onDrop={
-            supportsDragDrop
-              ? (event) => {
-                  event.preventDefault();
-                  setDragOver(false);
-                  const file = event.dataTransfer.files?.[0];
-                  if (file) void processFile(file);
-                }
-              : undefined
-          }
-        >
-          <input
-            ref={inputRef}
-            id={id}
-            type="file"
-            accept={IMAGE_ACCEPT_TYPES.join(",")}
-            className="sr-only"
-            onChange={(event) => {
-              const file = event.target.files?.[0];
-              if (file) void processFile(file);
-              event.target.value = "";
-            }}
-          />
+        }}
+        onDragOver={
+          supportsDragDrop
+            ? (event) => {
+                event.preventDefault();
+                setDragOver(true);
+              }
+            : undefined
+        }
+        onDragLeave={supportsDragDrop ? () => setDragOver(false) : undefined}
+        onDrop={
+          supportsDragDrop
+            ? (event) => {
+                event.preventDefault();
+                setDragOver(false);
+                const file = event.dataTransfer.files?.[0];
+                if (file) void processFile(file);
+              }
+            : undefined
+        }
+        className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg border transition-colors outline-none hover:border-ring focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/24 ${
+          variant === "avatar"
+            ? "min-h-9 border-dashed border-input px-2 py-1"
+            : hasCustomImage
+              ? "min-h-9 border-input bg-muted/25 px-2 py-1"
+              : "min-h-9 border-dashed border-input px-3 py-1.5"
+        } ${dragOver ? "border-ring bg-accent/40" : ""}`}
+      >
+        <input
+          ref={inputRef}
+          id={id}
+          type="file"
+          accept={IMAGE_ACCEPT_TYPES.join(",")}
+          className="sr-only"
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            if (file) void processFile(file);
+            event.target.value = "";
+          }}
+        />
 
-          {variant === "avatar" ? (
-            <div className="flex w-full items-center gap-4">
-              <img
-                id="avatar-preview-img"
-                src={previewUrl || placeholderUrl}
-                alt="头像预览"
-                onError={() => onChangeUrl(placeholderUrl)}
-                className="size-16 shrink-0 rounded-full border object-cover"
-              />
-              <div className="flex flex-col gap-1">
-                <span className="font-medium text-sm text-foreground">{title}</span>
-                <span className="text-muted-foreground text-xs">{hint}</span>
-              </div>
-            </div>
-          ) : hasCustomImage ? (
+        {variant === "avatar" ? (
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            <img
+              id="avatar-preview-img"
+              src={previewUrl || placeholderUrl}
+              alt="头像预览"
+              onError={() => onChangeUrl(placeholderUrl)}
+              className="size-7 shrink-0 rounded-full border object-cover"
+            />
+            <span className="truncate text-sm text-foreground">{title}</span>
+            {hint && <span className="ml-auto shrink-0 text-xs text-muted-foreground">{hint}</span>}
+          </div>
+        ) : hasCustomImage ? (
+          <div className="flex min-w-0 flex-1 items-center gap-2">
             <img
               src={previewUrl}
               alt="封面预览"
-              className="max-h-52 w-full rounded-lg object-cover"
+              className="h-7 w-11 shrink-0 rounded border object-cover"
             />
-          ) : (
-            <div className="flex flex-col items-center gap-2 py-4 text-center">
-              <img
-                src={placeholderUrl}
-                alt=""
-                loading="lazy"
-                className="h-20 w-auto rounded-md opacity-75"
-              />
-              <span className="font-medium text-sm text-foreground">{title}</span>
-              <span className="text-muted-foreground text-xs">{hint}</span>
-            </div>
-          )}
+            <span className="truncate text-xs text-foreground">已上传封面</span>
+          </div>
+        ) : (
+          <div className="flex min-w-0 flex-1 items-center gap-2 text-muted-foreground">
+            <UploadIcon className="size-3.5 shrink-0" />
+            <span className="truncate text-sm text-foreground">{title}</span>
+            {hint && <span className="ml-auto shrink-0 text-xs text-muted-foreground">{hint}</span>}
+          </div>
+        )}
 
-          {(variant === "avatar" || hasCustomImage) && (
-            <Button
-              type="button"
-              size="icon-xs"
-              variant="secondary"
-              title={removeLabel}
-              aria-label={removeLabel}
-              onClick={(event) => {
-                event.stopPropagation();
-                handleReset();
-              }}
-              className="absolute top-3 right-3"
-            >
-              {variant === "avatar" ? (
-                <RotateCcwIcon className="size-3.5" />
-              ) : (
-                <XIcon className="size-3.5" />
-              )}
-            </Button>
-          )}
-        </FramePanel>
-      </Frame>
+        {(variant === "avatar" || hasCustomImage) && (
+          <Button
+            type="button"
+            size="icon-xs"
+            variant="ghost"
+            title={removeLabel}
+            aria-label={removeLabel}
+            onClick={(event) => {
+              event.stopPropagation();
+              handleReset();
+            }}
+            className="shrink-0 text-muted-foreground hover:text-foreground"
+          >
+            {variant === "avatar" ? (
+              <RotateCcwIcon className="size-3.5" />
+            ) : (
+              <XIcon className="size-3.5" />
+            )}
+          </Button>
+        )}
+      </div>
 
       {progress !== null && (
         <Progress value={progress} max={100}>
-          <div className="flex items-center justify-between gap-2">
-            <ProgressLabel>上传进度</ProgressLabel>
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <ProgressLabel>上传中</ProgressLabel>
             <ProgressValue />
           </div>
           <ProgressTrack>
@@ -205,8 +209,8 @@ export function AdminImageUploadField({
         </Progress>
       )}
 
-      {status && (
-        <Alert variant={status.variant}>
+      {status && status.variant === "error" && (
+        <Alert variant="error">
           <AlertDescription>{status.text}</AlertDescription>
         </Alert>
       )}

@@ -56,7 +56,7 @@ const publicTargets = extract((state) =>
     state.document,
     state.window,
     [
-      "header nav a",
+      'nav[aria-label="主导航"] a',
       "#theme-toggle",
       "#menu-toggle",
       "#tag-filters button",
@@ -68,6 +68,7 @@ const publicTargets = extract((state) =>
       "#type-filters button",
       "#year-filters button",
       "#agent-chat-fab",
+      "#agent-chat-history",
       "#agent-chat-close",
       "main a[href^='/']",
     ].join(", "),

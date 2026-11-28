@@ -1,11 +1,9 @@
 import { Alert, AlertDescription } from "@blog/ui/ui/alert";
 import { Button } from "@blog/ui/ui/button";
-import { Card, CardHeader, CardPanel, CardTitle } from "@blog/ui/ui/card";
 import { Collapsible, CollapsiblePanel } from "@blog/ui/ui/collapsible";
-import { Frame, FramePanel } from "@blog/ui/ui/frame";
 import { Input } from "@blog/ui/ui/input";
 import { ToggleGroup, ToggleGroupItem } from "@blog/ui/ui/toggle-group";
-import { SparklesIcon } from "lucide-react";
+import { PenIcon } from "@blog/ui/icons";
 import { useState } from "react";
 import { ensureLlmSettings, runAiPolish } from "../../scripts/admin-ai-polish";
 
@@ -107,114 +105,106 @@ export function AdminAiPolishPanel({
   return (
     <Collapsible open={open} onOpenChange={onOpenChange}>
       <CollapsiblePanel id={ids?.panel}>
-        <Frame className="mt-2">
-          <FramePanel className="flex flex-col gap-3 p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-medium text-sm text-foreground">AI 润色</span>
-                <ToggleGroup
-                  variant="outline"
-                  size="sm"
-                  value={[selectedPreset]}
-                  onValueChange={(next) => {
-                    if (next[0]) setSelectedPreset(String(next[0]));
-                  }}
-                >
-                  {presets.map((preset) => (
-                    <ToggleGroupItem key={preset.key} value={preset.key}>
-                      {preset.label}
-                    </ToggleGroupItem>
-                  ))}
-                </ToggleGroup>
-              </div>
+        <div className="mt-1.5 flex flex-col gap-2.5 rounded-lg border bg-muted/25 p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <ToggleGroup
+              variant="outline"
+              size="sm"
+              value={[selectedPreset]}
+              onValueChange={(next) => {
+                if (next[0]) setSelectedPreset(String(next[0]));
+              }}
+            >
+              {presets.map((preset) => (
+                <ToggleGroupItem key={preset.key} value={preset.key}>
+                  {preset.label}
+                </ToggleGroupItem>
+              ))}
+            </ToggleGroup>
 
-              <div className="flex items-center gap-2">
-                <Button
-                  type="button"
-                  id={ids?.run}
-                  size="sm"
-                  loading={phase.kind === "running"}
-                  onClick={() => void handleRun()}
-                >
-                  <SparklesIcon className="size-3.5" />
-                  <span>执行润色</span>
-                </Button>
-                <Button
-                  type="button"
-                  id={ids?.cancel}
-                  size="sm"
-                  variant="outline"
-                  onClick={resetAndClose}
-                >
-                  取消
-                </Button>
-              </div>
-            </div>
-
-            <Input
-              id={ids?.custom}
-              type="text"
-              placeholder={customPlaceholder}
-              value={customPrompt}
-              onChange={(event) => setCustomPrompt(event.target.value)}
-            />
-
-            {phase.kind !== "idle" && (
-              <Alert
-                id={ids?.status}
-                variant={
-                  phase.kind === "error" ? "error" : phase.kind === "preview" ? "success" : "info"
-                }
+            <div className="flex items-center gap-1.5">
+              <Button
+                type="button"
+                id={ids?.run}
+                size="xs"
+                loading={phase.kind === "running"}
+                onClick={() => void handleRun()}
               >
-                <AlertDescription>
-                  {phase.kind === "error" ? phase.message : phase.statusText}
-                </AlertDescription>
-              </Alert>
-            )}
+                <PenIcon className="size-3.5" />
+                <span>润色</span>
+              </Button>
+              <Button
+                type="button"
+                id={ids?.cancel}
+                size="xs"
+                variant="outline"
+                onClick={resetAndClose}
+              >
+                收起
+              </Button>
+            </div>
+          </div>
 
-            {phase.kind === "preview" && (
-              <div id={ids?.diff} className="flex flex-col gap-3 rounded-xl border bg-muted/30 p-3">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-medium text-xs text-muted-foreground">润色结果预览</span>
-                  <div className="flex items-center gap-2">
-                    <Button type="button" id={ids?.apply} size="xs" onClick={handleApply}>
-                      应用
-                    </Button>
-                    <Button
-                      type="button"
-                      id={ids?.discard}
-                      size="xs"
-                      variant="outline"
-                      onClick={handleDiscard}
-                    >
-                      放弃
-                    </Button>
+          <Input
+            id={ids?.custom}
+            size="sm"
+            type="text"
+            placeholder={customPlaceholder}
+            value={customPrompt}
+            onChange={(event) => setCustomPrompt(event.target.value)}
+          />
+
+          {phase.kind !== "idle" && (
+            <Alert
+              id={ids?.status}
+              variant={
+                phase.kind === "error" ? "error" : phase.kind === "preview" ? "success" : "info"
+              }
+            >
+              <AlertDescription>
+                {phase.kind === "error" ? phase.message : phase.statusText}
+              </AlertDescription>
+            </Alert>
+          )}
+
+          {phase.kind === "preview" && (
+            <div id={ids?.diff} className="flex flex-col gap-2 border-t border-border pt-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-medium text-xs text-muted-foreground">对比</span>
+                <div className="flex items-center gap-1.5">
+                  <Button type="button" id={ids?.apply} size="xs" onClick={handleApply}>
+                    应用
+                  </Button>
+                  <Button
+                    type="button"
+                    id={ids?.discard}
+                    size="xs"
+                    variant="outline"
+                    onClick={handleDiscard}
+                  >
+                    放弃
+                  </Button>
+                </div>
+              </div>
+
+              <div className="grid gap-2.5 md:grid-cols-2">
+                <div className="flex flex-col gap-1 rounded-lg bg-background p-2.5">
+                  <span className="font-medium text-xs text-success-foreground">润色后</span>
+                  <div className="max-h-44 overflow-y-auto font-mono text-xs whitespace-pre-wrap text-foreground">
+                    {phase.polished}
                   </div>
                 </div>
 
-                <div className="grid gap-3 md:grid-cols-2">
-                  <Card>
-                    <CardHeader className="px-3 py-2">
-                      <CardTitle className="text-xs text-success-foreground">润色后</CardTitle>
-                    </CardHeader>
-                    <CardPanel className="max-h-56 overflow-y-auto px-3 pb-3 font-mono text-xs whitespace-pre-wrap text-foreground">
-                      {phase.polished}
-                    </CardPanel>
-                  </Card>
-
-                  <Card>
-                    <CardHeader className="px-3 py-2">
-                      <CardTitle className="text-xs text-muted-foreground">原始内容</CardTitle>
-                    </CardHeader>
-                    <CardPanel className="max-h-56 overflow-y-auto px-3 pb-3 font-mono text-xs whitespace-pre-wrap text-muted-foreground">
-                      {phase.original}
-                    </CardPanel>
-                  </Card>
+                <div className="flex flex-col gap-1 rounded-lg bg-background p-2.5">
+                  <span className="font-medium text-xs text-muted-foreground">原文</span>
+                  <div className="max-h-44 overflow-y-auto font-mono text-xs whitespace-pre-wrap text-muted-foreground">
+                    {phase.original}
+                  </div>
                 </div>
               </div>
-            )}
-          </FramePanel>
-        </Frame>
+            </div>
+          )}
+        </div>
       </CollapsiblePanel>
     </Collapsible>
   );

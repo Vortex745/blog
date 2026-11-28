@@ -2,7 +2,7 @@
 
 import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
-import { ChevronDownIcon } from "lucide-react";
+import { ChevronDownIcon } from "../icons";
 import { type HTMLMotionProps, motion, useReducedMotion } from "motion/react";
 import {
   createContext,

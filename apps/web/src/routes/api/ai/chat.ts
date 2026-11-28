@@ -1,15 +1,19 @@
 import { createFileRoute } from "@tanstack/react-router";
 import {
   aiChatSchema,
+  DEFAULT_VISITOR_SESSION_TTL_DAYS,
   getClientKeyFromRequest,
+  getPiChatRuntime,
   jsonResponse,
   log,
+  readContentAbout,
   readContentArticles,
   readContentProjects,
-  readServerEnv,
-  retrieveSiteContext,
+  readNumberServerEnv,
+  retrieveSiteMatches,
   SlidingWindowRateLimiter,
-  type RetrievalItem,
+  streamVisitorChat,
+  VISITOR_CHAT_UNCONFIGURED_MESSAGE,
 } from "@blog/core";
 import type { RouteHandlerInput } from "../../../lib/server/route-utils";
 import { toRequest } from "../../../lib/server/route-utils";
@@ -18,11 +22,8 @@ import { toRequest } from "../../../lib/server/route-utils";
 const chatLimiter = new SlidingWindowRateLimiter({ windowMs: 60_000, max: 10 });
 
 // 内容集合源随 Astro 移除；站内检索与 /api/search 同源，只读 SQLite 内容。
-async function gatherRetrievalContent(): Promise<{
-  articles: RetrievalItem[];
-  projects: RetrievalItem[];
-}> {
-  const [sqliteArticles, sqliteProjects] = await Promise.all([
+async function gatherRetrievalContent() {
+  const [sqliteArticles, sqliteProjects, about] = await Promise.all([
     readContentArticles().catch((e) => {
       log("warn", "content read failed", {
         err: e instanceof Error ? `${e.name}: ${e.message}` : String(e),
@@ -35,14 +36,17 @@ async function gatherRetrievalContent(): Promise<{
       });
       return [];
     }),
+    readContentAbout().catch(() => undefined),
   ]);
 
   return {
+    about,
     articles: sqliteArticles.map((a) => ({
       id: `local-${a.id || a.title || ""}`,
       title: a.title || "",
       description: a.description || "无简介",
       tags: a.tags,
+      content: a.content,
       date: a.date.toISOString(),
       url: `/articles/local-${encodeURIComponent(a.id || a.title || "")}`,
     })),
@@ -51,6 +55,8 @@ async function gatherRetrievalContent(): Promise<{
       title: p.title || "",
       description: p.description || "",
       tags: p.tags,
+      tech: p.tech,
+      category: p.category,
       date: p.date.toISOString(),
       url: `/projects/local-${encodeURIComponent(p.id || p.title || "")}`,
     })),
@@ -94,49 +100,62 @@ export async function POST(input: RouteHandlerInput): Promise<Response> {
     );
   }
 
-  const { sessionId, message } = parsed.data;
+  const { sessionId, message, currentPath } = parsed.data;
 
-  const retrieval = retrieveSiteContext(await gatherRetrievalContent(), message, 6);
+  const { items: matchedSources, promptBlock: retrieval } = retrieveSiteMatches(
+    await gatherRetrievalContent(),
+    message,
+    6,
+    { currentPath },
+  );
   const composed = `${retrieval}\n\n[用户问题]\n${message}`;
 
-  const bridgeUrl = (readServerEnv("AGENT_BRIDGE_URL") || "").replace(/\/+$/, "");
-  if (!bridgeUrl) {
-    return jsonResponse({ ok: false, message: "AI 助手暂时不可用，请稍后再试。" }, 502);
+  const runtime = getPiChatRuntime();
+  if (!runtime) {
+    return jsonResponse({ ok: false, message: VISITOR_CHAT_UNCONFIGURED_MESSAGE }, 503);
   }
 
-  try {
-    const upstream = await fetch(`${bridgeUrl}/chat`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "x-agent-token": readServerEnv("AGENT_BRIDGE_TOKEN") ?? "",
-      },
-      body: JSON.stringify({ session_key: `visitor:${sessionId}`, message: composed }),
-      // 访客断连立即传导到 bridge 取消 run；300s 是单次回复的最长等待时间。
-      signal: AbortSignal.any([request.signal, AbortSignal.timeout(300_000)]),
-    });
-    if (!upstream.ok || !upstream.body) {
-      log("error", "bridge upstream error", { status: upstream.status });
-      return jsonResponse({ ok: false, message: "AI 助手暂时不可用，请稍后再试。" }, 502);
-    }
-    // bridge 的 SSE 响应体字节级透传，不重新序列化。
-    return new Response(upstream.body, {
-      status: 200,
-      headers: {
-        "content-type": "text/event-stream",
-        "cache-control": "no-cache",
-      },
-    });
-  } catch (e) {
-    if (request.signal.aborted) {
-      log("info", "chat aborted by client", { ip });
-    } else {
-      log("error", "chat fetch failed", {
-        err: e instanceof Error ? `${e.name}: ${e.message}` : String(e),
-      });
-    }
-    return jsonResponse({ ok: false, message: "AI 助手暂时不可用，请稍后再试。" }, 502);
+  const ttlDays = Math.max(
+    0,
+    Math.floor(readNumberServerEnv("AGENT_SESSION_TTL_DAYS", DEFAULT_VISITOR_SESSION_TTL_DAYS)),
+  );
+  const streamAbort = new AbortController();
+  const signal = AbortSignal.any([
+    request.signal,
+    streamAbort.signal,
+    AbortSignal.timeout(300_000),
+  ]);
+  const encoder = new TextEncoder();
+  const body = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      for await (const event of streamVisitorChat({
+        sessionId,
+        userMessage: message,
+        composedMessage: composed,
+        runtime,
+        signal,
+        ttlDays,
+      })) {
+        if (signal.aborted) break;
+        controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
+      }
+      if (!streamAbort.signal.aborted) controller.close();
+    },
+    cancel() {
+      streamAbort.abort();
+    },
+  });
+
+  const headers: Record<string, string> = {
+    "content-type": "text/event-stream",
+    "cache-control": "no-cache",
+  };
+  if (matchedSources.length > 0) {
+    headers["x-agent-sources"] = Buffer.from(JSON.stringify(matchedSources), "utf8").toString(
+      "base64url",
+    );
   }
+  return new Response(body, { headers });
 }
 
 export const Route = createFileRoute("/api/ai/chat")({

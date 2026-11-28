@@ -37,22 +37,17 @@ import {
   ProgressTrack,
   ProgressValue,
 } from "@blog/ui/ui/progress";
-import { Separator } from "@blog/ui/ui/separator";
 import { Skeleton } from "@blog/ui/ui/skeleton";
 import {
   ArrowRightIcon,
   CheckIcon,
-  FileTextIcon,
   FolderKanbanIcon,
-  HomeIcon,
   ImagesIcon,
-  InfoIcon,
-  KeyRoundIcon,
   LoaderCircleIcon,
   NewspaperIcon,
   RefreshCwIcon,
   TagIcon,
-} from "lucide-react";
+} from "@blog/ui/icons";
 import { useMemo, useState } from "react";
 import type {
   AdminDashboardKind,
@@ -252,12 +247,9 @@ function AdminDashboardPage() {
   if (dashboardQuery.isError && !data) {
     return (
       <div className="flex flex-col gap-6">
-        <div className="flex flex-col gap-1">
-          <h1 className="font-heading text-2xl font-semibold tracking-tight text-foreground">
-            站点仪表盘
-          </h1>
-          <p className="text-muted-foreground text-sm">选择左侧菜单开始管理您的网站内容。</p>
-        </div>
+        <h1 className="font-heading text-2xl font-semibold tracking-tight text-foreground">
+          站点仪表盘
+        </h1>
         <Alert variant="error">
           <AlertTitle>仪表盘数据加载失败</AlertTitle>
           <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
@@ -281,33 +273,23 @@ function AdminDashboardPage() {
 
   const readinessChecks = [
     {
-      id: "home",
-      label: "首页每日前言",
-      status: data.health.homeGeneratedToday ? ("success" as const) : ("warning" as const),
-      badge: data.health.homeGeneratedToday ? "今日已生成" : "今日待生成",
-      detail: data.health.homeGeneratedDate
-        ? `最近生成：${data.health.homeGeneratedDate}`
-        : "尚未生成每日文案",
-      href: "/admin/home" as const,
-    },
-    {
       id: "llm",
       label: "LLM API 连接",
       status: data.health.llmConfigured ? ("success" as const) : ("warning" as const),
       badge: data.health.llmConfigured ? "已配置" : "未配置",
       detail: data.health.llmConfigured
         ? `${data.health.llmModel}${data.health.llmHost ? ` · ${data.health.llmHost}` : ""}`
-        : "配置后可启用首页生成与 AI 润色",
+        : "配置后可启用 AI 润色与项目摘要",
       href: "/admin/api" as const,
     },
     {
       id: "agent",
-      label: "访客 AI 助手桥接",
-      status: data.health.agentBridgeConfigured ? ("success" as const) : ("neutral" as const),
-      badge: data.health.agentBridgeConfigured ? "已接入" : "未启用",
-      detail: data.health.agentBridgeConfigured
-        ? "AGENT_BRIDGE_URL 已配置"
-        : "未配置 AGENT_BRIDGE_URL",
+      label: "访客 AI 助手",
+      status: data.health.visitorChatConfigured ? ("success" as const) : ("neutral" as const),
+      badge: data.health.visitorChatConfigured ? "已就绪" : "未配置",
+      detail: data.health.visitorChatConfigured
+        ? "已接入主站 LLM / Gateway 配置"
+        : "前往 API 管理配置后即刻生效",
       href: "/admin/api" as const,
     },
     {
@@ -350,65 +332,15 @@ function AdminDashboardPage() {
       : null,
   ].filter((item): item is NonNullable<typeof item> => item !== null);
 
-  const quickModules = [
-    {
-      href: "/admin/articles" as const,
-      title: "文章管理",
-      description: "撰写、编辑和发布文章",
-      icon: NewspaperIcon,
-      meta: `${data.counts.articles} 篇`,
-    },
-    {
-      href: "/admin/projects" as const,
-      title: "项目管理",
-      description: "添加、编辑和发布项目",
-      icon: FileTextIcon,
-      meta: `${data.counts.projects} 个`,
-    },
-    {
-      href: "/admin/gallery" as const,
-      title: "图库管理",
-      description: "上传和管理图片资源",
-      icon: ImagesIcon,
-      meta: `${data.counts.gallery} 张`,
-    },
-    {
-      href: "/admin/home" as const,
-      title: "首页管理",
-      description: "编辑前言、引言等首页内容",
-      icon: HomeIcon,
-      meta: data.health.homeGeneratedToday ? "今日已生成" : "待生成",
-    },
-    {
-      href: "/admin/about" as const,
-      title: "关于管理",
-      description: "编辑个人简介和联系信息",
-      icon: InfoIcon,
-      meta: data.health.aboutComplete ? "已完善" : "待补充",
-    },
-    {
-      href: "/admin/api" as const,
-      title: "API 管理",
-      description: "配置 LLM API 连接和 AI 润色",
-      icon: KeyRoundIcon,
-      meta: data.health.llmConfigured ? "已配置" : "未配置",
-    },
-  ];
-
   const refreshIconKey = dashboardQuery.isFetching ? "loading" : manualRefreshed ? "done" : "idle";
 
   return (
     <div id="admin-dashboard" className="flex flex-col gap-6">
       {/* Header & scope controls */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div className="flex flex-col gap-1">
-          <h1 className="font-heading text-2xl font-semibold tracking-tight text-foreground">
-            站点仪表盘
-          </h1>
-          <p className="text-muted-foreground text-sm">
-            查看内容资产与系统运行状态，或选择左侧菜单开始管理您的网站内容。
-          </p>
-        </div>
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <h1 className="font-heading text-2xl font-semibold tracking-tight text-foreground">
+          站点仪表盘
+        </h1>
 
         <div className="flex flex-wrap items-center gap-2">
           <MotionPillGroup id="dashboard-scope">
@@ -552,7 +484,6 @@ function AdminDashboardPage() {
         <Card className="min-w-0 lg:col-span-7">
           <CardHeader className="flex flex-col gap-3 sm:grid">
             <CardTitle className="text-base">内容发布节奏</CardTitle>
-            <CardDescription>按月统计文章、项目与图库的实际发布数量。</CardDescription>
             <CardAction className="self-start justify-self-start sm:justify-self-end">
               <MotionPillGroup id="chart-window">
                 <div
@@ -597,7 +528,6 @@ function AdminDashboardPage() {
         <Card className="min-w-0 lg:col-span-5">
           <CardHeader>
             <CardTitle className="text-base">内容资产构成</CardTitle>
-            <CardDescription>点击扇区或图例可联动筛选下方最近更新列表。</CardDescription>
             {selectedKind && (
               <CardAction>
                 <Button
@@ -629,7 +559,6 @@ function AdminDashboardPage() {
         <Card className="min-w-0 lg:col-span-5">
           <CardHeader>
             <CardTitle className="text-base">运行状态与健康度</CardTitle>
-            <CardDescription>基于当前 SQLite 内容与服务端配置实时检测。</CardDescription>
             <CardAction>
               <AnimatedBadge
                 status={readinessPercent === 100 ? "success" : "info"}
@@ -671,48 +600,47 @@ function AdminDashboardPage() {
               ))}
             </SharedLayoutBg>
 
-            <Separator />
-
-            <MotionCollapsible open={healthDetailsOpen} onOpenChange={setHealthDetailsOpen}>
-              <MotionCollapsibleTrigger className="flex w-full cursor-pointer items-center justify-between rounded-lg px-2 py-1.5 text-left font-medium text-sm text-foreground outline-none transition-colors hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring">
-                <span className="flex items-center gap-2">
-                  <span>内容完善度检查</span>
-                  <Badge variant={contentGaps.length === 0 ? "success" : "warning"} size="sm">
-                    {contentGaps.length === 0 ? "无缺项" : `${contentGaps.length} 项待处理`}
-                  </Badge>
-                </span>
-                <MotionCollapsibleIndicator className="text-muted-foreground" />
-              </MotionCollapsibleTrigger>
-              <MotionCollapsiblePanel className="pt-2">
-                {contentGaps.length === 0 ? (
-                  <p className="rounded-lg bg-muted/40 px-3 py-2.5 text-muted-foreground text-xs">
-                    当前已发布内容的封面、标签和项目链接均无缺漏。
-                  </p>
-                ) : (
-                  <ul className="flex flex-col gap-1.5">
-                    {contentGaps.map((gap) => (
-                      <li
-                        key={gap.id}
-                        className="flex items-center justify-between gap-2 rounded-lg border bg-muted/25 px-3 py-2 text-xs"
-                      >
-                        <span className="text-foreground">{gap.text}</span>
-                        <Button size="xs" variant="ghost" render={<Link to={gap.href} />}>
-                          <span>{gap.action}</span>
-                          <ArrowRightIcon />
-                        </Button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </MotionCollapsiblePanel>
-            </MotionCollapsible>
+            <div className="border-t border-border pt-3">
+              <MotionCollapsible open={healthDetailsOpen} onOpenChange={setHealthDetailsOpen}>
+                <MotionCollapsibleTrigger className="flex w-full cursor-pointer items-center justify-between rounded-lg px-2 py-1.5 text-left font-medium text-sm text-foreground outline-none transition-colors hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring">
+                  <span className="flex items-center gap-2">
+                    <span>内容完善度检查</span>
+                    <Badge variant={contentGaps.length === 0 ? "success" : "warning"} size="sm">
+                      {contentGaps.length === 0 ? "无缺项" : `${contentGaps.length} 项待处理`}
+                    </Badge>
+                  </span>
+                  <MotionCollapsibleIndicator className="text-muted-foreground" />
+                </MotionCollapsibleTrigger>
+                <MotionCollapsiblePanel className="pt-2">
+                  {contentGaps.length === 0 ? (
+                    <p className="px-2 py-2 text-muted-foreground text-xs">
+                      已发布内容的封面、标签与项目链接均完整。
+                    </p>
+                  ) : (
+                    <ul className="divide-y divide-border px-2">
+                      {contentGaps.map((gap) => (
+                        <li
+                          key={gap.id}
+                          className="flex items-center justify-between gap-2 py-2 text-xs"
+                        >
+                          <span className="text-foreground">{gap.text}</span>
+                          <Button size="xs" variant="ghost" render={<Link to={gap.href} />}>
+                            <span>{gap.action}</span>
+                            <ArrowRightIcon />
+                          </Button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </MotionCollapsiblePanel>
+              </MotionCollapsible>
+            </div>
           </CardPanel>
         </Card>
 
         <Card className="flex min-w-0 flex-col lg:col-span-7">
           <CardHeader className="flex flex-col gap-3 sm:grid">
             <CardTitle className="text-base">最近更新动态</CardTitle>
-            <CardDescription>按最近编辑时间排序，点击条目直接前往管理页。</CardDescription>
             <CardAction className="self-start justify-self-start sm:justify-self-end">
               <MotionPillGroup id="activity-filter">
                 <div
@@ -841,48 +769,6 @@ function AdminDashboardPage() {
             </CardFooter>
           )}
         </Card>
-      </section>
-
-      {/* Quick access module grid */}
-      <section aria-label="快捷管理入口" className="flex flex-col gap-3">
-        <div className="flex items-center justify-between">
-          <h2 className="font-heading text-base font-semibold tracking-tight text-foreground">
-            管理模块入口
-          </h2>
-          <span className="text-muted-foreground text-xs">共 {quickModules.length} 个功能区</span>
-        </div>
-
-        <SharedLayoutBg
-          pillClassName="rounded-2xl bg-accent/55"
-          className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3"
-        >
-          {quickModules.map((item) => {
-            const Icon = item.icon;
-            return (
-              <SharedLayoutBgItem key={item.href} itemId={item.href}>
-                <Card
-                  render={<Link to={item.href} />}
-                  className="group h-full bg-card/90 transition-colors hover:border-ring/40"
-                >
-                  <CardHeader className="gap-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex size-9 items-center justify-center rounded-xl border bg-muted/60 text-foreground transition-colors group-hover:bg-background">
-                        <Icon className="size-4.5" />
-                      </div>
-                      <Badge variant="outline" size="sm">
-                        {item.meta}
-                      </Badge>
-                    </div>
-                    <div className="flex flex-col gap-1">
-                      <CardTitle className="text-base">{item.title}</CardTitle>
-                      <CardDescription>{item.description}</CardDescription>
-                    </div>
-                  </CardHeader>
-                </Card>
-              </SharedLayoutBgItem>
-            );
-          })}
-        </SharedLayoutBg>
       </section>
     </div>
   );

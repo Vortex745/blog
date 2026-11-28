@@ -14,6 +14,8 @@ export * from "./llm-model-filter";
 export * from "./ai/config";
 export * from "./pi/json";
 export * from "./pi/runtime";
+export * from "./pi/visitor-chat";
+export * from "./visitor-chat-store";
 export * from "./auth-server";
 export * from "./agent-retrieval";
 export * from "./api-utils";

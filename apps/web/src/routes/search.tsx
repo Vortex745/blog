@@ -11,7 +11,7 @@ import { Button } from "@blog/ui/ui/button";
 import { Card, CardPanel } from "@blog/ui/ui/card";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@blog/ui/ui/empty";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@blog/ui/ui/input-group";
-import { FilterIcon, SearchIcon, XIcon } from "lucide-react";
+import { FilterIcon, SearchIcon, XIcon } from "@blog/ui/icons";
 import { useRef, useState } from "react";
 import { buildHead } from "../lib/seo";
 import { getSearchStats } from "../lib/server/data";
@@ -36,9 +36,9 @@ type SearchItem = {
 
 type SearchResponse = { ok: boolean; items: SearchItem[] };
 
-function formatDate(dateStr: string) {
+function formatIsoDate(dateStr: string) {
   const d = new Date(dateStr);
-  return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`;
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
 async function fetchResults(params: {
@@ -92,32 +92,27 @@ function SearchPage() {
   const items = resultsQuery.data ?? [];
   const showAllCount = items.length === 0 && !debounced && type === "all" && year === "all";
   const resultsCount = showAllCount
-    ? `显示全部 ${totalCount} 条结果`
+    ? `全部 ${totalCount} 条`
     : items.length === 0
-      ? "找到 0 条结果"
-      : `找到 ${items.length} 条结果`;
+      ? "0 条结果"
+      : `${items.length} 条结果`;
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:py-14">
-      <div className="grid gap-8 lg:grid-cols-[19rem_minmax(0,1fr)] lg:items-start">
-        <aside className="flex flex-col gap-4 lg:sticky lg:top-20">
-          <div className="flex flex-col gap-1">
-            <h1 className="font-heading text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
-              搜索
-            </h1>
-            <p className="text-muted-foreground text-sm">
-              在 {totalCount} 条内容中查找你感兴趣的文章和项目。
-            </p>
-          </div>
+    <div className="flex flex-col gap-4">
+      <Card>
+        <CardPanel className="flex flex-col gap-4 p-5 sm:p-6">
+          <h1 className="font-heading text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
+            搜索
+          </h1>
 
-          <InputGroup>
+          <InputGroup className="rounded-full before:rounded-full">
             <InputGroupAddon align="inline-start">
               <SearchIcon className="size-4 text-muted-foreground" />
             </InputGroupAddon>
             <InputGroupInput
               id="search-input"
               type="text"
-              placeholder="输入关键词搜索…"
+              placeholder="输入关键词…"
               autoComplete="off"
               value={query}
               onChange={(event) => updateQuery(event.target.value)}
@@ -138,130 +133,131 @@ function SearchPage() {
             )}
           </InputGroup>
 
-          <Card>
-            <CardPanel className="p-3">
-              <MotionCollapsible
-                open={filtersOpen}
-                onOpenChange={setFiltersOpen}
-                panelId="filter-content"
+          <div className="border-t border-border pt-3">
+            <MotionCollapsible
+              open={filtersOpen}
+              onOpenChange={setFiltersOpen}
+              panelId="filter-content"
+            >
+              <MotionCollapsibleTrigger
+                id="filter-toggle"
+                render={
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="w-full justify-between px-1"
+                  />
+                }
               >
-                <MotionCollapsibleTrigger
-                  id="filter-toggle"
-                  render={
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="w-full justify-between"
-                    />
-                  }
-                >
-                  <span className="inline-flex items-center gap-2">
-                    <FilterIcon className="size-3.5" />
-                    <span>筛选</span>
-                  </span>
-                  <MotionCollapsibleIndicator />
-                </MotionCollapsibleTrigger>
+                <span className="inline-flex items-center gap-2">
+                  <FilterIcon className="size-3.5" />
+                  <span>筛选</span>
+                </span>
+                <MotionCollapsibleIndicator />
+              </MotionCollapsibleTrigger>
 
-                <MotionCollapsiblePanel id="filter-content" className="pt-3">
-                  <div className="flex flex-col gap-4">
-                    <div className="flex flex-col gap-2">
-                      <span className="font-medium text-xs text-muted-foreground">类型</span>
-                      <div id="type-filters" className="flex flex-wrap gap-1.5">
-                        {[
-                          ["all", "全部"],
-                          ["article", "文章"],
-                          ["project", "项目"],
-                        ].map(([value, label]) => (
-                          <Button
-                            key={value}
-                            type="button"
-                            variant={type === value ? "default" : "outline"}
-                            size="xs"
-                            data-type={value}
-                            onClick={() => setType(value)}
-                          >
-                            {label}
-                          </Button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div className="flex flex-col gap-2">
-                      <span className="font-medium text-xs text-muted-foreground">年份</span>
-                      <div id="year-filters" className="flex flex-wrap gap-1.5">
+              <MotionCollapsiblePanel id="filter-content" className="pt-3">
+                <div className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:gap-6">
+                  <div className="flex flex-col gap-2">
+                    <span className="font-medium text-xs text-muted-foreground">类型</span>
+                    <div id="type-filters" className="flex flex-wrap gap-1.5">
+                      {[
+                        ["all", "全部"],
+                        ["article", "文章"],
+                        ["project", "项目"],
+                      ].map(([value, label]) => (
                         <Button
+                          key={value}
                           type="button"
-                          variant={year === "all" ? "default" : "outline"}
+                          variant={type === value ? "default" : "outline"}
                           size="xs"
-                          data-year="all"
-                          onClick={() => setYear("all")}
+                          data-type={value}
+                          onClick={() => setType(value)}
+                          className="rounded-full before:rounded-full"
                         >
-                          全部
+                          {label}
                         </Button>
-                        {allYears.map((y) => (
-                          <Button
-                            key={y}
-                            type="button"
-                            variant={year === y ? "default" : "outline"}
-                            size="xs"
-                            data-year={y}
-                            onClick={() => setYear(y)}
-                          >
-                            {y}
-                          </Button>
-                        ))}
-                      </div>
+                      ))}
                     </div>
                   </div>
-                </MotionCollapsiblePanel>
-              </MotionCollapsible>
-            </CardPanel>
-          </Card>
-        </aside>
 
-        <section className="flex min-w-0 flex-col gap-4">
-          <div className="flex items-center justify-between">
-            <Badge id="results-count" variant="secondary">
-              {resultsCount}
-            </Badge>
+                  <div className="flex flex-col gap-2">
+                    <span className="font-medium text-xs text-muted-foreground">年份</span>
+                    <div id="year-filters" className="flex flex-wrap gap-1.5">
+                      <Button
+                        type="button"
+                        variant={year === "all" ? "default" : "outline"}
+                        size="xs"
+                        data-year="all"
+                        onClick={() => setYear("all")}
+                        className="rounded-full before:rounded-full"
+                      >
+                        全部
+                      </Button>
+                      {allYears.map((y) => (
+                        <Button
+                          key={y}
+                          type="button"
+                          variant={year === y ? "default" : "outline"}
+                          size="xs"
+                          data-year={y}
+                          onClick={() => setYear(y)}
+                          className="rounded-full before:rounded-full"
+                        >
+                          {y}
+                        </Button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </MotionCollapsiblePanel>
+            </MotionCollapsible>
           </div>
+        </CardPanel>
+      </Card>
+
+      <Card>
+        <CardPanel className="flex flex-col gap-4 p-5 sm:p-6">
+          <p id="results-count" className="text-muted-foreground text-xs tabular-nums">
+            {resultsCount}
+          </p>
 
           {items.length > 0 ? (
-            <div id="results-list" className="flex flex-col gap-3">
+            <div id="results-list" className="divide-y divide-border">
               {items.map((item) => (
-                <Card
+                <a
                   key={item.url}
-                  render={<a href={item.url} />}
-                  className="search-result-card group transition-colors hover:border-ring/40 hover:bg-accent/25"
+                  href={item.url}
+                  className="search-result-card group flex flex-col gap-2 py-4 transition-colors first:pt-1 last:pb-1"
                 >
-                  <CardPanel className="flex flex-col gap-2 p-5">
-                    <div className="flex flex-wrap items-center gap-2 text-xs">
-                      <Badge variant={item.type === "article" ? "default" : "outline"} size="sm">
-                        {item.type === "article" ? "文章" : "项目"}
-                      </Badge>
-                      <span className="text-muted-foreground">{formatDate(item.date)}</span>
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <Badge variant={item.type === "article" ? "default" : "outline"} size="sm">
+                      {item.type === "article" ? "文章" : "项目"}
+                    </Badge>
+                    <span className="font-mono text-muted-foreground tabular-nums">
+                      {formatIsoDate(item.date)}
+                    </span>
+                  </div>
+
+                  <h2 className="font-heading text-lg font-semibold tracking-tight text-foreground group-hover:text-muted-foreground">
+                    {item.title}
+                  </h2>
+
+                  <p className="line-clamp-2 text-muted-foreground text-sm leading-relaxed">
+                    {item.description}
+                  </p>
+
+                  {item.tags.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {item.tags.map((tag) => (
+                        <Badge key={tag} variant="secondary" size="sm">
+                          {tag}
+                        </Badge>
+                      ))}
                     </div>
-
-                    <h2 className="font-heading text-lg font-semibold tracking-tight text-foreground group-hover:text-primary">
-                      {item.title}
-                    </h2>
-
-                    <p className="line-clamp-2 text-muted-foreground text-sm leading-relaxed">
-                      {item.description}
-                    </p>
-
-                    {item.tags.length > 0 && (
-                      <div className="flex flex-wrap gap-1.5 pt-1">
-                        {item.tags.map((tag) => (
-                          <Badge key={tag} variant="secondary" size="sm">
-                            {tag}
-                          </Badge>
-                        ))}
-                      </div>
-                    )}
-                  </CardPanel>
-                </Card>
+                  )}
+                </a>
               ))}
             </div>
           ) : (
@@ -275,8 +271,8 @@ function SearchPage() {
               </EmptyHeader>
             </Empty>
           )}
-        </section>
-      </div>
+        </CardPanel>
+      </Card>
     </div>
   );
 }

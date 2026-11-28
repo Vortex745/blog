@@ -2,7 +2,7 @@
  * Property-based UI test runner powered by @antithesishq/bombadil (v0.8.0).
  *
  * Boots the built `apps/web/server.mjs` with an in-memory SQLite database and
- * mock AI SSE bridge, seeds sample content, launches standalone headless Chrome
+ * loopback OpenAI-compatible SSE mock, seeds sample content, launches standalone headless Chrome
  * on Windows with CDP, bridges CDP into WSL Ubuntu, and runs both the public
  * and authenticated admin Bombadil property campaigns.
  *
@@ -10,12 +10,11 @@
  */
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
-import { createServer } from "node:http";
 import net from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { createBrowserFixtureDirectory, startMockOpenAi } from "./mock-openai-sse.mjs";
 
-const BRIDGE_TOKEN = "bombadil-bridge-token";
 const ADMIN_PASSWORD = "bombadil-check-password";
 const WSL_DISTRO = process.env.WSL_DISTRO;
 
@@ -54,7 +53,7 @@ function resolveWslRepoPath() {
 const PORT = await getFreePort();
 const CDP_PORT = await getFreePort();
 const REPO_WSL_PATH = resolveWslRepoPath();
-const uploadDir = mkdtempSync(join(tmpdir(), "bombadil-uploads-"));
+const fixtureDirectory = createBrowserFixtureDirectory();
 
 function findChromeExecutable() {
   if (process.env.CHROME_PATH && existsSync(process.env.CHROME_PATH)) {
@@ -77,47 +76,30 @@ function findChromeExecutable() {
   throw new Error("未找到可用的 Chrome / Chromium 可执行文件");
 }
 
-function sseEvent(payload) {
-  return `data: ${JSON.stringify(payload)}\n\n`;
-}
-
-const bridge = createServer((req, res) => {
-  if (req.url !== "/chat") {
-    res.writeHead(404).end();
-    return;
-  }
-  if (req.headers["x-agent-token"] !== BRIDGE_TOKEN) {
-    res.writeHead(401).end();
-    return;
-  }
-  req.resume();
-  req.on("end", () => {
-    res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
+const mockLlm = await startMockOpenAi({
+  apiKey: "bombadil-check-llm-key",
+  model: "bombadil-check-model",
+  onChat(_messages, stream) {
     for (const part of ["Bombadil ", "属性测试 ", "流式回复。"]) {
-      res.write(sseEvent({ type: "text.delta", delta: part }));
+      stream.write({ content: part });
     }
-    res.write(sseEvent({ type: "run.completed", content: "Bombadil 属性测试 流式回复。" }));
-    res.end();
-  });
+    stream.end();
+  },
 });
 
-await new Promise((done) => bridge.listen(0, "127.0.0.1", done));
-const bridgePort = bridge.address().port;
-
-const server = spawn(process.execPath, ["server.mjs"], {
-  cwd: resolve("apps/web"),
+const server = spawn(process.execPath, [resolve("apps/web/server.mjs")], {
+  cwd: fixtureDirectory,
   env: {
     ...process.env,
     NODE_ENV: "production",
     HOST: "127.0.0.1",
     PORT: String(PORT),
     SQLITE_DB_PATH: ":memory:",
-    UPLOAD_DIR: uploadDir,
+    UPLOAD_DIR: join(fixtureDirectory, "uploads"),
     ADMIN_USERNAME: "admin",
     ADMIN_PASSWORD,
     ADMIN_SECRET: "bombadil-check-secret-key-32-chars",
-    AGENT_BRIDGE_URL: `http://127.0.0.1:${bridgePort}`,
-    AGENT_BRIDGE_TOKEN: BRIDGE_TOKEN,
+    ...mockLlm.env,
   },
   stdio: ["ignore", "ignore", "pipe"],
 });
@@ -200,15 +182,6 @@ async function seedContent() {
       description: "专注于现代 Web 架构与简洁界面。",
       philosophy: ["设计高于装饰。"],
       skills: ["TypeScript", "React"],
-    },
-  });
-
-  await put("/api/home", {
-    home: {
-      heroTitle: "每一次提交都是向前一步",
-      heroLead: "基于 coss ui 的全站界面重构。",
-      quoteText: "简单比复杂更难。",
-      quoteAuthor: "Steve Jobs",
     },
   });
 
@@ -360,6 +333,52 @@ function shellEscapeSingle(value) {
   return `'${value.replaceAll("'", "'\"'\"'")}'`;
 }
 
+function parseSetCookieHeader(header, originUrl) {
+  const parts = header.split(";").map((part) => part.trim());
+  const [nameValue, ...attrs] = parts;
+  const eq = nameValue.indexOf("=");
+  const name = eq >= 0 ? nameValue.slice(0, eq).trim() : nameValue;
+  const value = eq >= 0 ? nameValue.slice(eq + 1).trim() : "";
+  const cookie = { name, value, url: originUrl };
+  for (const attr of attrs) {
+    const lower = attr.toLowerCase();
+    if (lower === "secure") cookie.secure = true;
+    else if (lower === "httponly") cookie.httpOnly = true;
+    else if (lower.startsWith("path=")) cookie.path = attr.slice(5);
+    else if (lower.startsWith("samesite=")) {
+      const mode = attr.slice(9).toLowerCase();
+      if (mode === "strict") cookie.sameSite = "Strict";
+      else if (mode === "lax") cookie.sameSite = "Lax";
+      else if (mode === "none") cookie.sameSite = "None";
+    }
+  }
+  return cookie;
+}
+
+async function seedBrowserCookies(cdpPort, rawCookies, originUrl) {
+  const versionRes = await fetch(`http://127.0.0.1:${cdpPort}/json/version`);
+  const { webSocketDebuggerUrl } = await versionRes.json();
+  const cookies = rawCookies.map((header) => parseSetCookieHeader(header, originUrl));
+
+  await new Promise((resolveDone, rejectDone) => {
+    const ws = new WebSocket(webSocketDebuggerUrl);
+    ws.addEventListener("open", () => {
+      ws.send(JSON.stringify({ id: 1, method: "Storage.setCookies", params: { cookies } }));
+    });
+    ws.addEventListener("message", (event) => {
+      const msg = JSON.parse(String(event.data));
+      if (msg.id !== 1) return;
+      ws.close();
+      if (msg.error) {
+        rejectDone(new Error(`Storage.setCookies failed: ${msg.error.message}`));
+      } else {
+        resolveDone();
+      }
+    });
+    ws.addEventListener("error", (err) => rejectDone(err));
+  });
+}
+
 async function runBombadilCampaign({
   name,
   origin,
@@ -440,13 +459,14 @@ try {
   });
 
   // 2. 管理后台带认证会话属性探索（覆盖 Sidebar/Sheet、弹窗 Dialog、Tabs、Select 与 CRUD 表单）
-  const cookiePairs = rawCookies.map((entry) => entry.split(";")[0]);
+  // Better Auth 启用了 useSecureCookies（__Secure- 前缀），Bombadil CLI --cookie 不带 Secure 属性会被 CDP 拒收；
+  // 通过浏览器级 CDP Storage.setCookies 保留原始 Set-Cookie 属性注入同一 Chrome 实例。
+  await seedBrowserCookies(CDP_PORT, rawCookies, base);
   await runBombadilCampaign({
     name: "admin",
     origin: `${base}/admin`,
     specPath: "scripts/bombadil/blog-admin.spec.ts",
     timeLimit: "15s",
-    cookies: cookiePairs,
     allowUrls: [`http://127.0.0.1:${PORT}/admin*`],
   });
 
@@ -455,11 +475,8 @@ try {
   relay?.close();
   chrome?.kill();
   server.kill();
-  bridge.close();
+  mockLlm.close();
   try {
     rmSync(profileDir, { recursive: true, force: true });
-  } catch {}
-  try {
-    rmSync(uploadDir, { recursive: true, force: true });
   } catch {}
 }

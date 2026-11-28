@@ -118,24 +118,6 @@ export const aboutPutSchema = z.preprocess((value) => {
   return {};
 }, aboutInputSchema);
 
-export const homeInputSchema = z.looseObject({
-  generatedDate: z.string().optional(),
-  guidance: z.string().optional(),
-  heroTitle: z.string().optional(),
-  heroLead: z.string().optional(),
-  quoteText: z.string().optional(),
-  quoteAuthor: z.string().optional(),
-  updatedAt: z.string().optional(),
-});
-
-export type HomeInput = z.infer<typeof homeInputSchema>;
-
-export const homePutSchema = z.preprocess((value) => {
-  if (isRecord(value) && value.home != null && isRecord(value.home)) return value.home;
-  if (isRecord(value)) return value;
-  return {};
-}, homeInputSchema);
-
 // ── env-config POST ──────────────────────────────────────────────────────
 // 仅白名单键、仅字符串值；未知键在入口剥除（路由只读白名单键，行为不变），
 // 非字符串值按缺失丢弃。
@@ -154,8 +136,20 @@ export const aiChatSchema = z.preprocess(
   // 非对象 payload 按空对象处理，走会话标识校验失败（与既有校验顺序一致）。
   (value) => (isRecord(value) ? value : {}),
   z.looseObject({
-    sessionId: trimmedStringField().pipe(z.string().regex(AI_CHAT_SESSION_ID_PATTERN)),
+    sessionId: trimmedStringField().pipe(
+      z.string().regex(AI_CHAT_SESSION_ID_PATTERN).toLowerCase(),
+    ),
     message: trimmedStringField().pipe(z.string().min(1).max(AI_CHAT_MAX_MESSAGE_LENGTH)),
+    currentPath: z.preprocess((value) => {
+      if (typeof value !== "string") return undefined;
+      const path = value.trim().split(/[?#]/, 1)[0];
+      return path.startsWith("/") &&
+        !path.startsWith("//") &&
+        !path.startsWith("/\\") &&
+        path.length <= 256
+        ? path
+        : undefined;
+    }, z.string().optional()),
   }),
 );
 

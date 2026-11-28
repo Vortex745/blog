@@ -13,6 +13,22 @@ export default defineConfig(({ mode }) => {
 
   return {
     envDir,
+    css: {
+      postcss: {
+        plugins: [
+          {
+            postcssPlugin: "optional-font-display",
+            AtRule: {
+              "font-face"(rule) {
+                rule.walkDecls("font-display", (declaration) => {
+                  declaration.value = "optional";
+                });
+              },
+            },
+          },
+        ],
+      },
+    },
     server: {
       allowedHosts: ["zijin.online", "blog.zijin.online", "www.zijin.online", "localhost"],
       watch: {

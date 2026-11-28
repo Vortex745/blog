@@ -1,21 +1,21 @@
 import { createServerFn } from "@tanstack/react-start";
 import { getRequestHeader } from "@tanstack/react-start/server";
 import {
+  ABOUT_AVATAR_PLACEHOLDER,
+  getAssistantAiConfig,
   getAuth,
   hasAnyContent,
   normalizeAbout,
-  normalizeHome,
   readContentAbout,
   readContentArticles,
   readContentGallery,
-  readContentHome,
   readContentProjects,
   readEnvFile,
-  readServerEnv,
   renderMarkdown,
   renderMarkdownDocument,
-  stripMarkdown,
+  resolvePiChatEndpoint,
 } from "@blog/core";
+import { stripMarkdown } from "@blog/core/markdown";
 import { buildAdminDashboardSummary, type AdminDashboardSummary } from "./admin-dashboard";
 import { readUploadsSummary } from "./uploads";
 
@@ -29,6 +29,27 @@ export type ArticleListItem = {
   tags: string[];
   coverImage: string;
   href: string;
+  wordCount: number;
+  readingMinutes: number;
+};
+
+export type PublicShellTag = {
+  name: string;
+  count: number;
+};
+
+export type PublicShellPayload = {
+  profile: {
+    name: string;
+    role: string;
+    avatar: string;
+    bio: string;
+  };
+  tags: PublicShellTag[];
+  stats: {
+    articleCount: number;
+    projectCount: number;
+  };
 };
 
 export type ProjectListItem = {
@@ -42,33 +63,99 @@ export type ProjectListItem = {
   demoUrl: string;
 };
 
-/** 首页 payload：profile + home + 最新文章/项目 + 引言。 */
+/** 计算文章去 Markdown 后的字数与预计阅读分钟数。 */
+function computeArticleReadingStats(
+  content: string,
+  description: string,
+): { wordCount: number; readingMinutes: number } {
+  const plain = stripMarkdown(content || description || "").trim();
+  const wordCount = plain.replace(/\s+/g, "").length;
+  const readingMinutes = Math.max(1, Math.ceil(plain.split(/\s+/).filter(Boolean).length / 240));
+  return { wordCount, readingMinutes };
+}
+
+/** 公共双栏外壳侧栏 payload：作者名片、标签计数与全站统计。 */
+export const getPublicShellPayload = createServerFn({ method: "GET" }).handler(
+  async (): Promise<PublicShellPayload> => {
+    const hasSqlite = hasAnyContent();
+    const [about, articles, projects] = hasSqlite
+      ? await Promise.all([
+          readContentAbout().catch(() => null),
+          readContentArticles().catch(() => []),
+          readContentProjects().catch(() => []),
+        ])
+      : [null, [], []];
+    const profile = about ?? normalizeAbout({});
+    const rawAvatar = profile.avatar ?? "";
+    const avatar =
+      !rawAvatar.trim() ||
+      rawAvatar === ABOUT_AVATAR_PLACEHOLDER ||
+      rawAvatar.includes("placeholder")
+        ? "/logo.jpg"
+        : rawAvatar;
+
+    const tagCounts = new Map<string, number>();
+    const collectTags = (items: ReadonlyArray<{ tags: string[] }>) => {
+      for (const item of items) {
+        for (const rawTag of item.tags) {
+          const name = rawTag.trim();
+          if (!name) continue;
+          tagCounts.set(name, (tagCounts.get(name) ?? 0) + 1);
+        }
+      }
+    };
+    collectTags(articles);
+    collectTags(projects);
+    const tags: PublicShellTag[] = Array.from(tagCounts.entries())
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, "zh-CN"));
+
+    return {
+      profile: {
+        name: profile.name,
+        role: profile.role,
+        avatar,
+        bio: profile.bio,
+      },
+      tags,
+      stats: {
+        articleCount: articles.length,
+        projectCount: projects.length,
+      },
+    };
+  },
+);
+
+/** 首页 payload：文章与项目流。 */
 export const getHomePayload = createServerFn({ method: "GET" }).handler(async () => {
   const hasSqlite = hasAnyContent();
-  const [about, homeData, projects, articles] = hasSqlite
+  const [projects, articles] = hasSqlite
     ? await Promise.all([
-        readContentAbout().catch(() => null),
-        readContentHome().catch(() => null),
         readContentProjects().catch(() => []),
         readContentArticles().catch(() => []),
       ])
-    : [null, null, [], []];
-  const profile = about ?? normalizeAbout({});
-  const home = homeData ?? normalizeHome({});
+    : [[], []];
 
-  const articleItems = articles
-    .map((article) => ({
-      title: article.title,
-      description: article.description,
-      date: article.date.getTime(),
-      tags: article.tags,
-      coverImage: article.coverImage || "",
-      href: article.href,
-    }))
+  const sortedArticles = articles
+    .map((article) => {
+      const { wordCount, readingMinutes } = computeArticleReadingStats(
+        article.content,
+        article.description,
+      );
+      return {
+        title: article.title,
+        description: article.description,
+        date: article.date.getTime(),
+        tags: article.tags,
+        coverImage: article.coverImage || "",
+        href: article.href,
+        wordCount,
+        readingMinutes,
+      };
+    })
     .sort((a, b) => b.date - a.date);
-  const sortedArticles = articleItems.slice(0, 4);
 
-  const projectItems = projects
+  const sortedProjects = projects
     .map((project) => ({
       title: project.title,
       description: project.description,
@@ -80,48 +167,11 @@ export const getHomePayload = createServerFn({ method: "GET" }).handler(async ()
       demoUrl: project.demoUrl || "",
     }))
     .sort((a, b) => b.date - a.date);
-  const sortedProjects = projectItems.slice(0, 3);
-
-  const quotes = [
-    { text: "完成比完美更重要。", author: "" },
-    { text: "我是坚定的长期主义者。", author: "" },
-    { text: "Bug 是故事，不是事故。", author: "" },
-    { text: "每一次提交都是向前一步。", author: "" },
-    { text: "保持好奇，保持建造。", author: "" },
-    { text: "代码是思想的外壳，产品是价值观的投射。", author: "" },
-    { text: "今天比昨天多懂一点点，就够了。", author: "" },
-    { text: "简单是终极的复杂。", author: "Leonardo da Vinci" },
-    { text: "Stay hungry, stay foolish.", author: "Steve Jobs" },
-    { text: "好的设计让使用者感觉不到设计的存在。", author: "" },
-  ];
-  const quote = home.quoteText
-    ? { text: home.quoteText, author: home.quoteAuthor || "AI" }
-    : quotes[Math.floor(Math.random() * quotes.length)];
 
   return {
-    profile: { name: profile.name, role: profile.role, avatar: profile.avatar, bio: profile.bio },
-    home: { heroTitle: home.heroTitle, heroLead: home.heroLead },
     articles: sortedArticles.map((item) => ({ ...item, date: new Date(item.date).toISOString() })),
     projects: sortedProjects.map((item) => ({ ...item, date: new Date(item.date).toISOString() })),
-    quote,
   };
-});
-
-/** 文章列表 payload（含全部标签，供过滤条使用）。 */
-export const getArticlesPayload = createServerFn({ method: "GET" }).handler(async () => {
-  const articles = await readContentArticles().catch(() => []);
-  const items = articles
-    .map((article) => ({
-      title: article.title,
-      description: article.description,
-      date: article.date.toISOString(),
-      tags: article.tags,
-      coverImage: article.coverImage || "",
-      href: article.href,
-    }))
-    .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-  const allTags = [...new Set(items.flatMap((a) => a.tags))];
-  return { articles: items, allTags };
 });
 
 /** 归档 payload：按年分组的文章与项目。 */
@@ -219,25 +269,6 @@ export const getGalleryPayload = createServerFn({ method: "GET" }).handler(async
       downloadCount: 0,
     })),
   };
-});
-
-/** 项目列表 payload。 */
-export const getProjectsPayload = createServerFn({ method: "GET" }).handler(async () => {
-  const projects = await readContentProjects().catch(() => []);
-  const items = projects
-    .map((project) => ({
-      title: project.title,
-      description: project.description,
-      date: project.date.toISOString(),
-      tags: project.tags,
-      coverImage: project.coverImage,
-      href: project.href,
-      githubUrl: project.githubUrl || "",
-      demoUrl: project.demoUrl || "",
-    }))
-    .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-  const allTags = [...new Set(items.flatMap((p) => p.tags))];
-  return { projects: items, allTags };
 });
 
 function localSlugToken(value: string): { decoded: string; encoded: string } {
@@ -391,11 +422,10 @@ export const getAdminDashboardPayload = createServerFn({ method: "GET" }).handle
     });
     if (!session) return null;
 
-    const [articles, projects, gallery, home, about, uploads] = await Promise.all([
+    const [articles, projects, gallery, about, uploads] = await Promise.all([
       readContentArticles().catch(() => []),
       readContentProjects().catch(() => []),
       readContentGallery().catch(() => []),
-      readContentHome().catch(() => normalizeHome({})),
       readContentAbout().catch(() => normalizeAbout({})),
       readUploadsSummary(),
     ]);
@@ -406,18 +436,17 @@ export const getAdminDashboardPayload = createServerFn({ method: "GET" }).handle
     const llmApiKeyPresent = Boolean(
       (envMap.get("LLM_API_KEY") ?? process.env.LLM_API_KEY ?? "").trim(),
     );
-    const agentBridgeConfigured = Boolean(readServerEnv("AGENT_BRIDGE_URL"));
+    const visitorChatConfigured = Boolean(resolvePiChatEndpoint(getAssistantAiConfig()));
 
     return buildAdminDashboardSummary({
       articles,
       projects,
       gallery,
-      home,
       about,
       llmBaseUrl,
       llmModel,
       llmApiKeyPresent,
-      agentBridgeConfigured,
+      visitorChatConfigured,
       uploads,
     });
   },

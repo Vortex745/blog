@@ -9,11 +9,17 @@ import {
   Link2Icon,
   ListIcon,
   ListOrderedIcon,
+  PenIcon,
   QuoteIcon,
-  SparklesIcon,
   TableIcon,
-} from "lucide-react";
-import { useCallback, useEffect, type ClipboardEventHandler } from "react";
+} from "@blog/ui/icons";
+import {
+  useCallback,
+  useEffect,
+  type ClipboardEventHandler,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 import {
   initMarkdownRenderers,
   refreshMarkdownRendererFor,
@@ -158,6 +164,7 @@ type AdminMarkdownToolbarProps = {
   onTogglePolish?: () => void;
   polishActive?: boolean;
   polishButtonId?: string;
+  extraActions?: ReactNode;
 };
 
 export function AdminMarkdownToolbar({
@@ -166,10 +173,11 @@ export function AdminMarkdownToolbar({
   onTogglePolish,
   polishActive = false,
   polishButtonId,
+  extraActions,
 }: AdminMarkdownToolbarProps) {
   return (
     <TooltipProvider delay={300}>
-      <Toolbar className="w-fit flex-wrap items-center gap-0.5 px-1 py-1">
+      <Toolbar className="w-fit flex-wrap items-center gap-0.5 px-1 py-0.5">
         <ToolbarGroup className="gap-0.5">
           {actions.map((action) => {
             const { label, icon: Icon } = ACTION_META[action];
@@ -194,6 +202,13 @@ export function AdminMarkdownToolbar({
           })}
         </ToolbarGroup>
 
+        {extraActions && (
+          <>
+            <ToolbarSeparator orientation="vertical" className="mx-0.5 h-4" />
+            {extraActions}
+          </>
+        )}
+
         {onTogglePolish && (
           <>
             <ToolbarSeparator orientation="vertical" className="mx-0.5 h-4" />
@@ -213,12 +228,12 @@ export function AdminMarkdownToolbar({
                       />
                     }
                   >
-                    <SparklesIcon className="size-3.5" />
-                    <span>AI 润色</span>
+                    <PenIcon className="size-3.5" />
+                    <span>润色</span>
                   </ToolbarButton>
                 }
               />
-              <TooltipPopup>使用 AI 润色当前内容</TooltipPopup>
+              <TooltipPopup>AI 润色</TooltipPopup>
             </Tooltip>
           </>
         )}
@@ -237,6 +252,8 @@ type AdminMarkdownEditorProps = {
   placeholder?: string;
   required?: boolean;
   minHeightClassName?: string;
+  editorMinHeight?: string;
+  editorMaxHeight?: string;
   onPaste?: ClipboardEventHandler<HTMLDivElement>;
 };
 
@@ -250,6 +267,8 @@ export function AdminMarkdownEditor({
   placeholder,
   required,
   minHeightClassName = "min-h-48",
+  editorMinHeight,
+  editorMaxHeight,
   onPaste,
 }: AdminMarkdownEditorProps) {
   const attachContainer = useCallback(
@@ -285,9 +304,18 @@ export function AdminMarkdownEditor({
     }
   }, [textareaRef, value]);
 
+  const editorStyle =
+    editorMinHeight || editorMaxHeight
+      ? ({
+          ...(editorMinHeight ? { "--markdown-editor-min-h": editorMinHeight } : {}),
+          ...(editorMaxHeight ? { "--markdown-editor-max-h": editorMaxHeight } : {}),
+        } as CSSProperties)
+      : undefined;
+
   return (
     <div
       ref={attachContainer}
+      style={editorStyle}
       className="markdown-renderer w-full"
       data-markdown-renderer
       onPaste={onPaste}
