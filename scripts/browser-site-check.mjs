@@ -911,6 +911,118 @@ try {
 
   await visit("/gallery", "图库页");
   await expectText("图库页", "巡检截图");
+
+  const readCaptionState = (targetPage, index = 0) =>
+    targetPage.evaluate((cardIndex) => {
+      const card = document.querySelectorAll(".gallery-card")[cardIndex];
+      const overlay = card?.querySelector('[data-slot="gallery-card-caption"]');
+      const text = card?.querySelector(".gallery-caption-text");
+      if (!overlay || !text) return null;
+      const t = getComputedStyle(text).transform;
+      return {
+        opacity: getComputedStyle(overlay).opacity,
+        translateY: t === "none" ? 0 : new DOMMatrixReadOnly(t).m42,
+      };
+    }, index);
+  const readGalleryCardRects = (targetPage) =>
+    targetPage.evaluate(() =>
+      Array.from(document.querySelectorAll(".gallery-card")).map((el) => {
+        const r = el.getBoundingClientRect();
+        return {
+          width: Number(r.width.toFixed(1)),
+          height: Number(r.height.toFixed(1)),
+          left: Number(r.left.toFixed(1)),
+          right: Number(r.right.toFixed(1)),
+          top: Number(r.top.toFixed(1)),
+          bottom: Number(r.bottom.toFixed(1)),
+        };
+      }),
+    );
+  const readGalleryMainRect = (targetPage) =>
+    targetPage.evaluate(() => {
+      const r = document.querySelector("main")?.getBoundingClientRect();
+      return r
+        ? {
+            left: Number(r.left.toFixed(1)),
+            right: Number(r.right.toFixed(1)),
+            width: Number(r.width.toFixed(1)),
+          }
+        : null;
+    });
+  const isSquareCard = (card, minWidth) =>
+    card.width >= minWidth && Math.abs(card.width - card.height) <= 2;
+
+  const desktopGalleryCards = await readGalleryCardRects(page);
+  const desktopGalleryMain = await readGalleryMainRect(page);
+  check(
+    "图库页（1280×720）：2 张卡片为 4 列 1:1 正方形网格",
+    desktopGalleryCards.length === 2 &&
+      desktopGalleryCards.every((card) => isSquareCard(card, 185) && card.width <= 230) &&
+      Math.abs(desktopGalleryCards[0].top - desktopGalleryCards[1].top) <= 2 &&
+      desktopGalleryCards[0].left < desktopGalleryCards[1].left &&
+      desktopGalleryMain !== null &&
+      Math.abs(desktopGalleryCards[0].left - desktopGalleryMain.left) <= 2,
+    JSON.stringify({ desktopGalleryMain, desktopGalleryCards }),
+  );
+
+  await page.mouse.move(10, 10);
+  await page.waitForTimeout(220);
+  const idleCaption = await readCaptionState(page);
+  await page.locator(".gallery-card").first().hover();
+  await page.waitForTimeout(320);
+  const hoverCaption = await readCaptionState(page);
+  const captionFont = await page.evaluate(async () => {
+    await document.fonts.ready;
+    const text = document.querySelector(".gallery-card .gallery-caption-text");
+    if (!text) return null;
+    const loadedFonts = Array.from(
+      new Set(
+        Array.from(document.fonts)
+          .filter((f) => f.status === "loaded")
+          .map((f) => f.family),
+      ),
+    );
+    return {
+      fontFamily: getComputedStyle(text).fontFamily,
+      loadedFonts,
+    };
+  });
+  await page.screenshot({ path: "screenshots/site-图库悬停.png" });
+  await page.mouse.move(10, 10);
+  await page.waitForTimeout(220);
+  const leaveCaption = await readCaptionState(page);
+  await page.locator('[data-slot="segmented-control-item"]').last().focus();
+  await page.keyboard.press("Tab");
+  await page.waitForTimeout(320);
+  const focusCaption = await readCaptionState(page);
+  await page.evaluate(() => {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+  });
+  await page.waitForTimeout(220);
+  check(
+    "图库页（桌面端）：默认隐藏、悬停与键盘聚焦自下而上浮现、移出收起且标题使用 OPPO Sans 4.0",
+    Boolean(
+      idleCaption &&
+      idleCaption.opacity === "0" &&
+      idleCaption.translateY > 5 &&
+      hoverCaption &&
+      hoverCaption.opacity === "1" &&
+      Math.abs(hoverCaption.translateY) <= 0.5 &&
+      captionFont &&
+      captionFont.fontFamily.includes("OPPO Sans 4.0") &&
+      captionFont.loadedFonts.some(
+        (family) => family.replace(/^["']|["']$/g, "") === "OPPO Sans 4.0",
+      ) &&
+      leaveCaption &&
+      leaveCaption.opacity === "0" &&
+      leaveCaption.translateY > 5 &&
+      focusCaption &&
+      focusCaption.opacity === "1" &&
+      Math.abs(focusCaption.translateY) <= 0.5,
+    ),
+    JSON.stringify({ idleCaption, hoverCaption, captionFont, leaveCaption, focusCaption }),
+  );
+
   const thumbTransitionDuration = await page
     .locator(".gallery-card img")
     .first()
@@ -944,6 +1056,12 @@ try {
     { timeout: 3000 },
   );
   const zoomAfterSwitch = await zoomBtn.getAttribute("aria-pressed");
+  const lightboxOpenCaptionOpacity = await page.evaluate(() => {
+    const caption = document.querySelector(
+      '.gallery-card[aria-expanded="true"] [data-slot="gallery-card-caption"]',
+    );
+    return caption ? getComputedStyle(caption).opacity : null;
+  });
   await page.screenshot({ path: "screenshots/site-图库灯箱.png" });
   await page.locator("#lightbox-close").click();
   await page.locator("#lightbox-root").waitFor({ state: "hidden" });
@@ -959,9 +1077,165 @@ try {
       thumbTransitionDuration === "0s" &&
       clipDuringZoomOut === "visible" &&
       clipAfterZoomOut === "hidden" &&
+      lightboxOpenCaptionOpacity === "0" &&
       thumbTransformAfterClose === "none",
-    `counter=${counterInitial.trim()}, zoomed=${zoomedIn}, afterSwitch=${zoomAfterSwitch}, thumbDur=${thumbTransitionDuration}, clipOut=${clipDuringZoomOut}->${clipAfterZoomOut}, closeTr=${thumbTransformAfterClose}`,
+    `counter=${counterInitial.trim()}, zoomed=${zoomedIn}, afterSwitch=${zoomAfterSwitch}, thumbDur=${thumbTransitionDuration}, clipOut=${clipDuringZoomOut}->${clipAfterZoomOut}, openCaptionOpacity=${lightboxOpenCaptionOpacity}, closeTr=${thumbTransformAfterClose}`,
   );
+
+  const seededGalleryRes = await (await api("/api/gallery")).json();
+  if (
+    !Array.isArray(seededGalleryRes?.gallery) ||
+    seededGalleryRes.gallery.length !== 2 ||
+    !seededGalleryRes.gallery[0]?.imageData
+  ) {
+    throw new Error(`unexpected seeded gallery payload: ${JSON.stringify(seededGalleryRes)}`);
+  }
+  let restoreGalleryRes = null;
+  try {
+    const singleGalleryRes = await api("/api/gallery", {
+      method: "PUT",
+      headers: { "content-type": "application/json", cookie: token },
+      body: JSON.stringify([
+        {
+          id: "shot-1",
+          title: "蒙娜丽莎超长标题测试用于验证底部悬浮名称单行省略截断不会撑破正方形卡片",
+          imageData: seededGalleryRes.gallery[0].imageData,
+        },
+      ]),
+    });
+    if (!singleGalleryRes.ok) {
+      throw new Error(`single gallery seed failed: ${singleGalleryRes.status}`);
+    }
+    await page.goto(`${base}/gallery`, { waitUntil: "networkidle" });
+    await page.locator(".gallery-card").first().waitFor({ state: "visible", timeout: 5000 });
+    const singleGalleryCards = await readGalleryCardRects(page);
+    await page.locator(".gallery-card").first().hover();
+    await page.waitForTimeout(320);
+    const singleCaptionMetrics = await page.evaluate(() => {
+      const card = document.querySelector(".gallery-card");
+      const text = card?.querySelector(".gallery-caption-text");
+      if (!card || !text) return null;
+      const cardRect = card.getBoundingClientRect();
+      return {
+        width: Number(cardRect.width.toFixed(1)),
+        textOverflow: getComputedStyle(text).textOverflow,
+        scrollWidth: text.scrollWidth,
+        clientWidth: text.clientWidth,
+      };
+    });
+    check(
+      "图库页（单图与超长标题）：保持 1:1 正方形且底部名称单行省略截断不撑破卡片",
+      singleGalleryCards.length === 1 &&
+        isSquareCard(singleGalleryCards[0], 185) &&
+        Boolean(
+          singleCaptionMetrics &&
+          singleCaptionMetrics.textOverflow === "ellipsis" &&
+          singleCaptionMetrics.clientWidth > 0 &&
+          singleCaptionMetrics.scrollWidth > singleCaptionMetrics.clientWidth &&
+          singleCaptionMetrics.clientWidth <= singleCaptionMetrics.width,
+        ),
+      JSON.stringify({ singleGalleryCards, singleCaptionMetrics }),
+    );
+    await page.screenshot({ path: "screenshots/site-图库单图.png" });
+
+    const gallery16Items = Array.from({ length: 16 }, (_, index) => {
+      const num = String(index + 1).padStart(2, "0");
+      return {
+        id: `shot-${num}`,
+        title: `巡检截图 ${num}`,
+        imageData: seededGalleryRes.gallery[0].imageData,
+      };
+    });
+    const gallery16Res = await api("/api/gallery", {
+      method: "PUT",
+      headers: { "content-type": "application/json", cookie: token },
+      body: JSON.stringify(gallery16Items),
+    });
+    if (!gallery16Res.ok) {
+      throw new Error(`16-image gallery seed failed: ${gallery16Res.status}`);
+    }
+    await page.goto(`${base}/gallery`, { waitUntil: "networkidle" });
+    await page.waitForFunction(
+      () => document.querySelectorAll(".gallery-card").length === 16,
+      undefined,
+      { timeout: 5000 },
+    );
+    await page.mouse.move(10, 10);
+    const grid16Cards = await readGalleryCardRects(page);
+    const grid16Main = await readGalleryMainRect(page);
+    const grid16Cols = new Set(grid16Cards.map((c) => Math.round(c.left))).size;
+    const grid16Rows = new Set(grid16Cards.map((c) => Math.round(c.top))).size;
+    check(
+      "图库页（16 图 4×4 桌面满宽）：4 列 4 行 1:1 正方形网格且与正文区左右齐平",
+      grid16Cards.length === 16 &&
+        grid16Cards.every((card) => isSquareCard(card, 185) && card.width <= 230) &&
+        grid16Cols === 4 &&
+        grid16Rows === 4 &&
+        grid16Main !== null &&
+        Math.abs(grid16Cards[0].left - grid16Main.left) <= 2 &&
+        Math.abs(grid16Main.right - grid16Cards[3].right) <= 2,
+      JSON.stringify({
+        count: grid16Cards.length,
+        cols: grid16Cols,
+        rows: grid16Rows,
+        firstCard: grid16Cards[0] ?? null,
+        fourthCard: grid16Cards[3] ?? null,
+        lastCard: grid16Cards[15] ?? null,
+        main: grid16Main,
+      }),
+    );
+    await page.screenshot({ path: "screenshots/site-图库4x4.png" });
+  } finally {
+    restoreGalleryRes = await api("/api/gallery", {
+      method: "PUT",
+      headers: { "content-type": "application/json", cookie: token },
+      body: JSON.stringify(seededGalleryRes.gallery),
+    });
+  }
+  if (!restoreGalleryRes?.ok) {
+    throw new Error(`restore seeded gallery failed: ${restoreGalleryRes?.status ?? "unknown"}`);
+  }
+
+  const mobileGalleryContext = await browser.newContext({
+    viewport: { width: 375, height: 812 },
+    hasTouch: true,
+    isMobile: true,
+  });
+  try {
+    const mobilePage = await mobileGalleryContext.newPage();
+    mobilePage.on("console", (message) => {
+      if (message.type() === "error") {
+        consoleErrors.push(`${mobilePage.url()} :: ${message.text()}`);
+      }
+    });
+    mobilePage.on("pageerror", (error) =>
+      pageErrors.push(`${mobilePage.url()} :: ${String(error)}`),
+    );
+    await mobilePage.goto(`${base}/gallery`, { waitUntil: "networkidle" });
+    await mobilePage.locator(".gallery-card").first().waitFor({ state: "visible", timeout: 5000 });
+    const mobileDocScrollWidth = await mobilePage.evaluate(
+      () => document.documentElement.scrollWidth,
+    );
+    const mobileGalleryCards = await readGalleryCardRects(mobilePage);
+    const mobileCaption = await readCaptionState(mobilePage);
+    check(
+      "图库页（375×812 触屏移动端）：2 列 1:1 正方形网格、无横向溢出且默认显示底部标题",
+      mobileDocScrollWidth <= 375 &&
+        mobileGalleryCards.length === 2 &&
+        mobileGalleryCards.every((card) => isSquareCard(card, 150)) &&
+        Math.abs(mobileGalleryCards[0].top - mobileGalleryCards[1].top) <= 2 &&
+        mobileGalleryCards[1].left > mobileGalleryCards[0].left &&
+        Boolean(
+          mobileCaption &&
+          mobileCaption.opacity === "1" &&
+          Math.abs(mobileCaption.translateY) <= 0.5,
+        ),
+      JSON.stringify({ mobileDocScrollWidth, mobileGalleryCards, mobileCaption }),
+    );
+    await mobilePage.screenshot({ path: "screenshots/site-图库移动端.png" });
+  } finally {
+    await mobileGalleryContext.close();
+  }
 
   await visit("/search?q=%E8%91%A1%E8%90%84", "搜索页");
   await expectText("搜索页", "葡萄种植指南");

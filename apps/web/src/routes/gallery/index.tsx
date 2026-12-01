@@ -273,9 +273,7 @@ function GalleryPage() {
         >
           <ImageViewerGallery
             id="gallery-grid"
-            className={
-              sorted.length === 1 ? "grid max-w-md grid-cols-1 gap-4" : "grid gap-4 sm:grid-cols-2"
-            }
+            className="grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4"
           >
             {sorted.map((img, idx) => {
               const title = displayTitle(img);
@@ -288,15 +286,21 @@ function GalleryPage() {
                 >
                   <ImageViewerThumbnail
                     imageId={imageId}
-                    frameClassName="aspect-[4/3] w-full border-b bg-muted/40"
+                    frameClassName="aspect-square w-full bg-muted/40"
                     imageClassName="size-full object-cover"
-                    className="gallery-card flex w-full cursor-pointer flex-col rounded-none bg-transparent text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-0"
+                    className="gallery-card flex w-full cursor-pointer flex-col rounded-none bg-transparent text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset focus-visible:ring-offset-0"
                   >
-                    <CardPanel className="w-full p-3.5">
-                      <span className="block truncate font-medium text-sm text-foreground">
-                        {title}
-                      </span>
-                    </CardPanel>
+                    <div
+                      aria-hidden="true"
+                      data-slot="gallery-card-caption"
+                      className="gallery-caption-overlay pointer-events-none absolute inset-x-0 bottom-0 flex items-end px-3 pt-7 pb-2.5"
+                    >
+                      <div className="w-full overflow-hidden">
+                        <span className="gallery-caption-text block truncate font-sans font-medium text-sm leading-snug text-white">
+                          {title}
+                        </span>
+                      </div>
+                    </div>
                   </ImageViewerThumbnail>
                 </Card>
               );
