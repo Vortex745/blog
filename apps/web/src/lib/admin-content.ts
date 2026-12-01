@@ -15,6 +15,7 @@ export type AdminProject = {
   category?: string;
   tech?: string;
   url?: string;
+  githubUrl?: string;
   description?: string;
   coverImage?: string;
   imageData?: string;

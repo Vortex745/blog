@@ -132,6 +132,18 @@ test("projects round-trip through the content store", async () => {
               description: "命令行里的 AI 助手",
               category: "工具",
               tech: "Node,CLI",
+              githubUrl: "https://github.com/owner/pi-cli",
+              url: "私有部署地址",
+              date: "2026-06-02T00:00:00.000Z",
+            },
+            {
+              id: "pi-web",
+              title: "PI 网页工作台",
+              description: "浏览器里的工作台",
+              category: "Web",
+              tech: "React",
+              url: "demo.example.com/pi",
+              date: "2026-06-01T00:00:00.000Z",
             },
           ],
         }),
@@ -141,18 +153,35 @@ test("projects round-trip through the content store", async () => {
   );
   const saved = (await write.json()) as {
     ok: boolean;
-    projects: Array<{ id: string; category: string; tech: string }>;
+    projects: Array<{
+      id: string;
+      category: string;
+      tech: string;
+      githubUrl: string;
+      url: string;
+      demoUrl: string;
+    }>;
   };
   assert.equal(saved.ok, true);
   assert.equal(saved.projects[0].id, "pi-cli");
   assert.equal(saved.projects[0].category, "工具");
   assert.equal(saved.projects[0].tech, "Node,CLI");
+  assert.equal(saved.projects[0].githubUrl, "https://github.com/owner/pi-cli");
+  assert.equal(saved.projects[0].url, "私有部署地址");
+  assert.equal(saved.projects[0].demoUrl, "私有部署地址");
+  assert.equal(saved.projects[1].githubUrl, "");
+  assert.equal(saved.projects[1].url, "demo.example.com/pi");
 
   const read = await projectsGet(context(new Request("https://example.com/api/projects")));
-  assert.equal(
-    ((await read.json()) as { projects: Array<{ title: string }> }).projects[0].title,
-    "PI 终端助手",
-  );
+  const loaded = (await read.json()) as {
+    projects: Array<{ id: string; title: string; githubUrl: string; url: string; demoUrl: string }>;
+  };
+  assert.equal(loaded.projects[0].title, "PI 终端助手");
+  assert.equal(loaded.projects[0].githubUrl, "https://github.com/owner/pi-cli");
+  assert.equal(loaded.projects[0].url, "私有部署地址");
+  assert.equal(loaded.projects[0].demoUrl, "私有部署地址");
+  assert.equal(loaded.projects[1].githubUrl, "");
+  assert.equal(loaded.projects[1].url, "demo.example.com/pi");
 });
 
 test("about content round-trip", async () => {

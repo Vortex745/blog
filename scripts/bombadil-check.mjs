@@ -173,6 +173,17 @@ async function seedContent() {
         "命令行里的 AI 助手\n\n| 模块 | 技术选型 | 说明 |\n| :--- | :--- | :--- |\n| 前端 | TypeScript, React 19, TanStack Start, Tailwind CSS | 双栏卡片 \\| 流式交互 |\n| 检索与存储 | `SQLite | Drizzle ORM`, Better Auth | 全文检索与管理后台鉴权 |\n| 观测与部署 | OpenTelemetry, Docker Compose, Caddy | 自动证书与健康检查 |",
       category: "工具",
       tech: "TypeScript,Node",
+      githubUrl: "https://github.com/zijin-studio/pi-terminal-assistant-monorepo-workspace",
+      url: "pi-terminal-assistant.zijin.online/workspace/interactive-preview/v2",
+    },
+    {
+      id: "local-hiking-ai",
+      title: "徒步路线 AI 规划师",
+      description: "基于地形与天气数据的户外徒步路线规划助手。",
+      category: "Web",
+      tech: "TypeScript,React",
+      githubUrl: "github.com/zijin-studio/hiking-ai-route-planner-agent",
+      url: "内部站点 / hiking-ai.internal.local/routes/v1/explore",
     },
   ]);
 

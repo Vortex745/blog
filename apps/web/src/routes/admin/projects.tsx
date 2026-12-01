@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import { readContentProjects } from "@blog/core";
+import { resolveProjectLink } from "@blog/core/domain-types";
 import { ADMIN_IMAGE_PLACEHOLDER } from "@blog/core/placeholder-images";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { confirmDialog, toastManager } from "@blog/ui";
@@ -106,6 +107,7 @@ const getAdminProjects = createServerFn({ method: "GET" }).handler(async () => {
       category: p.category,
       tech: p.tech,
       url: p.url,
+      githubUrl: p.githubUrl,
       description: p.description,
       coverImage: p.coverImage,
       imageData: p.imageData,
@@ -123,12 +125,16 @@ function splitProjectTags(value: string | undefined) {
 }
 
 function parseGithubUrl(url: string) {
+  const href = resolveProjectLink(url)?.href;
+  if (!href) return null;
   try {
-    const parsed = new URL(url);
-    if (parsed.hostname !== "github.com") return null;
+    const parsed = new URL(href);
+    if (parsed.hostname !== "github.com" && parsed.hostname !== "www.github.com") return null;
     const parts = parsed.pathname.split("/").filter(Boolean);
     if (parts.length < 2) return null;
-    return { owner: parts[0], repo: parts[1] };
+    const repo = parts[1].replace(/\.git$/i, "");
+    if (!repo) return null;
+    return { owner: parts[0], repo };
   } catch {
     return null;
   }
@@ -276,7 +282,7 @@ function AdminProjectsPage() {
     setCategory(p.category || "");
     techTagsField.reset(splitProjectTags(p.tech));
     urlField.reset(p.url || "");
-    githubUrlField.reset("");
+    githubUrlField.reset(p.githubUrl || "");
     descField.reset(p.description || "");
     setImageData(p.imageData || "");
     setEditorMode("edit");
@@ -342,8 +348,8 @@ function AdminProjectsPage() {
     if (descriptionWasEmpty && fallback) {
       descField.commitDiscrete(fallback);
     }
-    if (!urlField.getValue().trim() && repo.html_url) {
-      urlField.commitDiscrete(repo.html_url);
+    if (repo.html_url && repo.html_url !== githubUrlField.getValue().trim()) {
+      githubUrlField.commitDiscrete(repo.html_url);
     }
 
     const nextTags = techTagsField.getTags().slice();
@@ -428,6 +434,7 @@ function AdminProjectsPage() {
     const trimmedTitle = title.trim();
     const trimmedCategory = category.trim();
     const trimmedUrl = url.trim();
+    const trimmedGithubUrl = githubUrlField.getValue().trim();
     const trimmedDesc = description.trim();
     const tech = techTags.join(",");
 
@@ -447,14 +454,6 @@ function AdminProjectsPage() {
       tagInputRef.current?.focus();
       return;
     }
-    if (trimmedUrl) {
-      try {
-        new URL(trimmedUrl);
-      } catch {
-        toastManager.add({ title: "请输入有效的项目地址", type: "error" });
-        return;
-      }
-    }
 
     setSaving(true);
     const now = new Date().toISOString();
@@ -468,6 +467,7 @@ function AdminProjectsPage() {
         category: trimmedCategory,
         tech,
         url: trimmedUrl,
+        githubUrl: trimmedGithubUrl,
         description: trimmedDesc,
         imageData,
         id: existing.id || Date.now().toString(36),
@@ -481,6 +481,7 @@ function AdminProjectsPage() {
         category: trimmedCategory,
         tech,
         url: trimmedUrl,
+        githubUrl: trimmedGithubUrl,
         description: trimmedDesc,
         imageData,
         date: now,
@@ -610,7 +611,7 @@ function AdminProjectsPage() {
           id="project-modal"
           className={editorMode === "split" ? "max-w-5xl" : "max-w-3xl"}
         >
-          <DialogHeader className="px-5 py-3.5">
+          <DialogHeader className="px-6 py-4">
             <DialogTitle id="modal-title" className="text-lg">
               {editIndex !== null ? "编辑项目" : "添加项目"}
             </DialogTitle>
@@ -622,9 +623,9 @@ function AdminProjectsPage() {
             className="flex min-h-0 flex-1 flex-col"
             onSubmit={handleSubmit}
           >
-            <DialogPanel className="px-5 py-3">
-              <div className="flex flex-col gap-3">
-                <div className="grid gap-3 sm:grid-cols-3">
+            <DialogPanel className="px-6 py-4">
+              <div className="flex flex-col gap-4">
+                <div className="grid gap-4 sm:grid-cols-3">
                   <Field className="w-full sm:col-span-2">
                     <FieldLabel htmlFor="p-title">
                       名称 <span className="text-destructive">*</span>
@@ -662,14 +663,14 @@ function AdminProjectsPage() {
                   </Field>
                 </div>
 
-                <div className="grid gap-3 sm:grid-cols-2">
+                <div className="grid gap-4 sm:grid-cols-2">
                   <Field className="w-full">
                     <FieldLabel htmlFor="p-github">GitHub</FieldLabel>
-                    <div className="flex w-full items-center gap-1.5">
+                    <div className="flex w-full items-center gap-2">
                       <Input
                         id="p-github"
                         name="github"
-                        type="url"
+                        type="text"
                         placeholder="github.com/owner/repo"
                         {...githubUrlField.bind}
                       />
@@ -692,14 +693,14 @@ function AdminProjectsPage() {
                     <Input
                       id="p-url"
                       name="url"
-                      type="url"
-                      placeholder="https://..."
+                      type="text"
+                      placeholder="任意链接，可不填"
                       {...urlField.bind}
                     />
                   </Field>
                 </div>
 
-                <div className="grid gap-3 sm:grid-cols-2 sm:items-end">
+                <div className="grid gap-4 sm:grid-cols-2 sm:items-end">
                   <Field className="w-full">
                     <div className="flex w-full items-center justify-between gap-2">
                       <FieldLabel htmlFor="project-tag-input">
@@ -824,7 +825,7 @@ function AdminProjectsPage() {
               </div>
             </DialogPanel>
 
-            <DialogFooter className="px-5 py-3 sm:justify-between">
+            <DialogFooter className="px-6 py-3.5 sm:justify-between">
               <Button
                 type="button"
                 id="btn-preview-project"
@@ -862,6 +863,7 @@ function AdminProjectsPage() {
               cover: imageData,
               category,
               techTags,
+              githubUrl: githubUrlField.value,
               url,
               description,
               date: currentProject?.date,

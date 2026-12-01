@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { ExternalLinkIcon } from "@blog/ui/icons";
+import { buildProjectLinks, type ProjectLinkItem } from "@blog/core/domain-types";
 import { Badge } from "@blog/ui/ui/badge";
 import {
   Breadcrumb,
@@ -9,8 +9,8 @@ import {
   BreadcrumbPage,
   BreadcrumbSeparator,
 } from "@blog/ui/ui/breadcrumb";
-import { Button } from "@blog/ui/ui/button";
 import { Card, CardPanel } from "@blog/ui/ui/card";
+import { ProjectLinks } from "./ProjectLinks";
 
 export type ArticleDetailViewData = {
   title: string;
@@ -30,6 +30,8 @@ export type ProjectDetailViewData = {
   date: string;
   updatedAt?: string;
   url: string;
+  githubUrl?: string;
+  links?: ProjectLinkItem[];
   html: string;
 };
 
@@ -37,18 +39,6 @@ function formatDateZh(dateIso: string) {
   const parsed = new Date(dateIso);
   const valid = Number.isNaN(parsed.getTime()) ? new Date() : parsed;
   return valid.toLocaleDateString("zh-CN");
-}
-
-export function sanitizeHttpUrl(value: string): string {
-  const trimmed = value.trim();
-  if (!trimmed || !/^https?:\/\//i.test(trimmed)) return "";
-  try {
-    const parsed = new URL(trimmed);
-    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return "";
-    return trimmed;
-  } catch {
-    return "";
-  }
 }
 
 export function ArticleDetailView({
@@ -160,7 +150,8 @@ export function ProjectDetailView({
   preview?: boolean;
 }) {
   const showCover = Boolean(detail.cover?.trim()) && !detail.cover.includes("placeholder");
-  const safeUrl = sanitizeHttpUrl(detail.url);
+  const projectLinks =
+    detail.links ?? buildProjectLinks({ githubUrl: detail.githubUrl, url: detail.url });
 
   return (
     <Card>
@@ -191,29 +182,17 @@ export function ProjectDetailView({
           </div>
         )}
 
-        <header className="flex flex-col gap-3.5">
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <h1 className="relative pl-4 font-heading text-2xl font-semibold tracking-tight text-foreground sm:text-3xl lg:text-4xl before:absolute before:top-1.5 before:bottom-1.5 before:left-0 before:w-1 before:rounded-full before:bg-[var(--public-accent)]">
-              {detail.title || "未命名项目"}
-            </h1>
+        <header className="flex flex-col gap-4">
+          <h1 className="relative pl-4 font-heading text-2xl font-semibold tracking-tight text-foreground sm:text-3xl lg:text-4xl before:absolute before:top-1.5 before:bottom-1.5 before:left-0 before:w-1 before:rounded-full before:bg-[var(--public-accent)]">
+            {detail.title || "未命名项目"}
+          </h1>
 
-            {safeUrl && (
-              <Button
-                className="rounded-full before:rounded-full"
-                render={<a href={safeUrl} target="_blank" rel="noreferrer" />}
-              >
-                <span>访问项目</span>
-                <ExternalLinkIcon />
-              </Button>
-            )}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-            <time className="text-muted-foreground text-sm tabular-nums">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-muted-foreground text-sm md:flex-nowrap">
+            <time className="shrink-0 whitespace-nowrap tabular-nums">
               {formatDateZh(detail.date)}
             </time>
             {detail.tags.length > 0 && (
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex min-w-0 flex-wrap items-center gap-1.5 md:flex-nowrap">
                 {detail.tags.map((tag) => (
                   <Badge key={tag} variant="secondary">
                     {tag}
@@ -221,6 +200,11 @@ export function ProjectDetailView({
                 ))}
               </div>
             )}
+            <ProjectLinks
+              links={projectLinks}
+              maxWidthClassName="max-w-[5rem]"
+              textClassName="text-xs"
+            />
           </div>
         </header>
 

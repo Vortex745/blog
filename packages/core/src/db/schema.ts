@@ -25,6 +25,7 @@ export const adminProjects = sqliteTable("admin_projects", {
   category: text("category").notNull().default(""),
   tech: text("tech").notNull().default(""),
   url: text("url").notNull().default(""),
+  github_url: text("github_url").notNull().default(""),
   description: text("description").notNull().default(""),
   image_data: text("image_data").notNull().default(""),
   tags: text("tags").notNull().default("[]"),

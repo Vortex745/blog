@@ -13,6 +13,17 @@ export type DomainArticle = {
   href: string;
 };
 
+export type ProjectLinkKind = "github" | "web";
+
+export type ResolvedProjectLink = {
+  label: string;
+  href: string | null;
+};
+
+export type ProjectLinkItem = ResolvedProjectLink & {
+  kind: ProjectLinkKind;
+};
+
 export type DomainProject = {
   id: string;
   title: string;
@@ -140,6 +151,47 @@ export function normalizeDomainArticle(article: any, index: number): DomainArtic
   };
 }
 
+const DANGEROUS_SCHEME_RE = /^(?:javascript|vbscript|data):/i;
+const HTTP_URL_RE = /^https?:\/\//i;
+const BARE_HOST_URL_RE =
+  /^(?:localhost|(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,})(?::\d{1,5})?(?:[/?#][^\s]*)?$/i;
+const LOCALHOST_HOST_RE = /^localhost(?:$|[:/?#])/i;
+
+export function resolveProjectLink(raw: string | null | undefined): ResolvedProjectLink | null {
+  const trimmed = String(raw ?? "").trim();
+  if (!trimmed || DANGEROUS_SCHEME_RE.test(trimmed)) return null;
+
+  let candidate: string | null = null;
+  if (HTTP_URL_RE.test(trimmed)) {
+    candidate = trimmed;
+  } else if (BARE_HOST_URL_RE.test(trimmed)) {
+    candidate = `${LOCALHOST_HOST_RE.test(trimmed) ? "http://" : "https://"}${trimmed}`;
+  }
+
+  if (candidate) {
+    try {
+      const parsed = new URL(candidate);
+      if ((parsed.protocol === "http:" || parsed.protocol === "https:") && parsed.hostname) {
+        return { label: trimmed, href: candidate };
+      }
+    } catch {}
+  }
+
+  return { label: trimmed, href: null };
+}
+
+export function buildProjectLinks(input: {
+  githubUrl?: string | null;
+  url?: string | null;
+}): ProjectLinkItem[] {
+  const links: ProjectLinkItem[] = [];
+  const github = resolveProjectLink(input.githubUrl);
+  if (github) links.push({ kind: "github", ...github });
+  const web = resolveProjectLink(input.url);
+  if (web) links.push({ kind: "web", ...web });
+  return links;
+}
+
 export function normalizeDomainProject(project: any, index: number): DomainProject | null {
   const title = String(project.title ?? "").trim();
   const description = String(project.description ?? "").trim();
@@ -152,6 +204,8 @@ export function normalizeDomainProject(project: any, index: number): DomainProje
 
   const id = String(project.id || title || index).trim() || String(index);
   const image = imageUrl(project.imageData || project.image_data || project.coverImage);
+  const url = String(project.url ?? project.demoUrl ?? "").trim();
+  const githubUrl = String(project.githubUrl ?? project.github_url ?? "").trim();
 
   const parsedDate = project.date ? new Date(String(project.date)) : new Date();
   const date = Number.isNaN(parsedDate.getTime()) ? new Date() : parsedDate;
@@ -165,7 +219,7 @@ export function normalizeDomainProject(project: any, index: number): DomainProje
     title: title || "未命名项目",
     category,
     tech: tags.filter((tag) => tag !== category).join(","),
-    url: String(project.url ?? "").trim(),
+    url,
     description,
     coverImage: image,
     imageData: image,
@@ -173,8 +227,8 @@ export function normalizeDomainProject(project: any, index: number): DomainProje
     date,
     updatedAt,
     href: `/projects/local-${encodeURIComponent(id)}`,
-    githubUrl: "",
-    demoUrl: String(project.url ?? "").trim(),
+    githubUrl,
+    demoUrl: url,
   };
 }
 

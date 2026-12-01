@@ -1,3 +1,4 @@
+import { buildProjectLinks } from "@blog/core/domain-types";
 import { renderMarkdown, renderMarkdownDocument, stripMarkdown } from "@blog/core/markdown";
 import { MoonIcon, SunIcon } from "@blog/ui/icons";
 import { cn } from "@blog/ui/lib/utils";
@@ -9,7 +10,6 @@ import { useMemo, useState } from "react";
 import {
   ArticleDetailView,
   ProjectDetailView,
-  sanitizeHttpUrl,
   type ArticleDetailViewData,
   type ProjectDetailViewData,
 } from "../content/ContentDetailViews";
@@ -30,6 +30,7 @@ export type AdminPreviewTarget =
       cover?: string;
       category: string;
       techTags: string[];
+      githubUrl?: string;
       url: string;
       description: string;
       date?: string;
@@ -84,6 +85,7 @@ export function buildProjectPreviewData(
   const tags = [
     ...new Set([input.category, ...input.techTags].map((item) => item.trim()).filter(Boolean)),
   ];
+  const links = buildProjectLinks({ githubUrl: input.githubUrl, url: input.url });
 
   return {
     title: input.title.trim() || "未命名项目",
@@ -91,7 +93,9 @@ export function buildProjectPreviewData(
     tags,
     date: normalizeDateIso(input.date),
     updatedAt: normalizeOptionalDateIso(input.updatedAt),
-    url: sanitizeHttpUrl(input.url),
+    url: links.find((l) => l.kind === "web")?.href ?? "",
+    githubUrl: links.find((l) => l.kind === "github")?.href ?? "",
+    links,
     html,
   };
 }

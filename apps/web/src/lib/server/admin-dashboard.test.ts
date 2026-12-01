@@ -136,4 +136,45 @@ describe("buildAdminDashboardSummary", () => {
     assert.equal(summary.recentActivity[0]?.id, "gallery:g1");
     assert.equal(summary.recentActivity[1]?.id, "article:a1");
   });
+
+  test("counts projectsMissingUrl only when both url and githubUrl are empty", () => {
+    const projects = normalizeProjects([
+      {
+        id: "p-github-only",
+        title: "仅 GitHub 项目",
+        githubUrl: "https://github.com/owner/repo",
+        url: "",
+        date: "2026-11-20T08:00:00.000Z",
+      },
+      {
+        id: "p-url-only",
+        title: "仅普通链接项目",
+        githubUrl: "",
+        url: "内部站点",
+        date: "2026-11-19T08:00:00.000Z",
+      },
+      {
+        id: "p-none",
+        title: "无链接项目",
+        githubUrl: "",
+        url: "",
+        date: "2026-11-18T08:00:00.000Z",
+      },
+    ]);
+
+    const summary = buildAdminDashboardSummary({
+      articles: [],
+      projects,
+      gallery: [],
+      about: normalizeAbout({}),
+      llmBaseUrl: "",
+      llmModel: "",
+      llmApiKeyPresent: false,
+      visitorChatConfigured: false,
+      uploads: { fileCount: 0, totalBytes: 0 },
+      now: fixedNow,
+    });
+
+    assert.equal(summary.health.projectsMissingUrl, 1);
+  });
 });

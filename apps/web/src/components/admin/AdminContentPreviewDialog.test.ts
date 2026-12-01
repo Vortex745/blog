@@ -81,6 +81,10 @@ describe("buildProjectPreviewData", () => {
     assert.equal(data.cover, "/uploads/project.webp");
     assert.deepEqual(data.tags, ["Web", "React", "TanStack"]);
     assert.equal(data.url, "https://example.com/demo");
+    assert.equal(data.githubUrl, "");
+    assert.deepEqual(data.links, [
+      { kind: "web", label: "https://example.com/demo", href: "https://example.com/demo" },
+    ]);
     assert.equal(data.date, "2026-06-01T00:00:00.000Z");
     assert.match(data.html, /<div class="markdown-table-wrap"><table>/);
     assert.match(data.html, /<th>能力<\/th>/);
@@ -97,6 +101,8 @@ describe("buildProjectPreviewData", () => {
     });
     assert.equal(xss.title, "未命名项目");
     assert.equal(xss.url, "");
+    assert.equal(xss.githubUrl, "");
+    assert.deepEqual(xss.links, []);
     assert.equal(xss.html, "<p>暂无项目说明。</p>");
     assert.deepEqual(xss.tags, []);
     assert.equal(Number.isNaN(new Date(xss.date).getTime()), false);
@@ -110,6 +116,7 @@ describe("buildProjectPreviewData", () => {
       description: "说明",
     });
     assert.equal(invalid.url, "");
+    assert.deepEqual(invalid.links, [{ kind: "web", label: "https://", href: null }]);
 
     const relative = buildProjectPreviewData({
       kind: "project",
@@ -120,6 +127,7 @@ describe("buildProjectPreviewData", () => {
       description: "说明",
     });
     assert.equal(relative.url, "");
+    assert.deepEqual(relative.links, [{ kind: "web", label: "/admin/projects", href: null }]);
 
     const httpOk = buildProjectPreviewData({
       kind: "project",
@@ -130,6 +138,40 @@ describe("buildProjectPreviewData", () => {
       description: "说明",
     });
     assert.equal(httpOk.url, "http://localhost:3000/app");
+    assert.deepEqual(httpOk.links, [
+      { kind: "web", label: "http://localhost:3000/app", href: "http://localhost:3000/app" },
+    ]);
+  });
+
+  test("resolves githubUrl, normalizes bare domains, and preserves arbitrary non-URL link labels", () => {
+    const dual = buildProjectPreviewData({
+      kind: "project",
+      title: "双链接项目",
+      category: "开源",
+      techTags: ["TypeScript"],
+      githubUrl: "github.com/owner/repo",
+      url: "demo.example.com/app",
+      description: "说明",
+    });
+    assert.equal(dual.githubUrl, "https://github.com/owner/repo");
+    assert.equal(dual.url, "https://demo.example.com/app");
+    assert.deepEqual(dual.links, [
+      { kind: "github", label: "github.com/owner/repo", href: "https://github.com/owner/repo" },
+      { kind: "web", label: "demo.example.com/app", href: "https://demo.example.com/app" },
+    ]);
+
+    const plainText = buildProjectPreviewData({
+      kind: "project",
+      title: "内网项目",
+      category: "工具",
+      techTags: ["CLI"],
+      githubUrl: "javascript:alert(1)",
+      url: "内部预览地址",
+      description: "说明",
+    });
+    assert.equal(plainText.githubUrl, "");
+    assert.equal(plainText.url, "");
+    assert.deepEqual(plainText.links, [{ kind: "web", label: "内部预览地址", href: null }]);
   });
 });
 

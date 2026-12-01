@@ -314,7 +314,7 @@ export function buildAdminDashboardSummary(input: BuildAdminDashboardInput): Adm
       skillsCount: input.about.skills.length,
       articlesMissingCover: input.articles.filter((a) => !a.coverImage).length,
       articlesMissingTags: input.articles.filter((a) => a.tags.length === 0).length,
-      projectsMissingUrl: input.projects.filter((p) => !p.url).length,
+      projectsMissingUrl: input.projects.filter((p) => !p.url && !p.githubUrl).length,
       uploadsFileCount: input.uploads.fileCount,
       uploadsTotalBytes: input.uploads.totalBytes,
     },
