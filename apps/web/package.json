@@ -1,6 +1,6 @@
 {
   "name": "changye-blog",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "description": "个人博客 - TanStack Start + Tailwind CSS",
   "type": "module",
   "scripts": {

@@ -1,6 +1,6 @@
 {
   "name": "changye-blog-monorepo",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "private": true,
   "description": "个人博客 monorepo - Bun + Turborepo（apps/web TanStack Start 应用 + packages/core + packages/ui）",
   "workspaces": [
