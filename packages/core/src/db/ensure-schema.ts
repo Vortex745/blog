@@ -1,14 +1,5 @@
 import type { BlogDatabase } from "./sqlite";
 
-// Bundled idempotent schema init for content, Better Auth and visitor chat.
-// Executed at boot by
-// initializeBlogDatabase(); deliberately NOT the drizzle-kit migrator: the
-// runtime must not read a migrations folder from disk because Astro's build
-// output would not ship it. Same zero-migration rolling-upgrade semantics as
-// the inline DDL it replaces — existing databases are left untouched
-// (CREATE TABLE IF NOT EXISTS only). Keep byte-for-byte in sync with the
-// drizzle definitions in db/schema.ts.
-
 export const BLOG_SCHEMA_SQL = `
     create table if not exists admin_articles (
       id text primary key,
@@ -27,6 +18,7 @@ export const BLOG_SCHEMA_SQL = `
       category text not null default '',
       tech text not null default '',
       url text not null default '',
+      github_url text not null default '',
       description text not null default '',
       image_data text not null default '',
       tags text not null default '[]',
@@ -131,4 +123,20 @@ export const BLOG_SCHEMA_SQL = `
 
 export function ensureBlogSchema(db: BlogDatabase): void {
   db.exec(BLOG_SCHEMA_SQL);
+
+  const projectColumns = db.pragma("table_info(admin_projects)") as Array<{ name: string }>;
+  if (!projectColumns.some((column) => column.name === "github_url")) {
+    const migrateGithubUrl = db.transaction(() => {
+      db.exec("ALTER TABLE admin_projects ADD COLUMN github_url text NOT NULL DEFAULT ''");
+      db.exec(`
+        UPDATE admin_projects
+        SET github_url = url, url = ''
+        WHERE lower(trim(url)) LIKE 'https://github.com/%'
+          OR lower(trim(url)) LIKE 'http://github.com/%'
+          OR lower(trim(url)) LIKE 'https://www.github.com/%'
+          OR lower(trim(url)) LIKE 'http://www.github.com/%'
+      `);
+    });
+    migrateGithubUrl();
+  }
 }

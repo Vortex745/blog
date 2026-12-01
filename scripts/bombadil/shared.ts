@@ -25,6 +25,9 @@ export function collectClickTargets(
 
   for (const el of Array.from(elements)) {
     if (excludeFn?.(el)) continue;
+    if ((el as HTMLButtonElement).disabled || el.getAttribute("aria-disabled") === "true") {
+      continue;
+    }
     const style = window.getComputedStyle(el);
     if (
       style.display === "none" ||

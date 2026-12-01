@@ -2,10 +2,12 @@ import { test } from "vitest";
 import assert from "node:assert/strict";
 
 import {
+  buildProjectLinks,
   normalizeDomainAbout,
   normalizeDomainArticle,
   normalizeDomainGallery,
   normalizeDomainProject,
+  resolveProjectLink,
   splitTags,
 } from "./domain-types";
 
@@ -111,4 +113,133 @@ test("splitTags and normalizeDomainAbout treat empty JSON array strings as empty
   const about = normalizeDomainAbout({ philosophy: "[]", skills: "[]" }, { avatar: "/a.png" });
   assert.deepEqual(about.philosophy, []);
   assert.deepEqual(about.skills, []);
+});
+
+test("normalizeDomainProject preserves githubUrl and arbitrary url", () => {
+  const bareDomainProject = normalizeDomainProject(
+    {
+      id: "p-bare",
+      title: "Bare Domain Project",
+      githubUrl: "  https://github.com/owner/repo  ",
+      url: "  demo.example.com/path  ",
+    },
+    0,
+  );
+  assert.equal(bareDomainProject?.githubUrl, "https://github.com/owner/repo");
+  assert.equal(bareDomainProject?.url, "demo.example.com/path");
+  assert.equal(bareDomainProject?.demoUrl, "demo.example.com/path");
+
+  const arbitraryProject = normalizeDomainProject(
+    {
+      id: "p-text",
+      title: "Internal Project",
+      github_url: "github.com/owner/internal",
+      url: "内部站点",
+    },
+    1,
+  );
+  assert.equal(arbitraryProject?.githubUrl, "github.com/owner/internal");
+  assert.equal(arbitraryProject?.url, "内部站点");
+  assert.equal(arbitraryProject?.demoUrl, "内部站点");
+
+  const demoFallbackProject = normalizeDomainProject(
+    {
+      id: "p-demo",
+      title: "Demo Fallback",
+      demoUrl: "https://demo.example.com",
+    },
+    2,
+  );
+  assert.equal(demoFallbackProject?.url, "https://demo.example.com");
+  assert.equal(demoFallbackProject?.demoUrl, "https://demo.example.com");
+  assert.equal(demoFallbackProject?.githubUrl, "");
+});
+
+test("resolveProjectLink classifies http URLs, bare domains, non-URL labels, and unsafe schemes", () => {
+  assert.equal(resolveProjectLink(""), null);
+  assert.equal(resolveProjectLink("   "), null);
+  assert.equal(resolveProjectLink(null), null);
+  assert.equal(resolveProjectLink(undefined), null);
+
+  assert.deepEqual(resolveProjectLink("https://example.com/demo"), {
+    label: "https://example.com/demo",
+    href: "https://example.com/demo",
+  });
+  assert.deepEqual(resolveProjectLink("http://localhost:3000/app"), {
+    label: "http://localhost:3000/app",
+    href: "http://localhost:3000/app",
+  });
+  assert.deepEqual(resolveProjectLink("demo.example.com/path"), {
+    label: "demo.example.com/path",
+    href: "https://demo.example.com/path",
+  });
+  assert.deepEqual(resolveProjectLink("localhost:3000/app"), {
+    label: "localhost:3000/app",
+    href: "http://localhost:3000/app",
+  });
+  assert.deepEqual(resolveProjectLink("github.com/owner/repo"), {
+    label: "github.com/owner/repo",
+    href: "https://github.com/owner/repo",
+  });
+  assert.deepEqual(resolveProjectLink("内部站点"), {
+    label: "内部站点",
+    href: null,
+  });
+  assert.deepEqual(resolveProjectLink("https://"), {
+    label: "https://",
+    href: null,
+  });
+  assert.deepEqual(resolveProjectLink("/admin/projects"), {
+    label: "/admin/projects",
+    href: null,
+  });
+  assert.deepEqual(resolveProjectLink("mailto:dev@example.com"), {
+    label: "mailto:dev@example.com",
+    href: null,
+  });
+  assert.deepEqual(resolveProjectLink("ssh://git@github.com/owner/repo"), {
+    label: "ssh://git@github.com/owner/repo",
+    href: null,
+  });
+
+  assert.equal(resolveProjectLink("javascript:alert(1)"), null);
+  assert.equal(resolveProjectLink("data:text/html,hi"), null);
+  assert.equal(resolveProjectLink("vbscript:msgbox(1)"), null);
+});
+
+test("buildProjectLinks emits github before web and omits empty or unsafe links", () => {
+  assert.deepEqual(
+    buildProjectLinks({
+      githubUrl: "github.com/owner/repo",
+      url: "内部站点",
+    }),
+    [
+      {
+        kind: "github",
+        label: "github.com/owner/repo",
+        href: "https://github.com/owner/repo",
+      },
+      {
+        kind: "web",
+        label: "内部站点",
+        href: null,
+      },
+    ],
+  );
+
+  assert.deepEqual(
+    buildProjectLinks({
+      githubUrl: "javascript:alert(1)",
+      url: "demo.example.com/path",
+    }),
+    [
+      {
+        kind: "web",
+        label: "demo.example.com/path",
+        href: "https://demo.example.com/path",
+      },
+    ],
+  );
+
+  assert.deepEqual(buildProjectLinks({ githubUrl: "   ", url: "" }), []);
 });

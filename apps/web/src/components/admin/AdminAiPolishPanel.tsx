@@ -5,6 +5,7 @@ import { Input } from "@blog/ui/ui/input";
 import { ToggleGroup, ToggleGroupItem } from "@blog/ui/ui/toggle-group";
 import { PenIcon } from "@blog/ui/icons";
 import { useState } from "react";
+import { useUndoableText } from "../../lib/admin-undo";
 import { ensureLlmSettings, runAiPolish } from "../../scripts/admin-ai-polish";
 
 export type PolishPresetItem = {
@@ -48,10 +49,21 @@ export function AdminAiPolishPanel({
   ids,
 }: AdminAiPolishPanelProps) {
   const [selectedPreset, setSelectedPreset] = useState(presets[0]?.key ?? "polite");
-  const [customPrompt, setCustomPrompt] = useState("");
+  const customPromptField = useUndoableText("");
+  const customPrompt = customPromptField.value;
   const [phase, setPhase] = useState<PolishPhase>({ kind: "idle" });
+  const [wasOpen, setWasOpen] = useState(open);
+
+  if (wasOpen !== open) {
+    setWasOpen(open);
+    if (!open) {
+      customPromptField.reset("");
+      setPhase({ kind: "idle" });
+    }
+  }
 
   function resetAndClose() {
+    customPromptField.reset("");
     setPhase({ kind: "idle" });
     onOpenChange(false);
   }
@@ -150,8 +162,7 @@ export function AdminAiPolishPanel({
             size="sm"
             type="text"
             placeholder={customPlaceholder}
-            value={customPrompt}
-            onChange={(event) => setCustomPrompt(event.target.value)}
+            {...customPromptField.bind}
           />
 
           {phase.kind !== "idle" && (

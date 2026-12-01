@@ -357,6 +357,7 @@ export type ProjectDetailPayload = {
   date: string;
   updatedAt?: string;
   url: string;
+  githubUrl: string;
   html: string;
   related: Array<{ title: string; description: string; href: string }>;
 };
@@ -390,6 +391,7 @@ export const getProjectDetail = createServerFn({ method: "GET" })
       date: project.date.toISOString(),
       updatedAt: project.updatedAt?.toISOString(),
       url: project.url || "",
+      githubUrl: project.githubUrl || "",
       html,
       related,
     };

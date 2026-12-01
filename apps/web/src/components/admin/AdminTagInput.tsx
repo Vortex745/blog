@@ -1,12 +1,12 @@
 import { toastManager } from "@blog/ui";
 import { Badge } from "@blog/ui/ui/badge";
 import { XIcon } from "@blog/ui/icons";
-import { useState, type RefObject } from "react";
+import { useRef, type KeyboardEvent, type RefObject } from "react";
+import type { UndoableTagsController } from "../../lib/admin-undo";
 
 type AdminTagInputProps = {
   id: string;
-  tags: string[];
-  onChange: (next: string[]) => void;
+  controller: UndoableTagsController;
   max: number;
   requireHash?: boolean;
   prefixHashOnBadge?: boolean;
@@ -18,8 +18,7 @@ type AdminTagInputProps = {
 
 export function AdminTagInput({
   id,
-  tags,
-  onChange,
+  controller,
   max,
   requireHash = false,
   prefixHashOnBadge = false,
@@ -28,7 +27,9 @@ export function AdminTagInput({
   inputRef,
   onError,
 }: AdminTagInputProps) {
-  const [draft, setDraft] = useState("");
+  const internalInputRef = useRef<HTMLInputElement | null>(null);
+  const resolvedInputRef = inputRef ?? internalInputRef;
+  const { tags, draft } = controller;
   const atLimit = tags.length >= max;
 
   function reportError(message: string) {
@@ -59,23 +60,35 @@ export function AdminTagInput({
       return;
     }
 
-    onChange([...tags, normalized]);
-    setDraft("");
+    controller.commitTags([...tags, normalized], "");
   }
 
-  function handleKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
+  function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    controller.handleKeyDown(event);
+    if (event.defaultPrevented) return;
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+
     if (event.key === "Enter") {
       event.preventDefault();
-      commitTag();
+      if (!atLimit) commitTag();
       return;
     }
-    if (event.key === "Backspace" && !draft && tags.length > 0) {
-      onChange(tags.slice(0, -1));
+    if (event.key === "Backspace") {
+      if (atLimit && draft) {
+        event.preventDefault();
+        controller.commitTags(tags, "");
+        return;
+      }
+      if (!draft && tags.length > 0) {
+        event.preventDefault();
+        controller.commitTags(tags.slice(0, -1), "");
+      }
     }
   }
 
   function removeAt(index: number) {
-    onChange(tags.filter((_, i) => i !== index));
+    resolvedInputRef.current?.focus();
+    controller.commitTags(tags.filter((_, i) => i !== index));
   }
 
   return (
@@ -86,6 +99,7 @@ export function AdminTagInput({
           <button
             type="button"
             aria-label={`移除 ${tag}`}
+            onMouseDown={(event) => event.preventDefault()}
             onClick={() => removeAt(index)}
             className="inline-flex size-3.5 items-center justify-center rounded-xs text-muted-foreground hover:bg-accent hover:text-foreground"
           >
@@ -94,15 +108,19 @@ export function AdminTagInput({
         </Badge>
       ))}
       <input
-        ref={inputRef}
+        ref={resolvedInputRef}
         id={id}
         type="text"
         value={draft}
-        disabled={atLimit}
+        readOnly={atLimit}
+        aria-readonly={atLimit || undefined}
         placeholder={atLimit ? maxPlaceholder : placeholder}
-        onChange={(event) => setDraft(event.target.value)}
+        onChange={(event) => {
+          if (atLimit) return;
+          controller.onDraftChange(event);
+        }}
         onKeyDown={handleKeyDown}
-        className="min-w-36 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground/72 disabled:cursor-not-allowed disabled:opacity-64"
+        className="min-w-36 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground/72 read-only:cursor-not-allowed read-only:opacity-64"
       />
     </div>
   );

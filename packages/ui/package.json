@@ -1,6 +1,6 @@
 {
   "name": "@blog/ui",
-  "version": "0.0.1",
+  "version": "0.3.2",
   "description": "共享 React UI 组件（基于 coss ui / Base UI）",
   "type": "module",
   "main": "./src/index.ts",

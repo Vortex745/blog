@@ -12,12 +12,25 @@
  */
 import { spawn } from "node:child_process";
 import { mkdirSync } from "node:fs";
+import net from "node:net";
 import { resolve } from "node:path";
 import { chromium } from "playwright";
 import { createBrowserFixtureDirectory, startMockOpenAi } from "./mock-openai-sse.mjs";
 
-// 4601 fell into this machine's Hyper-V excluded range (4511-4610); 4620 sits in the open 4611-4710 band.
-const PORT = 4620;
+function getFreePort() {
+  return new Promise((done, reject) => {
+    const srv = net.createServer();
+    srv.unref();
+    srv.on("error", reject);
+    srv.listen(0, "127.0.0.1", () => {
+      const addr = srv.address();
+      const port = typeof addr === "object" && addr ? addr.port : 0;
+      srv.close(() => done(port));
+    });
+  });
+}
+
+const PORT = await getFreePort();
 const markdownArticleHref = "/articles/local-grape?from=chat#article-content";
 const markdownDeltas = [
   "### 种植要点\n\n**阳光",
@@ -91,6 +104,23 @@ async function api(path, options = {}) {
   return fetch(`${base}${path}`, options);
 }
 
+const SEEDED_PI_GITHUB_URL =
+  "https://github.com/zijin-studio/pi-terminal-assistant-monorepo-workspace";
+const SEEDED_PI_WEB_LABEL = "pi-terminal-assistant.zijin.online/workspace/interactive-preview/v2";
+const SEEDED_PI_WEB_HREF = `https://${SEEDED_PI_WEB_LABEL}`;
+const SEEDED_PROJECTS = [
+  {
+    id: "pi-cli",
+    title: "PI 终端助手",
+    description:
+      "命令行里的 AI 助手\n\n| 模块 | 技术选型 | 运行环境 | 观测指标 |\n| :--- | :--- | :---: | ---: |\n| 前端 | TypeScript, React 19, TanStack Start, Tailwind CSS | Browser | 100% |\n| 后端与编排 | Node.js, `SQLite | Drizzle ORM`, Better Auth | Server | 200ms |\n| 文档解析 | WeKnora DocReader, PyMuPDF, MarkItDown, 火山引擎 OCR | Worker | 99.9% |",
+    category: "工具",
+    tech: "Node",
+    githubUrl: SEEDED_PI_GITHUB_URL,
+    url: SEEDED_PI_WEB_LABEL,
+  },
+];
+
 async function seedContent() {
   const login = await api("/api/auth/sign-in/username", {
     method: "POST",
@@ -125,15 +155,7 @@ async function seedContent() {
       content: "手冲咖啡需要现磨咖啡豆，水温控制在九十度左右。",
     },
   ]);
-  await put("/api/projects", [
-    {
-      id: "pi-cli",
-      title: "PI 终端助手",
-      description: "命令行里的 AI 助手",
-      category: "工具",
-      tech: "Node",
-    },
-  ]);
+  await put("/api/projects", SEEDED_PROJECTS);
   await put("/api/about", {
     about: { name: "巡检站长", bio: "这是一段用于全站巡检的关于页介绍。" },
   });
@@ -198,6 +220,171 @@ function panelOverlapsDock(metrics) {
     metrics.dock &&
     metrics.panel.left < metrics.dock.right &&
     metrics.panel.bottom > metrics.dock.top,
+  );
+}
+
+async function inspectHomeProjectCard(page, projectTitle) {
+  return page.evaluate((title) => {
+    const cards = Array.from(
+      document.querySelectorAll('section[aria-label="内容列表"] [data-slot="card"]'),
+    );
+    const projectCards = cards.filter((card) =>
+      Boolean(card.querySelector('a[href^="/projects/"]')),
+    );
+    const hasLegacyDemoLink = projectCards.some((card) =>
+      Array.from(card.querySelectorAll("a, [data-project-link]")).some(
+        (el) => (el.textContent || "").trim() === "演示",
+      ),
+    );
+    const hasDangerousHref = Array.from(document.querySelectorAll("[data-project-link]")).some(
+      (el) => {
+        if (el.tagName !== "A") return false;
+        const href = (el.getAttribute("href") || "").trim().toLowerCase();
+        return (
+          href.startsWith("javascript:") || href.startsWith("vbscript:") || href.startsWith("data:")
+        );
+      },
+    );
+    const card = projectCards.find(
+      (item) => (item.querySelector('a[href^="/projects/"]')?.textContent || "").trim() === title,
+    );
+    if (!card) {
+      return {
+        found: false,
+        hasLegacyDemoLink,
+        hasDangerousHref,
+        docOverflow: document.documentElement.scrollWidth > window.innerWidth,
+      };
+    }
+
+    const cardRect = card.getBoundingClientRect();
+    const inspectLink = (kind) => {
+      const el = card.querySelector(`[data-project-link="${kind}"]`);
+      if (!el) return null;
+      const span = el.querySelector(".truncate");
+      const rect = el.getBoundingClientRect();
+      const spanRect = span?.getBoundingClientRect() ?? null;
+      const textOverflow = span ? getComputedStyle(span).textOverflow : "";
+      const scrollWidth = span ? span.scrollWidth : 0;
+      const clientWidth = span ? span.clientWidth : 0;
+      const rawSpanHeight = spanRect ? spanRect.height : 0;
+      const truncated = Boolean(span && scrollWidth > clientWidth);
+      return {
+        tagName: el.tagName,
+        href: el.getAttribute("href"),
+        target: el.getAttribute("target"),
+        hasSvg: Boolean(el.querySelector("svg")),
+        text: (span?.textContent || el.textContent || "").trim(),
+        textOverflow,
+        scrollWidth,
+        clientWidth,
+        top: Number(rect.top.toFixed(1)),
+        height: Number(rect.height.toFixed(1)),
+        spanHeight: Number(rawSpanHeight.toFixed(1)),
+        truncated,
+        compactSingleLine: Boolean(
+          span &&
+          clientWidth > 0 &&
+          clientWidth <= 90 &&
+          rawSpanHeight > 0 &&
+          rawSpanHeight <= 24 &&
+          textOverflow === "ellipsis" &&
+          truncated === true,
+        ),
+        withinCard: rect.right <= cardRect.right + 1,
+        withinViewport: rect.right <= window.innerWidth + 1,
+      };
+    };
+
+    const githubEl = card.querySelector('[data-project-link="github"]');
+    const webEl = card.querySelector('[data-project-link="web"]');
+    const metaRow = githubEl?.parentElement ?? webEl?.parentElement ?? null;
+    const tagLinks = metaRow ? Array.from(metaRow.querySelectorAll('a[href*="tag="]')) : [];
+    const lastTagLink = tagLinks.at(-1) ?? null;
+    const tagsEl =
+      metaRow && lastTagLink
+        ? (Array.from(metaRow.children).find((child) => child.contains(lastTagLink)) ?? lastTagLink)
+        : null;
+    const tagsRect = tagsEl?.getBoundingClientRect() ?? null;
+    const githubRect = githubEl?.getBoundingClientRect() ?? null;
+    const webRect = webEl?.getBoundingClientRect() ?? null;
+    const github = inspectLink("github");
+    const web = inspectLink("web");
+    const presentLinks = [github, web].filter(Boolean);
+    const githubSameRowAsTags = Boolean(
+      githubRect && tagsRect && Math.abs(githubRect.top - tagsRect.top) <= 6,
+    );
+    const webSameRowAsGithub = Boolean(
+      webRect && githubRect && Math.abs(webRect.top - githubRect.top) <= 6,
+    );
+    const compactSingleLine =
+      presentLinks.length > 0 && presentLinks.every((link) => link.compactSingleLine);
+
+    return {
+      found: true,
+      linkCount: card.querySelectorAll("[data-project-link]").length,
+      hasLegacyDemoLink,
+      hasDangerousHref,
+      docOverflow: document.documentElement.scrollWidth > window.innerWidth,
+      bothInSameMetaRow: Boolean(
+        metaRow && githubEl?.parentElement === metaRow && webEl?.parentElement === metaRow,
+      ),
+      githubAfterTags: Boolean(
+        lastTagLink &&
+        githubEl &&
+        (lastTagLink.compareDocumentPosition(githubEl) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
+      ),
+      webAfterGithub: Boolean(
+        githubEl &&
+        webEl &&
+        (githubEl.compareDocumentPosition(webEl) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
+      ),
+      tags: tagsRect
+        ? {
+            top: Number(tagsRect.top.toFixed(1)),
+            height: Number(tagsRect.height.toFixed(1)),
+          }
+        : null,
+      githubSameRowAsTags,
+      webSameRowAsGithub,
+      compactSingleLine,
+      github,
+      web,
+    };
+  }, projectTitle);
+}
+
+function isSeededPiProjectCardValid(metrics, { requireSingleRowWithTags = true } = {}) {
+  return Boolean(
+    metrics.found &&
+    !metrics.hasLegacyDemoLink &&
+    !metrics.hasDangerousHref &&
+    !metrics.docOverflow &&
+    metrics.bothInSameMetaRow &&
+    metrics.githubAfterTags &&
+    metrics.webAfterGithub &&
+    metrics.compactSingleLine &&
+    metrics.webSameRowAsGithub &&
+    (!requireSingleRowWithTags || metrics.githubSameRowAsTags) &&
+    metrics.github &&
+    metrics.github.tagName === "A" &&
+    metrics.github.href === SEEDED_PI_GITHUB_URL &&
+    metrics.github.target === "_blank" &&
+    metrics.github.hasSvg &&
+    metrics.github.textOverflow === "ellipsis" &&
+    metrics.github.truncated &&
+    metrics.github.withinCard &&
+    metrics.github.withinViewport &&
+    metrics.web &&
+    metrics.web.tagName === "A" &&
+    metrics.web.href === SEEDED_PI_WEB_HREF &&
+    metrics.web.target === "_blank" &&
+    metrics.web.hasSvg &&
+    metrics.web.text === SEEDED_PI_WEB_LABEL &&
+    metrics.web.textOverflow === "ellipsis" &&
+    metrics.web.truncated &&
+    metrics.web.withinCard &&
+    metrics.web.withinViewport,
   );
 }
 
@@ -412,6 +599,50 @@ try {
   const footerCount = await page.locator("footer").count();
   check("首页：无底部 footer 横条", footerCount === 0, `footer count=${footerCount}`);
 
+  const homeProjectDesktopLight = await inspectHomeProjectCard(page, "PI 终端助手");
+  check(
+    "首页（1280×720 浅色）：项目双链接与标签同行、紧凑单行省略截断且无旧「演示」文案",
+    isSeededPiProjectCardValid(homeProjectDesktopLight),
+    JSON.stringify(homeProjectDesktopLight),
+  );
+  await page.screenshot({ path: "screenshots/site-首页项目链接桌面.png" });
+
+  await page.click("#theme-toggle");
+  await page.waitForFunction(
+    () =>
+      document.documentElement.classList.contains("dark") &&
+      !document.documentElement.dataset.beuiVt,
+    { timeout: 3000 },
+  );
+  await page.mouse.move(10, 10);
+  const homeProjectDesktopDark = await inspectHomeProjectCard(page, "PI 终端助手");
+  check(
+    "首页（1280×720 深色）：项目双链接与标签同行、紧凑单行截断正常且无溢出",
+    isSeededPiProjectCardValid(homeProjectDesktopDark),
+    JSON.stringify(homeProjectDesktopDark),
+  );
+  await page.screenshot({ path: "screenshots/site-首页项目链接深色.png" });
+  await page.click("#theme-toggle");
+  await page.waitForFunction(
+    () =>
+      !document.documentElement.classList.contains("dark") &&
+      !document.documentElement.dataset.beuiVt,
+    { timeout: 3000 },
+  );
+  await page.mouse.move(10, 10);
+
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => done())));
+  const homeProjectMobile = await inspectHomeProjectCard(page, "PI 终端助手");
+  check(
+    "首页（375×812 移动端）：项目双链接同行紧凑单行截断且不撑破卡片与视口",
+    isSeededPiProjectCardValid(homeProjectMobile, { requireSingleRowWithTags: false }),
+    JSON.stringify(homeProjectMobile),
+  );
+  await page.screenshot({ path: "screenshots/site-首页项目链接移动端.png" });
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => done())));
+
   // Client-side filter & navigation downward fly-in transition check
   await page.locator('#home-type-filters button[data-filter="article"]').click();
   await page.waitForURL((url) => url.searchParams.get("type") === "article", { timeout: 5000 });
@@ -512,6 +743,165 @@ try {
   await expectText("项目列表", "PI 终端助手");
 
   await visit("/projects/local-pi-cli", "项目详情");
+  const publicTableCheck = await page.evaluate(() => {
+    const wrap = document.querySelector("article .markdown-table-wrap");
+    const headers = Array.from(wrap?.querySelectorAll("thead th") ?? []).map((el) =>
+      (el.textContent || "").trim(),
+    );
+    const rows = wrap?.querySelectorAll("tbody tr").length ?? 0;
+    const inlineCodeInCell = wrap?.querySelector("tbody td code")?.textContent?.trim() ?? "";
+    const rightAlign = wrap?.querySelector("thead th:last-child")?.getAttribute("style") ?? "";
+    return {
+      hasWrap: wrap !== null,
+      overflowX: wrap ? getComputedStyle(wrap).overflowX : "",
+      headers,
+      rows,
+      inlineCodeInCell,
+      rightAlign,
+    };
+  });
+  check(
+    "项目详情：前台渲染 Markdown 表格且支持对齐、行内代码管道与横滑容器",
+    publicTableCheck.hasWrap &&
+      publicTableCheck.overflowX === "auto" &&
+      JSON.stringify(publicTableCheck.headers) ===
+        JSON.stringify(["模块", "技术选型", "运行环境", "观测指标"]) &&
+      publicTableCheck.rows === 3 &&
+      publicTableCheck.inlineCodeInCell === "SQLite | Drizzle ORM" &&
+      publicTableCheck.rightAlign.includes("text-align:right"),
+    JSON.stringify(publicTableCheck),
+  );
+  const projectDetailLinks = await page.evaluate(() => {
+    const header = document.querySelector("main header");
+    const githubEl = header?.querySelector('[data-project-link="github"]') ?? null;
+    const webEl = header?.querySelector('[data-project-link="web"]') ?? null;
+    const metaRow = githubEl?.parentElement ?? webEl?.parentElement ?? null;
+    const badges = metaRow ? Array.from(metaRow.querySelectorAll('[data-slot="badge"]')) : [];
+    const lastBadge = badges.at(-1) ?? null;
+    const tagsEl =
+      metaRow && lastBadge
+        ? (Array.from(metaRow.children).find((child) => child.contains(lastBadge)) ?? lastBadge)
+        : null;
+    const tagsRect = tagsEl?.getBoundingClientRect() ?? null;
+    const githubRect = githubEl?.getBoundingClientRect() ?? null;
+    const webRect = webEl?.getBoundingClientRect() ?? null;
+    const inspect = (el) => {
+      if (!el) return null;
+      const span = el.querySelector(".truncate");
+      const rect = el.getBoundingClientRect();
+      const spanRect = span?.getBoundingClientRect() ?? null;
+      const textOverflow = span ? getComputedStyle(span).textOverflow : "";
+      const scrollWidth = span ? span.scrollWidth : 0;
+      const clientWidth = span ? span.clientWidth : 0;
+      const rawSpanHeight = spanRect ? spanRect.height : 0;
+      const truncated = Boolean(span && scrollWidth > clientWidth);
+      return {
+        tagName: el.tagName,
+        href: el.getAttribute("href"),
+        target: el.getAttribute("target"),
+        hasSvg: Boolean(el.querySelector("svg")),
+        text: (span?.textContent || el.textContent || "").trim(),
+        textOverflow,
+        scrollWidth,
+        clientWidth,
+        top: Number(rect.top.toFixed(1)),
+        height: Number(rect.height.toFixed(1)),
+        spanHeight: Number(rawSpanHeight.toFixed(1)),
+        truncated,
+        compactSingleLine: Boolean(
+          span &&
+          clientWidth > 0 &&
+          clientWidth <= 90 &&
+          rawSpanHeight > 0 &&
+          rawSpanHeight <= 24 &&
+          textOverflow === "ellipsis" &&
+          truncated === true,
+        ),
+        withinViewport: rect.right <= window.innerWidth + 1,
+      };
+    };
+    const github = inspect(githubEl);
+    const web = inspect(webEl);
+    const presentLinks = [github, web].filter(Boolean);
+    return {
+      sameMetaRow: Boolean(
+        metaRow && githubEl?.parentElement === metaRow && webEl?.parentElement === metaRow,
+      ),
+      githubAfterTags: Boolean(
+        lastBadge &&
+        githubEl &&
+        (lastBadge.compareDocumentPosition(githubEl) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
+      ),
+      webAfterGithub: Boolean(
+        githubEl &&
+        webEl &&
+        (githubEl.compareDocumentPosition(webEl) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
+      ),
+      tags: tagsRect
+        ? {
+            top: Number(tagsRect.top.toFixed(1)),
+            height: Number(tagsRect.height.toFixed(1)),
+          }
+        : null,
+      githubSameRowAsTags: Boolean(
+        githubRect && tagsRect && Math.abs(githubRect.top - tagsRect.top) <= 8,
+      ),
+      webSameRowAsGithub: Boolean(
+        webRect && githubRect && Math.abs(webRect.top - githubRect.top) <= 6,
+      ),
+      compactSingleLine:
+        presentLinks.length > 0 && presentLinks.every((link) => link.compactSingleLine),
+      github,
+      web,
+    };
+  });
+  check(
+    "项目详情：GitHub 与网站双链接与标签同行、紧凑单行且带图标与省略号截断",
+    projectDetailLinks.sameMetaRow &&
+      projectDetailLinks.githubAfterTags &&
+      projectDetailLinks.webAfterGithub &&
+      projectDetailLinks.githubSameRowAsTags &&
+      projectDetailLinks.webSameRowAsGithub &&
+      projectDetailLinks.compactSingleLine &&
+      projectDetailLinks.github?.tagName === "A" &&
+      projectDetailLinks.github?.href === SEEDED_PI_GITHUB_URL &&
+      projectDetailLinks.github?.target === "_blank" &&
+      projectDetailLinks.github?.hasSvg &&
+      projectDetailLinks.github?.textOverflow === "ellipsis" &&
+      projectDetailLinks.github?.truncated &&
+      projectDetailLinks.github?.clientWidth <= 90 &&
+      projectDetailLinks.github?.spanHeight <= 24 &&
+      projectDetailLinks.github?.withinViewport &&
+      projectDetailLinks.web?.tagName === "A" &&
+      projectDetailLinks.web?.href === SEEDED_PI_WEB_HREF &&
+      projectDetailLinks.web?.target === "_blank" &&
+      projectDetailLinks.web?.hasSvg &&
+      projectDetailLinks.web?.text === SEEDED_PI_WEB_LABEL &&
+      projectDetailLinks.web?.textOverflow === "ellipsis" &&
+      projectDetailLinks.web?.truncated &&
+      projectDetailLinks.web?.clientWidth <= 90 &&
+      projectDetailLinks.web?.spanHeight <= 24 &&
+      projectDetailLinks.web?.withinViewport,
+    JSON.stringify(projectDetailLinks),
+  );
+  await page.setViewportSize({ width: 375, height: 812 });
+  const mobileTableCheck = await page.evaluate(() => {
+    const wrap = document.querySelector("article .markdown-table-wrap");
+    return {
+      docScrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+      wrapClientWidth: wrap ? wrap.clientWidth : 0,
+      wrapScrollWidth: wrap ? wrap.scrollWidth : 0,
+    };
+  });
+  check(
+    "项目详情（375×812）：宽表格内部横滑不撑破页面",
+    mobileTableCheck.docScrollWidth <= mobileTableCheck.innerWidth &&
+      mobileTableCheck.wrapScrollWidth > mobileTableCheck.wrapClientWidth,
+    JSON.stringify(mobileTableCheck),
+  );
+  await page.screenshot({ path: "screenshots/site-项目详情移动端宽表.png" });
+  await page.setViewportSize({ width: 1280, height: 720 });
 
   await visit("/about", "关于页");
   await expectText("关于页", "全站巡检的关于页介绍");
@@ -709,6 +1099,24 @@ try {
 
   await visit("/admin/projects", "后台项目管理");
   await expectText("后台项目管理", "PI 终端助手");
+  const projectPublicLink = await page.evaluate(() => {
+    const link = document.querySelector('#project-list [data-action="view-public"]');
+    return link
+      ? {
+          href: link.getAttribute("href") ?? "",
+          target: link.getAttribute("target") ?? "",
+        }
+      : null;
+  });
+  check(
+    "后台项目管理：已保存列表行提供前台页面外链",
+    Boolean(
+      projectPublicLink &&
+      projectPublicLink.href.startsWith("/projects/local-") &&
+      projectPublicLink.target === "_blank",
+    ),
+    JSON.stringify(projectPublicLink),
+  );
   await page.click("#btn-add");
   await page.locator("#project-modal[data-open]").waitFor({ state: "visible" });
   await page.waitForFunction(
@@ -716,11 +1124,410 @@ try {
     { timeout: 3000 },
   );
   check("coss ui：后台项目弹窗打开", true);
+  await page.locator("#project-modal #btn-toggle-content-image").click();
+  await page.locator("#project-modal #paste-area").waitFor({ state: "visible", timeout: 3000 });
+  await page.locator("#project-modal #btn-toggle-content-image").click();
+  await page.locator('#project-modal [data-action="table"]').click();
+  await page.getByRole("button", { name: "插入 3 × 2 表格" }).click();
+  const insertedTableMd = await page.locator("#p-desc").inputValue();
+  await page.fill(
+    "#p-desc",
+    "| 模块 | 技术选型 |\n| --- | --- |\n| 前端 | TypeScript, React 19, TanStack Start |\n| 存储 | SQLite, Drizzle, Better Auth |",
+  );
+  await page.locator('#project-modal [data-editor-mode="split"]').click();
+  await page
+    .locator("#project-modal [data-markdown-preview] table")
+    .waitFor({ state: "visible", timeout: 3000 });
+  const splitMetrics = await page.evaluate(() => {
+    const modal = document.getElementById("project-modal");
+    const preview = modal?.querySelector("[data-markdown-preview]");
+    const headers = Array.from(preview?.querySelectorAll("thead th") ?? []).map((el) =>
+      (el.textContent || "").trim(),
+    );
+    const rows = preview?.querySelectorAll("tbody tr").length ?? 0;
+    const modalRect = modal?.getBoundingClientRect();
+    return {
+      headers,
+      rows,
+      modalWidth: modalRect ? Math.round(modalRect.width) : 0,
+      docOverflow: document.documentElement.scrollWidth > window.innerWidth,
+    };
+  });
+  check(
+    "后台项目编排：插图面板可用、表格选择器插入规范表格、分栏实时渲染表格且无溢出",
+    insertedTableMd.includes("| 列 1 | 列 2 |") &&
+      insertedTableMd.includes("| --- | --- |") &&
+      JSON.stringify(splitMetrics.headers) === JSON.stringify(["模块", "技术选型"]) &&
+      splitMetrics.rows === 2 &&
+      splitMetrics.modalWidth > 768 &&
+      !splitMetrics.docOverflow,
+    `width=${splitMetrics.modalWidth}px, headers=${splitMetrics.headers.join("/")}, rows=${splitMetrics.rows}, overflow=${splitMetrics.docOverflow}`,
+  );
+  await page.screenshot({ path: "screenshots/site-后台项目分栏表格.png" });
+  await page.locator('#project-modal [data-editor-mode="preview"]').click();
+  await page.locator("#project-modal [data-markdown-preview] table").waitFor({ state: "visible" });
+  const beforePreviewClick = await page.locator("#p-desc").inputValue();
+  await page.locator('#project-modal [data-action="bold"]').click({ force: true });
+  await page.locator('#project-modal [data-action="table"]').click({ force: true });
+  const afterPreviewClick = await page.locator("#p-desc").inputValue();
+  const previewTableGridVisible = await page
+    .getByRole("button", { name: "插入 3 × 2 表格" })
+    .isVisible()
+    .catch(() => false);
+  const previewDisabledCount = await page
+    .locator('#project-modal [data-slot="toolbar"] [data-action][aria-disabled="true"]')
+    .count();
+  await page.setViewportSize({ width: 375, height: 812 });
+  const mobileModalCheck = await page.evaluate(() => {
+    const modal = document.getElementById("project-modal");
+    return {
+      docScrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+      modalScrollWidth: modal ? modal.scrollWidth : 0,
+      modalClientWidth: modal ? modal.clientWidth : 0,
+    };
+  });
+  check(
+    "后台项目编排：预览模式禁用格式按钮，且 375×812 预览不溢出",
+    previewDisabledCount === 9 &&
+      beforePreviewClick === afterPreviewClick &&
+      !previewTableGridVisible &&
+      mobileModalCheck.docScrollWidth <= mobileModalCheck.innerWidth &&
+      mobileModalCheck.modalScrollWidth <= mobileModalCheck.modalClientWidth + 2,
+    `disabled=${previewDisabledCount}, unchanged=${beforePreviewClick === afterPreviewClick}, popoverOpen=${previewTableGridVisible}, mobile=${JSON.stringify(mobileModalCheck)}`,
+  );
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.locator('#project-modal [data-editor-mode="edit"]').click();
+  await page.locator("#p-desc").focus();
+  await page.evaluate(() => {
+    const el = document.getElementById("p-desc");
+    if (!el) return;
+    el.value = "";
+    const dt = new DataTransfer();
+    dt.setData("text/plain", "模块\t选型\t说明\n前端\tReact 19\tUI 渲染\n后端\tNode.js\t服务编排");
+    el.dispatchEvent(
+      new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }),
+    );
+  });
+  const tsvValue = await page.locator("#p-desc").inputValue();
+  check(
+    "后台项目编排：粘贴 TSV 表格自动转换为 Markdown 表格",
+    tsvValue.includes("| 模块 | 选型 | 说明 |") &&
+      tsvValue.includes("| 前端 | React 19 | UI 渲染 |"),
+    tsvValue.replace(/\n/g, " / "),
+  );
   await page.screenshot({ path: "screenshots/site-后台项目弹窗.png" });
+  await page.fill("#p-title", "预览项目草稿");
+  await page.fill(
+    "#p-desc",
+    "项目草稿说明\n\n| 模块 | 技术选型 | 运行环境 |\n| --- | --- | --- |\n| 前端 | TypeScript, React 19, TanStack Start | Browser |\n| 存储 | SQLite, Drizzle ORM, Better Auth | Server |",
+  );
+  await page.click("#btn-preview-project");
+  await page
+    .locator("#content-preview-modal[data-open]")
+    .waitFor({ state: "visible", timeout: 5000 });
+  await page.waitForFunction(
+    () => {
+      const el = document.getElementById("content-preview-modal");
+      return Boolean(el && getComputedStyle(el).opacity === "1");
+    },
+    { timeout: 3000 },
+  );
+  const projectPreviewDesktop = await page.evaluate(() => {
+    const surface = document.querySelector("#content-preview-modal [data-preview-surface]");
+    const headings = Array.from(surface?.querySelectorAll("h1, h2, h3, h4, h5, h6") ?? []).map(
+      (el) => (el.textContent || "").trim(),
+    );
+    const tableHeaders = Array.from(surface?.querySelectorAll("table thead th") ?? []).map((el) =>
+      (el.textContent || "").trim(),
+    );
+    const tableRows = surface?.querySelectorAll("table tbody tr").length ?? 0;
+    return {
+      hasSurface: surface !== null,
+      hasHeading: headings.some((text) => text.includes("预览项目草稿")),
+      tableHeaders,
+      tableRows,
+    };
+  });
+  check(
+    "后台项目管理：前台效果预览渲染项目标题与 Markdown 表格",
+    projectPreviewDesktop.hasSurface &&
+      projectPreviewDesktop.hasHeading &&
+      projectPreviewDesktop.tableHeaders.length === 3 &&
+      projectPreviewDesktop.tableRows === 2,
+    JSON.stringify(projectPreviewDesktop),
+  );
+  await page.screenshot({ path: "screenshots/site-后台项目前台预览.png" });
+  await page.locator('#content-preview-modal [data-preview-viewport="mobile"]').click();
+  await page
+    .locator('#content-preview-modal [data-preview-frame="mobile"]')
+    .waitFor({ state: "visible", timeout: 3000 });
+  await page.waitForFunction(
+    () => {
+      const frame = document.querySelector('#content-preview-modal [data-preview-frame="mobile"]');
+      if (!frame) return false;
+      const width = frame.getBoundingClientRect().width;
+      return width > 0 && width <= 376;
+    },
+    { timeout: 3000 },
+  );
+  const projectPreviewMobile = await page.evaluate(() => {
+    const frame = document.querySelector('#content-preview-modal [data-preview-frame="mobile"]');
+    return {
+      frameWidth: frame ? frame.getBoundingClientRect().width : 0,
+      docScrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+    };
+  });
+  check(
+    "后台项目管理：前台预览支持切换 375px 手机视口且无页面横向溢出",
+    projectPreviewMobile.frameWidth > 0 &&
+      projectPreviewMobile.frameWidth <= 376 &&
+      projectPreviewMobile.docScrollWidth <= projectPreviewMobile.innerWidth,
+    JSON.stringify({
+      ...projectPreviewMobile,
+      frameWidth: Number(projectPreviewMobile.frameWidth.toFixed(1)),
+    }),
+  );
+  const beforePreviewTheme = await page.evaluate(() => {
+    const surface = document.querySelector("#content-preview-modal [data-preview-surface]");
+    return {
+      theme: surface?.getAttribute("data-preview-theme") ?? "",
+      bg: surface ? getComputedStyle(surface).backgroundColor : "",
+    };
+  });
+  await page.locator("#content-preview-modal [data-preview-theme-toggle]").click();
+  await page.waitForFunction(
+    ({ theme, bg }) => {
+      const surface = document.querySelector("#content-preview-modal [data-preview-surface]");
+      if (!surface) return false;
+      const nextTheme = surface.getAttribute("data-preview-theme") ?? "";
+      const nextBg = getComputedStyle(surface).backgroundColor;
+      const running = surface.getAnimations().some((anim) => anim.playState === "running");
+      return Boolean(nextTheme && nextTheme !== theme && nextBg !== bg && !running);
+    },
+    beforePreviewTheme,
+    { timeout: 3000 },
+  );
+  const afterPreviewTheme = await page.evaluate(() => {
+    const surface = document.querySelector("#content-preview-modal [data-preview-surface]");
+    return {
+      theme: surface?.getAttribute("data-preview-theme") ?? "",
+      bg: surface ? getComputedStyle(surface).backgroundColor : "",
+    };
+  });
+  check(
+    "后台项目管理：前台预览独立切换浅色/深色主题且表面背景色变化",
+    Boolean(
+      beforePreviewTheme.theme &&
+      afterPreviewTheme.theme &&
+      afterPreviewTheme.theme !== beforePreviewTheme.theme &&
+      afterPreviewTheme.bg !== beforePreviewTheme.bg,
+    ),
+    `theme=${beforePreviewTheme.theme}->${afterPreviewTheme.theme}, bg=${beforePreviewTheme.bg}->${afterPreviewTheme.bg}`,
+  );
+  await page.screenshot({ path: "screenshots/site-后台项目前台预览深色手机.png" });
+  await page.keyboard.press("Escape");
+  await page.locator("#content-preview-modal").waitFor({ state: "hidden", timeout: 3000 });
+  const projectAfterPreviewEsc = await page.evaluate(() => {
+    const projectModal = document.querySelector("#project-modal[data-open]");
+    const previewModal = document.querySelector("#content-preview-modal[data-open]");
+    const titleEl = document.getElementById("p-title");
+    return {
+      previewClosed: previewModal === null,
+      projectModalOpen: projectModal !== null,
+      titleValue: titleEl && "value" in titleEl ? titleEl.value : "",
+    };
+  });
+  const projectModalStillVisible = await page.locator("#project-modal[data-open]").isVisible();
+  check(
+    "后台项目管理：按 Esc 仅关闭前台预览弹窗，保留项目弹窗与未保存草稿",
+    projectAfterPreviewEsc.previewClosed &&
+      projectAfterPreviewEsc.projectModalOpen &&
+      projectModalStillVisible &&
+      projectAfterPreviewEsc.titleValue === "预览项目草稿",
+    JSON.stringify({ ...projectAfterPreviewEsc, projectModalStillVisible }),
+  );
   await page.click("#btn-cancel");
+  await page.locator("#project-modal").waitFor({ state: "hidden", timeout: 3000 });
+
+  const arbitraryGithubInput = "github.com/zijin-studio/arbitrary-link-showcase-repository-demo";
+  const arbitraryGithubHref = `https://${arbitraryGithubInput}`;
+  const arbitraryUrlInput =
+    "内部演示站点 / demo.internal.local/showcase/very-long-segment-for-ellipsis";
+
+  await page.click("#btn-add");
+  await page.locator("#project-modal[data-open]").waitFor({ state: "visible", timeout: 5000 });
+  await page.waitForFunction(
+    () => getComputedStyle(document.getElementById("project-modal")).opacity === "1",
+    { timeout: 3000 },
+  );
+  await page.fill("#p-title", "任意链接测试项目");
+  await page.click("#p-category");
+  await page.locator('[data-slot="select-item"]', { hasText: "Web" }).click();
+  await page.fill("#project-tag-input", "#TypeScript");
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "移除 TypeScript" }).waitFor({ state: "visible" });
+  await page.fill("#p-github", arbitraryGithubInput);
+  await page.fill("#p-url", arbitraryUrlInput);
+  await page.fill("#p-desc", "用于验证后台取消链接格式限制并展示任意链接内容。");
+  await page.click('#project-form button[type="submit"]');
+  await page.locator("#project-modal").waitFor({ state: "hidden", timeout: 5000 });
+  await page
+    .locator("#project-list")
+    .getByText("任意链接测试项目", { exact: true })
+    .waitFor({ state: "visible", timeout: 5000 });
+  const adminPageTextAfterSave = await page.locator("body").innerText();
+  check(
+    "后台项目管理：支持保存裸域名 GitHub 与任意非 URL 项目链接且无旧格式拦截",
+    !adminPageTextAfterSave.includes("请输入有效的项目地址"),
+    "saved without URL validation error",
+  );
+
+  await page.reload({ waitUntil: "networkidle" });
+  await page.getByRole("button", { name: "编辑 任意链接测试项目", exact: true }).click();
+  await page.locator("#project-modal[data-open]").waitFor({ state: "visible", timeout: 5000 });
+  await page.waitForFunction(
+    () => getComputedStyle(document.getElementById("project-modal")).opacity === "1",
+    { timeout: 3000 },
+  );
+  const hydratedGithub = await page.inputValue("#p-github");
+  const hydratedUrl = await page.inputValue("#p-url");
+  check(
+    "后台项目管理：刷新重载后编辑弹窗精确回填已保存的 GitHub 与任意项目链接",
+    hydratedGithub === arbitraryGithubInput && hydratedUrl === arbitraryUrlInput,
+    JSON.stringify({ hydratedGithub, hydratedUrl }),
+  );
+  await page.click("#btn-cancel");
+  await page.locator("#project-modal").waitFor({ state: "hidden", timeout: 3000 });
+
+  await page.click("#btn-add");
+  await page.locator("#project-modal[data-open]").waitFor({ state: "visible", timeout: 5000 });
+  await page.waitForFunction(
+    () => getComputedStyle(document.getElementById("project-modal")).opacity === "1",
+    { timeout: 3000 },
+  );
+  await page.fill("#p-title", "无链接测试项目");
+  await page.click("#p-category");
+  await page.locator('[data-slot="select-item"]', { hasText: "工具" }).click();
+  await page.fill("#project-tag-input", "#Node");
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "移除 Node" }).waitFor({ state: "visible" });
+  const emptyGithubVal = await page.inputValue("#p-github");
+  const emptyUrlVal = await page.inputValue("#p-url");
+  await page.fill("#p-desc", "用于验证项目 GitHub 与网站链接均留空时仍可正常保存。");
+  await page.click('#project-form button[type="submit"]');
+  await page.locator("#project-modal").waitFor({ state: "hidden", timeout: 5000 });
+  await page
+    .locator("#project-list")
+    .getByText("无链接测试项目", { exact: true })
+    .waitFor({ state: "visible", timeout: 5000 });
+  check(
+    "后台项目管理：GitHub 与网站链接均留空时可正常保存",
+    emptyGithubVal === "" && emptyUrlVal === "",
+    JSON.stringify({ emptyGithubVal, emptyUrlVal }),
+  );
+
+  await page.goto(`${base}/`, { waitUntil: "networkidle" });
+  const arbitraryProjectMetrics = await inspectHomeProjectCard(page, "任意链接测试项目");
+  check(
+    "首页：任意链接项目渲染同行紧凑单行可点击 GitHub 链接与非链接 span 省略截断文本",
+    arbitraryProjectMetrics.found &&
+      !arbitraryProjectMetrics.hasDangerousHref &&
+      !arbitraryProjectMetrics.docOverflow &&
+      arbitraryProjectMetrics.bothInSameMetaRow &&
+      arbitraryProjectMetrics.githubAfterTags &&
+      arbitraryProjectMetrics.webAfterGithub &&
+      arbitraryProjectMetrics.githubSameRowAsTags &&
+      arbitraryProjectMetrics.webSameRowAsGithub &&
+      arbitraryProjectMetrics.compactSingleLine &&
+      arbitraryProjectMetrics.github?.tagName === "A" &&
+      arbitraryProjectMetrics.github?.href === arbitraryGithubHref &&
+      arbitraryProjectMetrics.github?.target === "_blank" &&
+      arbitraryProjectMetrics.github?.hasSvg &&
+      arbitraryProjectMetrics.github?.text === arbitraryGithubInput &&
+      arbitraryProjectMetrics.github?.textOverflow === "ellipsis" &&
+      arbitraryProjectMetrics.github?.truncated &&
+      arbitraryProjectMetrics.github?.withinCard &&
+      arbitraryProjectMetrics.web?.tagName === "SPAN" &&
+      arbitraryProjectMetrics.web?.href === null &&
+      arbitraryProjectMetrics.web?.hasSvg &&
+      arbitraryProjectMetrics.web?.text === arbitraryUrlInput &&
+      arbitraryProjectMetrics.web?.textOverflow === "ellipsis" &&
+      arbitraryProjectMetrics.web?.truncated &&
+      arbitraryProjectMetrics.web?.withinCard,
+    JSON.stringify(arbitraryProjectMetrics),
+  );
+  const noLinkProjectMetrics = await inspectHomeProjectCard(page, "无链接测试项目");
+  check(
+    "首页：无链接项目不渲染任何项目链接元素",
+    noLinkProjectMetrics.found && noLinkProjectMetrics.linkCount === 0,
+    JSON.stringify(noLinkProjectMetrics),
+  );
+  const multiStatePiMetrics = await inspectHomeProjectCard(page, "PI 终端助手");
+  check(
+    "首页（多态列表 1280×720）：种子项目双链接与标签同行且保持紧凑单行省略截断",
+    isSeededPiProjectCardValid(multiStatePiMetrics),
+    JSON.stringify(multiStatePiMetrics),
+  );
+  await page.screenshot({ path: "screenshots/site-首页多态项目链接.png", fullPage: true });
+
+  const xssSeedRes = await api("/api/projects", {
+    method: "PUT",
+    headers: { "content-type": "application/json", cookie: token },
+    body: JSON.stringify([
+      ...SEEDED_PROJECTS,
+      {
+        id: "xss-link-guard",
+        title: "危险协议链接测试",
+        category: "Web",
+        tech: "Security",
+        githubUrl: "javascript:alert(1)",
+        url: "data:text/html,<script>alert(1)</script>",
+        description: "用于验证 javascript: 与 data: 协议链接被安全屏蔽。",
+      },
+    ]),
+  });
+  if (!xssSeedRes.ok) throw new Error(`xss project seed failed: ${xssSeedRes.status}`);
+  await page.goto(`${base}/`, { waitUntil: "networkidle" });
+  const xssProjectMetrics = await inspectHomeProjectCard(page, "危险协议链接测试");
+  check(
+    "首页：javascript:/data: 危险协议项目链接被屏蔽且无危险 href",
+    xssProjectMetrics.found &&
+      xssProjectMetrics.linkCount === 0 &&
+      !xssProjectMetrics.hasDangerousHref,
+    JSON.stringify(xssProjectMetrics),
+  );
+
+  const restoreProjectsRes = await api("/api/projects", {
+    method: "PUT",
+    headers: { "content-type": "application/json", cookie: token },
+    body: JSON.stringify(SEEDED_PROJECTS),
+  });
+  if (!restoreProjectsRes.ok) {
+    throw new Error(`restore seeded projects failed: ${restoreProjectsRes.status}`);
+  }
 
   await visit("/admin/articles", "后台文章管理");
   await expectText("后台文章管理", "葡萄种植指南");
+  const articlePublicLink = await page.evaluate(() => {
+    const link = document.querySelector('#article-list [data-action="view-public"]');
+    return link
+      ? {
+          href: link.getAttribute("href") ?? "",
+          target: link.getAttribute("target") ?? "",
+        }
+      : null;
+  });
+  check(
+    "后台文章管理：已保存列表行提供前台页面外链",
+    Boolean(
+      articlePublicLink &&
+      articlePublicLink.href.startsWith("/articles/local-") &&
+      articlePublicLink.target === "_blank",
+    ),
+    JSON.stringify(articlePublicLink),
+  );
   await page.click("#btn-add");
   await page.locator("#article-modal[data-open]").waitFor({ state: "visible" });
   await page.waitForFunction(
@@ -728,6 +1535,195 @@ try {
     { timeout: 3000 },
   );
   check("coss ui：后台文章弹窗打开", true);
+  await page.locator('#article-modal [data-action="table"]').click();
+  await page.getByRole("button", { name: "插入 2 × 3 表格" }).click();
+  await page.locator('#article-modal [data-editor-mode="split"]').click();
+  await page.locator("#article-modal [data-markdown-preview] table").waitFor({ state: "visible" });
+  const articleSplitCols = await page
+    .locator("#article-modal [data-markdown-preview] thead th")
+    .count();
+  check(
+    "后台文章编排：表格选择器插入 3 列并在分栏实时渲染",
+    articleSplitCols === 3,
+    `cols=${articleSplitCols}`,
+  );
+  await page.locator('#article-modal [data-editor-mode="edit"]').click();
+  await page.fill("#a-title", "前台预览测试文章");
+  await page.fill("#a-content", "## 章节一\n\n| 列A | 列B |\n| --- | --- |\n| 值1 | 值2 |");
+  await page.click("#btn-preview-article");
+  await page
+    .locator("#content-preview-modal[data-open]")
+    .waitFor({ state: "visible", timeout: 5000 });
+  await page.waitForFunction(
+    () => {
+      const el = document.getElementById("content-preview-modal");
+      return Boolean(el && getComputedStyle(el).opacity === "1");
+    },
+    { timeout: 3000 },
+  );
+  const articlePreviewCheck = await page.evaluate(() => {
+    const surface = document.querySelector("#content-preview-modal [data-preview-surface]");
+    const headings = Array.from(surface?.querySelectorAll("h1, h2, h3, h4, h5, h6") ?? []).map(
+      (el) => (el.textContent || "").trim(),
+    );
+    const details = surface?.querySelector("details");
+    const tableHeaders = Array.from(surface?.querySelectorAll("table thead th") ?? []).map((el) =>
+      (el.textContent || "").trim(),
+    );
+    const tableRows = surface?.querySelectorAll("table tbody tr").length ?? 0;
+    return {
+      hasSurface: surface !== null,
+      hasTitle: headings.some((text) => text.includes("前台预览测试文章")),
+      hasTocDetails: details !== null,
+      tocHasSection: (details?.textContent ?? "").includes("章节一"),
+      tableHeaders,
+      tableRows,
+    };
+  });
+  check(
+    "后台文章管理：前台效果预览渲染标题、折叠目录与 Markdown 表格",
+    articlePreviewCheck.hasSurface &&
+      articlePreviewCheck.hasTitle &&
+      articlePreviewCheck.hasTocDetails &&
+      articlePreviewCheck.tocHasSection &&
+      articlePreviewCheck.tableHeaders.length === 2 &&
+      articlePreviewCheck.tableRows === 1,
+    JSON.stringify(articlePreviewCheck),
+  );
+  await page.screenshot({ path: "screenshots/site-后台文章前台预览.png" });
+  await page.keyboard.press("Escape");
+  await page.locator("#content-preview-modal").waitFor({ state: "hidden", timeout: 3000 });
+  const articleAfterPreviewEsc = await page.evaluate(() => {
+    const articleModal = document.querySelector("#article-modal[data-open]");
+    const previewModal = document.querySelector("#content-preview-modal[data-open]");
+    const titleEl = document.getElementById("a-title");
+    return {
+      previewClosed: previewModal === null,
+      articleModalOpen: articleModal !== null,
+      titleValue: titleEl && "value" in titleEl ? titleEl.value : "",
+    };
+  });
+  const articleModalStillVisible = await page.locator("#article-modal[data-open]").isVisible();
+  check(
+    "后台文章管理：按 Esc 仅关闭前台预览弹窗，保留文章弹窗与未保存草稿",
+    articleAfterPreviewEsc.previewClosed &&
+      articleAfterPreviewEsc.articleModalOpen &&
+      articleModalStillVisible &&
+      articleAfterPreviewEsc.titleValue === "前台预览测试文章",
+    JSON.stringify({ ...articleAfterPreviewEsc, articleModalStillVisible }),
+  );
+  await page.click("#a-title");
+  await page.keyboard.press("End");
+  await page.keyboard.type("ABC");
+  await page.waitForFunction(
+    () => (document.getElementById("a-title")?.value ?? "") === "前台预览测试文章ABC",
+    undefined,
+    { timeout: 3000 },
+  );
+  await page.keyboard.press("Control+z");
+  await page.waitForFunction(
+    () => (document.getElementById("a-title")?.value ?? "") === "前台预览测试文章",
+    undefined,
+    { timeout: 3000 },
+  );
+  const titleAfterUndo = await page.inputValue("#a-title");
+  await page.keyboard.press("Control+Shift+z");
+  await page.waitForFunction(
+    () => (document.getElementById("a-title")?.value ?? "") === "前台预览测试文章ABC",
+    undefined,
+    { timeout: 3000 },
+  );
+  const titleAfterRedo = await page.inputValue("#a-title");
+  await page.keyboard.press("Control+z");
+  await page.waitForFunction(
+    () => (document.getElementById("a-title")?.value ?? "") === "前台预览测试文章",
+    undefined,
+    { timeout: 3000 },
+  );
+  const titleRestored = await page.inputValue("#a-title");
+  check(
+    "后台文章管理：普通输入框支持逐字合并输入、Ctrl+Z 撤回与 Ctrl+Shift+Z 重做",
+    titleAfterUndo === "前台预览测试文章" &&
+      titleAfterRedo === "前台预览测试文章ABC" &&
+      titleRestored === "前台预览测试文章",
+    JSON.stringify({ titleAfterUndo, titleAfterRedo, titleRestored }),
+  );
+
+  const contentBeforeBold = await page.inputValue("#a-content");
+  await page.click("#a-content");
+  await page.locator('#article-modal [data-action="bold"]').click();
+  await page.waitForFunction(
+    (prev) => (document.getElementById("a-content")?.value ?? "") !== prev,
+    contentBeforeBold,
+    { timeout: 3000 },
+  );
+  const contentAfterBold = await page.inputValue("#a-content");
+  await page.keyboard.press("Control+z");
+  await page.waitForFunction(
+    (expected) => (document.getElementById("a-content")?.value ?? "") === expected,
+    contentBeforeBold,
+    { timeout: 3000 },
+  );
+  const contentAfterUndo = await page.inputValue("#a-content");
+  await page.keyboard.press("Control+y");
+  await page.waitForFunction(
+    (expected) => (document.getElementById("a-content")?.value ?? "") === expected,
+    contentAfterBold,
+    { timeout: 3000 },
+  );
+  const contentAfterRedo = await page.inputValue("#a-content");
+  check(
+    "后台文章管理：Markdown 工具栏编辑支持 Ctrl+Z 撤回与 Ctrl+Y 重做",
+    contentAfterBold !== contentBeforeBold &&
+      contentAfterUndo === contentBeforeBold &&
+      contentAfterRedo === contentAfterBold,
+    JSON.stringify({
+      changed: contentAfterBold !== contentBeforeBold,
+      undone: contentAfterUndo === contentBeforeBold,
+      redone: contentAfterRedo === contentAfterBold,
+    }),
+  );
+
+  await page.click("#tag-input");
+  await page.fill("#tag-input", "#撤回标签");
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "移除 撤回标签" }).waitFor({ state: "visible" });
+  await page.getByRole("button", { name: "移除 撤回标签" }).click();
+  await page.getByRole("button", { name: "移除 撤回标签" }).waitFor({ state: "hidden" });
+  const activeAfterRemove = await page.evaluate(
+    () =>
+      new Promise((resolve) =>
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() =>
+            resolve({
+              tag: document.activeElement?.tagName ?? "",
+              id: document.activeElement?.id ?? "",
+              role: document.activeElement?.getAttribute("role") ?? "",
+              slot: document.activeElement?.getAttribute("data-slot") ?? "",
+            }),
+          ),
+        ),
+      ),
+  );
+  if (activeAfterRemove.id !== "tag-input") {
+    throw new Error(`tag remove did not focus #tag-input: ${JSON.stringify(activeAfterRemove)}`);
+  }
+  await page.keyboard.press("Control+z");
+  await page.getByRole("button", { name: "移除 撤回标签" }).waitFor({ state: "visible" });
+  await page.keyboard.press("Control+z");
+  await page.getByRole("button", { name: "移除 撤回标签" }).waitFor({ state: "hidden" });
+  const tagDraftAfterUndo = await page.inputValue("#tag-input");
+  await page.keyboard.press("Control+y");
+  await page.getByRole("button", { name: "移除 撤回标签" }).waitFor({ state: "visible" });
+  await page.getByRole("button", { name: "移除 撤回标签" }).click();
+  check(
+    "后台文章管理：标签输入框移除后自动回焦，且 Ctrl+Z / Ctrl+Y 恢复标签与草稿",
+    tagDraftAfterUndo === "#撤回标签",
+    `draft=${tagDraftAfterUndo}`,
+  );
+
+  await page.fill("#a-title", "");
+  await page.fill("#a-content", "");
   await page.screenshot({ path: "screenshots/site-后台文章弹窗.png" });
   await page.click("#article-form button[type=submit]");
   await page
@@ -736,6 +1732,23 @@ try {
     .waitFor({ state: "visible", timeout: 3000 });
   check("coss ui：后台 Toast 提示弹出", true);
   await page.click("#btn-cancel");
+  await page.locator("#article-modal").waitFor({ state: "hidden", timeout: 3000 });
+  await page.locator('#article-list [data-action="edit"]').first().click();
+  await page.locator("#article-modal[data-open]").waitFor({ state: "visible", timeout: 3000 });
+  const existingArticleTitle = await page.inputValue("#a-title");
+  await page.click("#a-title");
+  await page.keyboard.press("Control+z");
+  await page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  );
+  const titleAfterIsolatedUndo = await page.inputValue("#a-title");
+  check(
+    "后台文章管理：切换打开新弹窗时重置撤回栈，不串回上一篇草稿",
+    Boolean(existingArticleTitle) && titleAfterIsolatedUndo === existingArticleTitle,
+    `${existingArticleTitle} -> ${titleAfterIsolatedUndo}`,
+  );
+  await page.click("#btn-cancel");
+  await page.locator("#article-modal").waitFor({ state: "hidden", timeout: 3000 });
   await page.locator('#article-list [data-action="delete"]').first().click();
   await page.locator("#admin-confirm-dialog[data-open]").waitFor({ state: "visible" });
   check("coss ui：全局确认框弹出", true);
@@ -799,10 +1812,76 @@ try {
   } catch {
     check("后台关于管理：名字字段回填「巡检站长」", false, "超时未出现");
   }
+  await page.locator('#about-form [data-editor-mode="preview"]').click();
+  await page.locator("#about-form [data-markdown-preview]").waitFor({ state: "visible" });
+  await page.locator('#about-form [data-editor-mode="edit"]').click();
+  check("后台关于管理：理念支持编辑与预览模式切换", true);
+  await page.click("#about-name");
+  await page.fill("#about-name", "临时改名测试");
+  await page.waitForFunction(
+    () => (document.getElementById("about-name")?.value ?? "") === "临时改名测试",
+    undefined,
+    { timeout: 3000 },
+  );
+  await page.keyboard.press("Control+z");
+  await page.waitForFunction(
+    () => (document.getElementById("about-name")?.value ?? "") === "巡检站长",
+    undefined,
+    { timeout: 3000 },
+  );
+  const aboutNameUndone = await page.inputValue("#about-name");
+  const aboutBioBefore = await page.inputValue("#about-bio");
+  await page.click("#about-bio");
+  await page.fill("#about-bio", "临时简介测试");
+  await page.waitForFunction(
+    () => (document.getElementById("about-bio")?.value ?? "") === "临时简介测试",
+    undefined,
+    { timeout: 3000 },
+  );
+  await page.keyboard.press("Control+z");
+  await page.waitForFunction(
+    (expected) => (document.getElementById("about-bio")?.value ?? "") === expected,
+    aboutBioBefore,
+    { timeout: 3000 },
+  );
+  const aboutBioUndone = await page.inputValue("#about-bio");
+  check(
+    "后台关于管理：文本框与多行简介支持 Ctrl+Z 撤回至初始数据",
+    aboutNameUndone === "巡检站长" && aboutBioUndone === aboutBioBefore,
+    JSON.stringify({ aboutNameUndone, bioRestored: aboutBioUndone === aboutBioBefore }),
+  );
   await page.screenshot({ path: "screenshots/site-后台关于管理.png" });
 
   await visit("/admin/api", "后台AI设置页");
   await expectText("后台AI设置页", "LLM API 设置");
+  await page.waitForFunction(
+    () => {
+      const badgeText = document.getElementById("badge-llm")?.textContent?.trim() ?? "";
+      return badgeText.length > 0 && badgeText !== "检测中";
+    },
+    undefined,
+    { timeout: 8000 },
+  );
+  const llmModelBefore = await page.inputValue("#llm-model");
+  await page.click("#llm-model");
+  await page.fill("#llm-model", "temp-undo-model");
+  await page.waitForFunction(
+    () => (document.getElementById("llm-model")?.value ?? "") === "temp-undo-model",
+    undefined,
+    { timeout: 3000 },
+  );
+  await page.keyboard.press("Control+z");
+  await page.waitForFunction(
+    (expected) => (document.getElementById("llm-model")?.value ?? "") === expected,
+    llmModelBefore,
+    { timeout: 3000 },
+  );
+  const llmModelUndone = await page.inputValue("#llm-model");
+  check(
+    "后台AI设置页：模型名称自动补全输入框支持 Ctrl+Z 撤回",
+    llmModelBefore !== "temp-undo-model" && llmModelUndone === llmModelBefore,
+    `${llmModelBefore} -> ${llmModelUndone}`,
+  );
   const adminLlmResult = await page.evaluate(async (question) => {
     const response = await fetch("/api/llm", {
       method: "POST",

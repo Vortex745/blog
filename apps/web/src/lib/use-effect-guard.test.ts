@@ -6,7 +6,6 @@ import { test } from "vitest";
 const REPO_ROOT = resolve(import.meta.dirname, "../../../..");
 
 const ALLOWED_USE_EFFECT_CALLS: Record<string, number> = {
-  "apps/web/src/components/admin/AdminMarkdownEditor.tsx": 1,
   "apps/web/src/routes/__root.tsx": 1,
   "apps/web/src/routes/admin/route.tsx": 1,
   "packages/ui/src/ui/sidebar.tsx": 1,

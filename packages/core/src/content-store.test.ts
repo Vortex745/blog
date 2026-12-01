@@ -1,8 +1,12 @@
 import { test } from "vitest";
 import assert from "node:assert/strict";
+import Database from "better-sqlite3";
+import { ensureBlogSchema } from "./db/ensure-schema";
 import {
   readContentArticles,
   writeContentArticles,
+  readContentProjects,
+  writeContentProjects,
   readContentAbout,
   writeContentAbout,
 } from "./content-store";
@@ -118,4 +122,122 @@ test("writeContentAbout replaces existing about (single-row UPSERT)", async () =
   await writeContentAbout({ name: "Bob", role: "Designer" }, { dbPath });
   const second = await readContentAbout({ dbPath });
   assert.equal(second.name, "Bob", "about should be replaced, not duplicated");
+});
+
+test("writeContentProjects and readContentProjects round-trip githubUrl and arbitrary url", async () => {
+  const db = new Database(":memory:");
+  try {
+    ensureBlogSchema(db);
+    await writeContentProjects(
+      [
+        {
+          id: "p1",
+          title: "Dual Link Project",
+          category: "工具",
+          tech: "TypeScript",
+          githubUrl: "https://github.com/owner/repo",
+          url: "内部站点",
+          description: "Dual links",
+          date: "2026-06-02T00:00:00.000Z",
+        },
+        {
+          id: "p2",
+          title: "Bare Domain Project",
+          category: "Web",
+          tech: "React",
+          githubUrl: "github.com/owner/bare",
+          url: "demo.example.com/path",
+          description: "Bare domain",
+          date: "2026-06-01T00:00:00.000Z",
+        },
+      ],
+      { db },
+    );
+
+    const projects = await readContentProjects({ db });
+    assert.equal(projects.length, 2);
+    assert.equal(projects[0].id, "p1");
+    assert.equal(projects[0].githubUrl, "https://github.com/owner/repo");
+    assert.equal(projects[0].url, "内部站点");
+    assert.equal(projects[0].demoUrl, "内部站点");
+    assert.equal(projects[1].id, "p2");
+    assert.equal(projects[1].githubUrl, "github.com/owner/bare");
+    assert.equal(projects[1].url, "demo.example.com/path");
+    assert.equal(projects[1].demoUrl, "demo.example.com/path");
+  } finally {
+    db.close();
+  }
+});
+
+test("ensureBlogSchema upgrades legacy admin_projects once without rewriting future url values", async () => {
+  const db = new Database(":memory:");
+  try {
+    db.exec(`
+      create table admin_projects (
+        id text primary key,
+        title text not null default '',
+        category text not null default '',
+        tech text not null default '',
+        url text not null default '',
+        description text not null default '',
+        image_data text not null default '',
+        tags text not null default '[]',
+        date text not null,
+        updated_at text
+      );
+    `);
+
+    const insert = db.prepare(`
+      insert into admin_projects (id, title, category, tech, url, description, image_data, tags, date, updated_at)
+      values (?, ?, '', '', ?, '', '', '[]', ?, null)
+    `);
+    insert.run(
+      "legacy-gh",
+      "Legacy GitHub",
+      "https://github.com/owner/repo",
+      "2026-06-03T00:00:00.000Z",
+    );
+    insert.run(
+      "legacy-gh-www",
+      "Legacy GitHub WWW",
+      "http://www.github.com/owner/second",
+      "2026-06-02T00:00:00.000Z",
+    );
+    insert.run("legacy-web", "Legacy Web", "https://demo.example.com", "2026-06-01T00:00:00.000Z");
+
+    ensureBlogSchema(db);
+
+    const migrated = await readContentProjects({ db });
+    const byId = new Map(migrated.map((item) => [item.id, item]));
+    assert.equal(byId.get("legacy-gh")?.githubUrl, "https://github.com/owner/repo");
+    assert.equal(byId.get("legacy-gh")?.url, "");
+    assert.equal(byId.get("legacy-gh-www")?.githubUrl, "http://www.github.com/owner/second");
+    assert.equal(byId.get("legacy-gh-www")?.url, "");
+    assert.equal(byId.get("legacy-web")?.githubUrl, "");
+    assert.equal(byId.get("legacy-web")?.url, "https://demo.example.com");
+
+    await writeContentProjects(
+      [
+        {
+          id: "future-gh-in-url",
+          title: "Intentional GitHub In URL",
+          githubUrl: "",
+          url: "https://github.com/owner/intentional-in-url",
+          description: "User intentionally set url",
+          date: "2026-06-04T00:00:00.000Z",
+        },
+      ],
+      { db },
+    );
+
+    ensureBlogSchema(db);
+
+    const afterRerun = await readContentProjects({ db });
+    assert.equal(afterRerun.length, 1);
+    assert.equal(afterRerun[0].id, "future-gh-in-url");
+    assert.equal(afterRerun[0].url, "https://github.com/owner/intentional-in-url");
+    assert.equal(afterRerun[0].githubUrl, "");
+  } finally {
+    db.close();
+  }
 });

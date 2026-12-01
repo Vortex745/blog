@@ -1,6 +1,3 @@
-// client-content.ts 的幸存子集：admin 页面共享的格式化助手与类型。
-// （localSlugToken/safeAssetUrl 等本地详情回填逻辑随 localStorage 缓存层删除。）
-
 export type AdminArticle = {
   id?: string;
   title?: string;
@@ -18,6 +15,7 @@ export type AdminProject = {
   category?: string;
   tech?: string;
   url?: string;
+  githubUrl?: string;
   description?: string;
   coverImage?: string;
   imageData?: string;
@@ -52,4 +50,24 @@ export function formatDate(value: unknown, style: "short" | "long" | "iso" = "sh
     month: style === "long" ? "long" : "short",
     day: "numeric",
   });
+}
+
+function buildLocalSlugToken(item: { id?: string; title?: string }, index: number): string {
+  return String(item.id ?? "").trim() || String(item.title ?? "").trim() || String(index);
+}
+
+export function buildPublicArticleHref(
+  article: Pick<AdminArticle, "id" | "title">,
+  index: number,
+): string {
+  const token = buildLocalSlugToken(article, index);
+  return `/articles/local-${encodeURIComponent(token)}`;
+}
+
+export function buildPublicProjectHref(
+  project: Pick<AdminProject, "id" | "title">,
+  index: number,
+): string {
+  const token = buildLocalSlugToken(project, index);
+  return `/projects/local-${encodeURIComponent(token)}`;
 }

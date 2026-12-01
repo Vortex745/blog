@@ -59,6 +59,7 @@ const projectItemSchema = z.looseObject({
   category: z.string().optional(),
   tech: z.string().optional(),
   url: z.string().optional(),
+  githubUrl: z.string().optional(),
   description: z.string().optional(),
   imageData: z.string().optional(),
   tags: tagsField,

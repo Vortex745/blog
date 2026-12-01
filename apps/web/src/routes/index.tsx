@@ -1,11 +1,10 @@
 import { Link, createFileRoute } from "@tanstack/react-router";
+import { buildProjectLinks } from "@blog/core/domain-types";
 import { stripMarkdown } from "@blog/core/markdown";
 import {
   CalendarIcon,
   ChevronRightIcon,
-  ExternalLinkIcon,
   FolderKanbanIcon,
-  GitBranchIcon,
   NewspaperIcon,
   TagIcon,
   XIcon,
@@ -15,6 +14,7 @@ import { Button } from "@blog/ui/ui/button";
 import { Card, CardPanel } from "@blog/ui/ui/card";
 import { motion } from "motion/react";
 import { useState, type ReactNode } from "react";
+import { ProjectLinks } from "../components/content/ProjectLinks";
 import { buildHead } from "../lib/seo";
 import { getHomePayload } from "../lib/server/data";
 
@@ -173,7 +173,7 @@ function HomePage() {
   ];
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-4">
       <Card className="relative z-10">
         <CardPanel className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 sm:px-4">
           <MotionPillGroup>
@@ -262,20 +262,24 @@ function HomePage() {
             </CardPanel>
           </Card>
         ) : (
-          <section className="flex flex-col gap-3" aria-label="内容列表">
+          <section className="flex flex-col gap-4" aria-label="内容列表">
             {visibleItems.map((item) => {
               const excerpt = stripMarkdown(item.description).trim();
               const showCover = hasValidCover(item.coverImage);
               const visibleTags = Array.from(
                 new Set(item.tags.map((tag) => tag.trim()).filter(Boolean)),
               ).slice(0, 4);
+              const projectLinks =
+                item.kind === "project"
+                  ? buildProjectLinks({ githubUrl: item.githubUrl, url: item.demoUrl })
+                  : [];
 
               return (
                 <Card
                   key={item.href}
                   className="flex flex-col-reverse overflow-hidden transition-colors hover:border-ring/40 md:flex-row md:items-stretch"
                 >
-                  <div className="flex min-w-0 flex-1 flex-col gap-2 p-4 sm:px-5 sm:py-4 md:pl-6">
+                  <div className="flex min-w-0 flex-1 flex-col gap-3 p-5 sm:px-6 sm:py-5 md:pl-7">
                     <Link
                       to={item.href}
                       className="group relative block font-heading text-lg font-semibold leading-snug tracking-tight text-foreground transition-colors hover:text-muted-foreground sm:text-xl md:before:absolute md:before:top-1 md:before:-left-3.5 md:before:h-5 md:before:w-1 md:before:rounded-full md:before:bg-[var(--public-accent)]"
@@ -283,8 +287,8 @@ function HomePage() {
                       {item.title}
                     </Link>
 
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-muted-foreground text-xs">
-                      <span className="inline-flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-muted-foreground text-xs md:flex-nowrap">
+                      <span className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap">
                         <span
                           className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-secondary text-foreground/75"
                           aria-hidden="true"
@@ -297,7 +301,7 @@ function HomePage() {
                       <Link
                         to="/"
                         search={{ type: item.kind, tag: currentTag }}
-                        className="inline-flex items-center gap-1.5 transition-colors hover:text-foreground"
+                        className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap transition-colors hover:text-foreground"
                       >
                         <span
                           className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-secondary text-foreground/75"
@@ -313,14 +317,14 @@ function HomePage() {
                       </Link>
 
                       {visibleTags.length > 0 && (
-                        <span className="inline-flex flex-wrap items-center gap-1.5">
+                        <span className="inline-flex min-w-0 shrink items-center gap-2 whitespace-nowrap">
                           <span
                             className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-secondary text-foreground/75"
                             aria-hidden="true"
                           >
                             <TagIcon className="size-3.5" />
                           </span>
-                          <span className="inline-flex flex-wrap items-center gap-1">
+                          <span className="inline-flex min-w-0 items-center gap-1 overflow-hidden">
                             {visibleTags.map((tag, index) => (
                               <span key={tag} className="inline-flex items-center gap-1">
                                 {index > 0 && (
@@ -340,6 +344,8 @@ function HomePage() {
                           </span>
                         </span>
                       )}
+
+                      <ProjectLinks links={projectLinks} maxWidthClassName="max-w-[4.75rem]" />
                     </div>
 
                     {excerpt && (
@@ -348,7 +354,7 @@ function HomePage() {
                       </p>
                     )}
 
-                    {item.kind === "article" ? (
+                    {item.kind === "article" && (
                       <div className="flex items-center gap-2 text-muted-foreground text-xs tabular-nums">
                         {item.wordCount > 0 ? (
                           <>
@@ -362,32 +368,7 @@ function HomePage() {
                           <span>{item.readingMinutes} 分钟阅读</span>
                         )}
                       </div>
-                    ) : item.githubUrl || item.demoUrl ? (
-                      <div className="flex flex-wrap items-center gap-3 text-muted-foreground text-xs">
-                        {item.githubUrl && (
-                          <a
-                            href={item.githubUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 transition-colors hover:text-foreground"
-                          >
-                            <GitBranchIcon className="size-3.5" />
-                            <span>GitHub</span>
-                          </a>
-                        )}
-                        {item.demoUrl && (
-                          <a
-                            href={item.demoUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 transition-colors hover:text-foreground"
-                          >
-                            <ExternalLinkIcon className="size-3.5" />
-                            <span>演示</span>
-                          </a>
-                        )}
-                      </div>
-                    ) : null}
+                    )}
                   </div>
 
                   {showCover ? (

@@ -1,6 +1,6 @@
 {
   "name": "@blog/core",
-  "version": "0.0.1",
+  "version": "0.3.2",
   "description": "框架无关领域层：内容存储、域类型、限流、鉴权、pi runtime 等服务端模块",
   "type": "module",
   "main": "./src/index.ts",
