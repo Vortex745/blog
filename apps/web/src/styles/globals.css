@@ -567,7 +567,79 @@
   animation: public-main-enter-down 240ms var(--ease-out) backwards;
 }
 
+.gallery-caption-overlay {
+  background: linear-gradient(
+    to top,
+    rgb(0 0 0 / 0.72) 0%,
+    rgb(0 0 0 / 0.34) 58%,
+    transparent 100%
+  );
+  opacity: 0;
+  transition: opacity 160ms var(--ease-out);
+}
+
+.gallery-caption-text {
+  opacity: 0;
+  transform: translate3d(0, 100%, 0);
+  transition:
+    transform 160ms var(--ease-out),
+    opacity 140ms var(--ease-out);
+}
+
+.gallery-card:hover .gallery-caption-overlay,
+.gallery-card:focus-visible .gallery-caption-overlay {
+  opacity: 1;
+  transition: opacity 200ms var(--ease-out);
+}
+
+.gallery-card:hover .gallery-caption-text,
+.gallery-card:focus-visible .gallery-caption-text {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  transition:
+    transform 240ms var(--ease-out) 30ms,
+    opacity 200ms var(--ease-out) 30ms;
+}
+
+@media (hover: none) {
+  .gallery-caption-overlay {
+    background: linear-gradient(
+      to top,
+      rgb(0 0 0 / 0.62) 0%,
+      rgb(0 0 0 / 0.26) 58%,
+      transparent 100%
+    );
+    opacity: 1;
+  }
+
+  .gallery-caption-text {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.gallery-card[aria-expanded="true"] .gallery-caption-overlay,
+.gallery-card[aria-expanded="true"]:hover .gallery-caption-overlay,
+.gallery-card[aria-expanded="true"]:focus-visible .gallery-caption-overlay {
+  opacity: 0;
+  transition: opacity 120ms var(--ease-out);
+}
+
+.gallery-card[aria-expanded="true"] .gallery-caption-text,
+.gallery-card[aria-expanded="true"]:hover .gallery-caption-text,
+.gallery-card[aria-expanded="true"]:focus-visible .gallery-caption-text {
+  opacity: 0;
+  transition: opacity 120ms var(--ease-out);
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .gallery-caption-text,
+  .gallery-card:hover .gallery-caption-text,
+  .gallery-card:focus-visible .gallery-caption-text {
+    transform: none;
+    transition: opacity 140ms var(--ease-out);
+  }
+
   .public-main-enter[data-transition-dir] {
     animation-name: public-main-fade;
     animation-duration: 140ms;
