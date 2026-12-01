@@ -19,9 +19,11 @@ import {
   AdminMarkdownEditor,
   AdminMarkdownToolbar,
   applyMarkdownToolbarAction,
+  type MarkdownEditorMode,
   type MarkdownToolbarAction,
 } from "../../components/admin/AdminMarkdownEditor";
 import { AdminTagInput } from "../../components/admin/AdminTagInput";
+import { useUndoableTags, useUndoableText } from "../../lib/admin-undo";
 import { buildHead } from "../../lib/seo";
 import { PRESET_PROMPTS, ensureLlmSettings } from "../../scripts/admin-ai-polish";
 import { AVATAR_IMAGE_MAX_SIZE } from "../../scripts/admin-upload";
@@ -77,28 +79,37 @@ function AdminAboutPage() {
   });
 
   const [avatar, setAvatar] = useState(DEFAULT_AVATAR);
-  const [name, setName] = useState("");
-  const [role, setRole] = useState("");
-  const [bio, setBio] = useState("");
-  const [description, setDescription] = useState("");
-  const [philosophy, setPhilosophy] = useState("");
-  const [skills, setSkills] = useState<string[]>([]);
+  const nameField = useUndoableText("");
+  const roleField = useUndoableText("");
+  const bioField = useUndoableText("");
+  const descField = useUndoableText("");
+  const philosophyField = useUndoableText("");
+  const skillsField = useUndoableTags([]);
+  const name = nameField.value;
+  const role = roleField.value;
+  const bio = bioField.value;
+  const description = descField.value;
+  const philosophy = philosophyField.value;
+  const skills = skillsField.tags;
+  const [editorMode, setEditorMode] = useState<MarkdownEditorMode>("edit");
   const [polishOpen, setPolishOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState<StatusBanner | null>(null);
 
   // 云端数据到达后同步工作副本（渲染期派生调整，替代 imperatively 回填 DOM）。
-  const [lastSyncedAbout, setLastSyncedAbout] = useState(aboutQuery.data);
+  const [lastSyncedAbout, setLastSyncedAbout] = useState<AboutData | null | undefined>(undefined);
   if (aboutQuery.data && aboutQuery.data !== lastSyncedAbout) {
     const incoming = aboutQuery.data;
     setLastSyncedAbout(incoming);
     setAvatar(incoming.avatar || DEFAULT_AVATAR);
-    setName(typeof incoming.name === "string" ? incoming.name : "");
-    setRole(typeof incoming.role === "string" ? incoming.role : "");
-    setBio(typeof incoming.bio === "string" ? incoming.bio : "");
-    setDescription(typeof incoming.description === "string" ? incoming.description : "");
-    setPhilosophy(Array.isArray(incoming.philosophy) ? incoming.philosophy.join("\n\n") : "");
-    setSkills(Array.isArray(incoming.skills) ? [...incoming.skills] : []);
+    nameField.reset(typeof incoming.name === "string" ? incoming.name : "");
+    roleField.reset(typeof incoming.role === "string" ? incoming.role : "");
+    bioField.reset(typeof incoming.bio === "string" ? incoming.bio : "");
+    descField.reset(typeof incoming.description === "string" ? incoming.description : "");
+    philosophyField.reset(
+      Array.isArray(incoming.philosophy) ? incoming.philosophy.join("\n\n") : "",
+    );
+    skillsField.reset(Array.isArray(incoming.skills) ? [...incoming.skills] : []);
   }
 
   async function saveAbout(data: AboutData): Promise<boolean> {
@@ -165,12 +176,13 @@ function AdminAboutPage() {
     const ok = await saveAbout(emptyAbout);
     if (ok) {
       setAvatar(DEFAULT_AVATAR);
-      setName("");
-      setRole("");
-      setBio("");
-      setDescription("");
-      setPhilosophy("");
-      setSkills([]);
+      nameField.reset("");
+      roleField.reset("");
+      bioField.reset("");
+      descField.reset("");
+      philosophyField.reset("");
+      skillsField.reset([]);
+      setEditorMode("edit");
       setPolishOpen(false);
       setStatus({ text: "已重置", variant: "success" });
       toastManager.add({ title: "已重置", type: "success" });
@@ -245,8 +257,7 @@ function AdminAboutPage() {
                 name="name"
                 type="text"
                 placeholder="署名"
-                value={name}
-                onChange={(event) => setName(event.target.value)}
+                {...nameField.bind}
               />
             </Field>
 
@@ -257,8 +268,7 @@ function AdminAboutPage() {
                 name="role"
                 type="text"
                 placeholder="身份"
-                value={role}
-                onChange={(event) => setRole(event.target.value)}
+                {...roleField.bind}
               />
             </Field>
           </div>
@@ -271,8 +281,7 @@ function AdminAboutPage() {
                 name="bio"
                 rows={2}
                 placeholder="一句话简介"
-                value={bio}
-                onChange={(event) => setBio(event.target.value)}
+                {...bioField.bind}
               />
             </Field>
 
@@ -283,8 +292,7 @@ function AdminAboutPage() {
                 name="description"
                 rows={2}
                 placeholder="关于页说明"
-                value={description}
-                onChange={(event) => setDescription(event.target.value)}
+                {...descField.bind}
               />
             </Field>
           </div>
@@ -298,8 +306,7 @@ function AdminAboutPage() {
             </div>
             <AdminTagInput
               id="skill-input"
-              tags={skills}
-              onChange={setSkills}
+              controller={skillsField}
               max={10}
               requireHash={false}
               placeholder="输入技能回车添加"
@@ -318,12 +325,15 @@ function AdminAboutPage() {
               <FieldLabel htmlFor="philosophy-content">理念</FieldLabel>
               <AdminMarkdownToolbar
                 actions={PHILOSOPHY_TOOLBAR_ACTIONS}
-                onAction={(action) =>
+                mode={editorMode}
+                onModeChange={setEditorMode}
+                onAction={(action, tableSize) =>
                   applyMarkdownToolbarAction(
                     philosophyRef.current,
                     action,
-                    setPhilosophy,
+                    philosophyField.commitDiscrete,
                     "inline-placeholders",
+                    tableSize,
                   )
                 }
                 onTogglePolish={() => void handleTogglePolish()}
@@ -336,9 +346,13 @@ function AdminAboutPage() {
               id="philosophy-content"
               name="philosophy"
               textareaRef={philosophyRef}
+              mode={editorMode}
+              toolbarVariant="inline-placeholders"
               rows={7}
               value={philosophy}
-              onValueChange={setPhilosophy}
+              onChange={philosophyField.onChange}
+              onDiscreteChange={philosophyField.commitDiscrete}
+              onKeyDown={philosophyField.onKeyDown}
               placeholder="Markdown，空行分段"
               minHeightClassName="min-h-40"
               editorMinHeight="10rem"
@@ -352,7 +366,10 @@ function AdminAboutPage() {
               presets={ABOUT_POLISH_PRESETS}
               customPlaceholder="自定义指令（可选）"
               onApply={(polished) => {
-                setPhilosophy(polished);
+                philosophyField.commitDiscrete(polished);
+                if (editorMode !== "preview") {
+                  requestAnimationFrame(() => philosophyRef.current?.focus());
+                }
                 setStatus({ text: "已应用润色", variant: "success" });
                 toastManager.add({ title: "已应用润色", type: "success" });
               }}

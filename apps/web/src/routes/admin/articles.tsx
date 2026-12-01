@@ -7,7 +7,6 @@ import { confirmDialog, toastManager } from "@blog/ui";
 import { Alert, AlertDescription } from "@blog/ui/ui/alert";
 import { Badge } from "@blog/ui/ui/badge";
 import { Button } from "@blog/ui/ui/button";
-import { Collapsible, CollapsiblePanel } from "@blog/ui/ui/collapsible";
 import {
   Dialog,
   DialogFooter,
@@ -20,45 +19,41 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@b
 import { Field, FieldLabel } from "@blog/ui/ui/field";
 import { Input } from "@blog/ui/ui/input";
 import {
-  Progress,
-  ProgressIndicator,
-  ProgressLabel,
-  ProgressTrack,
-  ProgressValue,
-} from "@blog/ui/ui/progress";
-import { Tabs, TabsList, TabsPanel, TabsTab } from "@blog/ui/ui/tabs";
-import {
-  ClipboardPasteIcon,
+  ExternalLinkIcon,
+  EyeIcon,
   ImagesIcon,
-  Link2Icon,
   NewspaperIcon,
   PencilIcon,
   PlusIcon,
   Trash2Icon,
-  XIcon,
 } from "@blog/ui/icons";
 import { useRef, useState } from "react";
 import {
   AdminAiPolishPanel,
   type PolishPresetItem,
 } from "../../components/admin/AdminAiPolishPanel";
+import {
+  AdminContentImagePanel,
+  useAdminContentImages,
+} from "../../components/admin/AdminContentImagePanel";
+import {
+  AdminContentPreviewDialog,
+  type PreviewTheme,
+} from "../../components/admin/AdminContentPreviewDialog";
 import { AdminImageUploadField } from "../../components/admin/AdminImageUploadField";
 import {
   AdminMarkdownEditor,
   AdminMarkdownToolbar,
   applyMarkdownToolbarAction,
+  type MarkdownEditorMode,
   type MarkdownToolbarAction,
 } from "../../components/admin/AdminMarkdownEditor";
 import { AdminTagInput } from "../../components/admin/AdminTagInput";
-import { formatDate, type AdminArticle } from "../../lib/admin-content";
+import { buildPublicArticleHref, formatDate, type AdminArticle } from "../../lib/admin-content";
+import { useUndoableTags, useUndoableText } from "../../lib/admin-undo";
 import { buildHead } from "../../lib/seo";
 import { PRESET_PROMPTS, ensureLlmSettings } from "../../scripts/admin-ai-polish";
-import {
-  COVER_IMAGE_MAX_SIZE,
-  uploadImageWithProgress,
-  validateImageFile,
-  validateImageUrl,
-} from "../../scripts/admin-upload";
+import { COVER_IMAGE_MAX_SIZE } from "../../scripts/admin-upload";
 
 export const Route = createFileRoute("/admin/articles")({
   head: () => buildHead({ title: "子衿的个人博客后台", description: "文章管理" }),
@@ -91,7 +86,6 @@ type ArticlesResponse = {
 type ArticlesPayload = { articles: AdminArticle[] };
 
 type StatusBanner = { text: string; variant: "info" | "success" | "error" };
-type ContentImageEntry = { id: string; url: string; label: string; altText: string };
 
 const ARTICLE_TOOLBAR_ACTIONS: readonly MarkdownToolbarAction[] = [
   "bold",
@@ -135,24 +129,25 @@ function AdminArticlesPage() {
   const [status, setStatus] = useState<StatusBanner | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editIndex, setEditIndex] = useState<number | null>(null);
-  const [title, setTitle] = useState("");
+  const titleField = useUndoableText("");
   const [coverImage, setCoverImage] = useState("");
-  const [tags, setTags] = useState<string[]>([]);
-  const [content, setContent] = useState("");
+  const tagsField = useUndoableTags([]);
+  const contentField = useUndoableText("");
+  const title = titleField.value;
+  const tags = tagsField.tags;
+  const content = contentField.value;
+  const [editorMode, setEditorMode] = useState<MarkdownEditorMode>("edit");
   const [polishOpen, setPolishOpen] = useState(false);
-  const [imagePanelOpen, setImagePanelOpen] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [previewInitialTheme, setPreviewInitialTheme] = useState<PreviewTheme>("light");
   const [saving, setSaving] = useState(false);
+  const currentArticle = editIndex !== null ? articles[editIndex] : undefined;
 
-  // Content image paste + URL insert state
-  const [pasteProgress, setPasteProgress] = useState<number | null>(null);
-  const [pasteStatus, setPasteStatus] = useState<StatusBanner | null>(null);
-  const [imageUrlValue, setImageUrlValue] = useState("");
-  const [urlPreviewSrc, setUrlPreviewSrc] = useState("");
-  const [urlValidating, setUrlValidating] = useState(false);
-  const [urlValid, setUrlValid] = useState(false);
-  const [urlBadgeText, setUrlBadgeText] = useState("");
-  const [urlStatus, setUrlStatus] = useState<StatusBanner | null>(null);
-  const [contentImages, setContentImages] = useState<ContentImageEntry[]>([]);
+  const contentImages = useAdminContentImages({
+    textareaRef: contentTextareaRef,
+    getValue: contentField.getValue,
+    onValueChange: contentField.commitDiscrete,
+  });
 
   async function saveArticles(next: AdminArticle[]): Promise<boolean> {
     try {
@@ -180,20 +175,20 @@ function AdminArticlesPage() {
 
   function resetModalState() {
     setEditIndex(null);
-    setTitle("");
+    titleField.reset("");
     setCoverImage("");
-    setTags([]);
-    setContent("");
+    tagsField.reset([]);
+    contentField.reset("");
+    setEditorMode("edit");
     setPolishOpen(false);
-    setImagePanelOpen(false);
-    setPasteProgress(null);
-    setPasteStatus(null);
-    setImageUrlValue("");
-    setUrlPreviewSrc("");
-    setUrlValid(false);
-    setUrlBadgeText("");
-    setUrlStatus(null);
-    setContentImages([]);
+    setPreviewOpen(false);
+    setPreviewInitialTheme("light");
+    contentImages.reset();
+  }
+
+  function openPreview() {
+    setPreviewInitialTheme(document.documentElement.classList.contains("dark") ? "dark" : "light");
+    setPreviewOpen(true);
   }
 
   function openCreateDialog() {
@@ -206,139 +201,20 @@ function AdminArticlesPage() {
     if (!article) return;
     resetModalState();
     setEditIndex(index);
-    setTitle(article.title || "");
+    titleField.reset(article.title || "");
     setCoverImage(article.coverImage || "");
-    setTags(
+    tagsField.reset(
       Array.isArray(article.tags)
         ? article.tags.map((t) => String(t).trim().replace(/^#+/, "").trim()).filter(Boolean)
         : [],
     );
-    setContent(article.content || "");
+    contentField.reset(article.content || "");
     setDialogOpen(true);
   }
 
   function closeDialog() {
     setDialogOpen(false);
     resetModalState();
-  }
-
-  function insertMarkdownImage(url: string, altText: string) {
-    if (!url) return;
-    const markdown = `\n![${altText || "图片"}](${url})\n`;
-    const textarea = contentTextareaRef.current;
-    if (!textarea) {
-      setContent((prev) => prev + markdown);
-      return;
-    }
-    const start = textarea.selectionStart ?? textarea.value.length;
-    const text = textarea.value;
-    const nextValue = text.substring(0, start) + markdown + text.substring(start);
-    textarea.value = nextValue;
-    textarea.selectionStart = textarea.selectionEnd = start + markdown.length;
-    setContent(nextValue);
-  }
-
-  function appendContentImageItem(url: string, label: string, altText: string) {
-    const id = "content-img-" + Date.now() + "-" + Math.random().toString(36).slice(2, 9);
-    setContentImages((prev) => [
-      ...prev,
-      { id, url, label: label || url, altText: altText || label },
-    ]);
-  }
-
-  async function uploadContentImage(file: File, label: string) {
-    const check = validateImageFile(file, COVER_IMAGE_MAX_SIZE);
-    if (!check.valid) {
-      setPasteStatus({
-        text:
-          check.reason === "type"
-            ? "正文图片仅支持 JPG、PNG、GIF、WebP 格式"
-            : `图片过大 (${check.sizeMb}MB)，最大支持 ${check.maxSizeMb}MB`,
-        variant: "error",
-      });
-      return;
-    }
-
-    setPasteProgress(0);
-    setPasteStatus({ text: "正在上传正文图片...", variant: "info" });
-
-    try {
-      const image = await uploadImageWithProgress("/api/upload/content", file, setPasteProgress);
-      setPasteProgress(100);
-      insertMarkdownImage(image.url, label || file.name || "正文图片");
-      appendContentImageItem(
-        image.url,
-        file.name || label || "正文图片",
-        label || file.name || "正文图片",
-      );
-      setPasteStatus({ text: "正文图片上传并插入成功", variant: "success" });
-      window.setTimeout(() => setPasteProgress(null), 500);
-    } catch (err) {
-      setPasteProgress(null);
-      setPasteStatus({
-        text: err instanceof Error ? err.message : "正文图片上传失败",
-        variant: "error",
-      });
-    }
-  }
-
-  async function handleClipboardPaste(event: React.ClipboardEvent) {
-    const items = event.clipboardData?.items;
-    if (!items) return;
-
-    const imageFiles = Array.from(items)
-      .filter((item) => item.type.startsWith("image/"))
-      .map((item) => item.getAsFile())
-      .filter((file): file is File => Boolean(file));
-
-    if (imageFiles.length === 0) return;
-    event.preventDefault();
-
-    for (const file of imageFiles) {
-      await uploadContentImage(file, "粘贴图片");
-    }
-  }
-
-  async function handleValidateImageUrl() {
-    const trimmed = imageUrlValue.trim();
-    if (!trimmed) {
-      setUrlStatus({ text: "请输入图片 URL", variant: "error" });
-      return;
-    }
-    if (!/^https?:\/\/.+/i.test(trimmed)) {
-      setUrlStatus({ text: "URL 必须以 http:// 或 https:// 开头", variant: "error" });
-      return;
-    }
-
-    setUrlValid(false);
-    setUrlValidating(true);
-    setUrlPreviewSrc(trimmed);
-    setUrlBadgeText("验证中...");
-    setUrlStatus({ text: "正在验证图片链接...", variant: "info" });
-
-    const result = await validateImageUrl(trimmed);
-    setUrlValidating(false);
-    if (result.valid) {
-      setUrlValid(true);
-      setUrlBadgeText(`验证通过 (${result.type})`);
-      setUrlStatus({ text: "图片链接验证通过，可以插入", variant: "success" });
-    } else {
-      setUrlValid(false);
-      setUrlBadgeText(`验证失败: ${result.error}`);
-      setUrlStatus({ text: "图片链接验证失败", variant: "error" });
-    }
-  }
-
-  function handleConfirmInsertUrl() {
-    const trimmed = imageUrlValue.trim();
-    if (!trimmed || !urlValid) return;
-    insertMarkdownImage(trimmed, "图床图片");
-    appendContentImageItem(trimmed, "图床链接", "图床图片");
-    setImageUrlValue("");
-    setUrlPreviewSrc("");
-    setUrlValid(false);
-    setUrlBadgeText("");
-    setUrlStatus({ text: "图片已插入正文", variant: "success" });
   }
 
   async function handleTogglePolish() {
@@ -387,7 +263,12 @@ function AdminArticlesPage() {
     if (!trimmedContent) {
       toastManager.add({ title: "请输入文章内容", type: "error" });
       setStatus({ text: "请输入文章内容", variant: "error" });
-      contentTextareaRef.current?.focus();
+      if (editorMode === "preview") {
+        setEditorMode("edit");
+        requestAnimationFrame(() => contentTextareaRef.current?.focus());
+      } else {
+        contentTextareaRef.current?.focus();
+      }
       return;
     }
     if (tags.length === 0) {
@@ -499,6 +380,22 @@ function AdminArticlesPage() {
 
                 <div className="flex shrink-0 items-center gap-1.5">
                   <Button
+                    variant="outline"
+                    size="icon-sm"
+                    data-action="view-public"
+                    title="查看前台"
+                    aria-label={`查看前台 ${article.title}`}
+                    render={
+                      <a
+                        href={buildPublicArticleHref(article, index)}
+                        target="_blank"
+                        rel="noreferrer"
+                      />
+                    }
+                  >
+                    <ExternalLinkIcon className="size-4" />
+                  </Button>
+                  <Button
                     type="button"
                     variant="outline"
                     size="icon-sm"
@@ -533,7 +430,10 @@ function AdminArticlesPage() {
           if (!open) closeDialog();
         }}
       >
-        <DialogPopup id="article-modal" className="max-w-3xl">
+        <DialogPopup
+          id="article-modal"
+          className={editorMode === "split" ? "max-w-5xl" : "max-w-3xl"}
+        >
           <DialogHeader className="px-5 py-3.5">
             <DialogTitle id="modal-title" className="text-lg">
               {editIndex !== null ? "编辑文章" : "添加文章"}
@@ -573,8 +473,7 @@ function AdminArticlesPage() {
                     required
                     minLength={5}
                     maxLength={100}
-                    value={title}
-                    onChange={(event) => setTitle(event.target.value)}
+                    {...titleField.bind}
                   />
                 </Field>
 
@@ -590,8 +489,7 @@ function AdminArticlesPage() {
                     </div>
                     <AdminTagInput
                       id="tag-input"
-                      tags={tags}
-                      onChange={setTags}
+                      controller={tagsField}
                       max={5}
                       requireHash
                       prefixHashOnBadge
@@ -627,22 +525,25 @@ function AdminArticlesPage() {
                     </FieldLabel>
                     <AdminMarkdownToolbar
                       actions={ARTICLE_TOOLBAR_ACTIONS}
-                      onAction={(action) =>
+                      mode={editorMode}
+                      onModeChange={setEditorMode}
+                      onAction={(action, tableSize) =>
                         applyMarkdownToolbarAction(
                           contentTextareaRef.current,
                           action,
-                          setContent,
+                          contentField.commitDiscrete,
                           "block",
+                          tableSize,
                         )
                       }
                       extraActions={
                         <Button
                           type="button"
                           id="btn-toggle-content-image"
-                          variant={imagePanelOpen ? "secondary" : "ghost"}
+                          variant={contentImages.panelOpen ? "secondary" : "ghost"}
                           size="xs"
                           onMouseDown={(event) => event.preventDefault()}
-                          onClick={() => setImagePanelOpen((prev) => !prev)}
+                          onClick={() => contentImages.setPanelOpen((prev) => !prev)}
                         >
                           <ImagesIcon className="size-3.5" />
                           <span>插图</span>
@@ -658,170 +559,21 @@ function AdminArticlesPage() {
                     id="a-content"
                     name="content"
                     textareaRef={contentTextareaRef}
+                    mode={editorMode}
                     rows={10}
                     value={content}
-                    onValueChange={setContent}
-                    placeholder="Markdown 正文，支持直接粘贴图片"
+                    onChange={contentField.onChange}
+                    onDiscreteChange={contentField.commitDiscrete}
+                    onKeyDown={contentField.onKeyDown}
+                    placeholder="Markdown 正文，支持直接粘贴图片或表格"
                     required
                     minHeightClassName="min-h-48"
                     editorMinHeight="12rem"
                     editorMaxHeight="22rem"
-                    onPaste={(event) => void handleClipboardPaste(event)}
+                    onPaste={(event) => void contentImages.handleClipboardPaste(event)}
                   />
 
-                  <Collapsible open={imagePanelOpen} onOpenChange={setImagePanelOpen}>
-                    <CollapsiblePanel>
-                      <div className="mt-1.5 flex w-full flex-col gap-2.5 rounded-lg border bg-muted/20 p-3">
-                        <Tabs defaultValue="paste">
-                          <TabsList>
-                            <TabsTab value="paste">
-                              <ClipboardPasteIcon className="size-3.5" />
-                              <span>粘贴</span>
-                            </TabsTab>
-                            <TabsTab value="url">
-                              <Link2Icon className="size-3.5" />
-                              <span>链接</span>
-                            </TabsTab>
-                          </TabsList>
-
-                          <TabsPanel value="paste" className="mt-2.5 flex flex-col gap-2">
-                            <div
-                              id="paste-area"
-                              tabIndex={0}
-                              role="button"
-                              aria-label="粘贴图片上传区域"
-                              onClick={() =>
-                                setPasteStatus({
-                                  text: "复制图片后按 Ctrl+V 粘贴",
-                                  variant: "info",
-                                })
-                              }
-                              onPaste={(event) => void handleClipboardPaste(event)}
-                              className="flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed px-3 py-2.5 text-center text-muted-foreground text-xs transition-colors hover:border-ring hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-                            >
-                              <ClipboardPasteIcon className="size-3.5 shrink-0" />
-                              <span>选中此处按 Ctrl+V 粘贴图片</span>
-                            </div>
-
-                            {pasteProgress !== null && (
-                              <Progress value={pasteProgress} max={100}>
-                                <div className="flex items-center justify-between gap-2 text-xs">
-                                  <ProgressLabel>上传中</ProgressLabel>
-                                  <ProgressValue />
-                                </div>
-                                <ProgressTrack>
-                                  <ProgressIndicator />
-                                </ProgressTrack>
-                              </Progress>
-                            )}
-
-                            {pasteStatus && (
-                              <Alert id="paste-status" variant={pasteStatus.variant}>
-                                <AlertDescription>{pasteStatus.text}</AlertDescription>
-                              </Alert>
-                            )}
-                          </TabsPanel>
-
-                          <TabsPanel value="url" className="mt-2.5 flex flex-col gap-2">
-                            <div className="flex w-full items-center gap-2">
-                              <Input
-                                id="image-url-input"
-                                size="sm"
-                                type="url"
-                                placeholder="https://example.com/image.jpg"
-                                value={imageUrlValue}
-                                onChange={(event) => {
-                                  setImageUrlValue(event.target.value);
-                                  setUrlValid(false);
-                                }}
-                              />
-                              <Button
-                                type="button"
-                                id="btn-insert-url"
-                                size="sm"
-                                loading={urlValidating}
-                                onClick={() => void handleValidateImageUrl()}
-                              >
-                                验证
-                              </Button>
-                            </div>
-
-                            {urlPreviewSrc && (
-                              <div
-                                id="url-preview"
-                                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-2"
-                              >
-                                <div className="flex items-center gap-2">
-                                  <img
-                                    id="url-preview-img"
-                                    src={urlPreviewSrc}
-                                    alt="预览"
-                                    className="size-9 rounded border object-cover"
-                                  />
-                                  <Badge
-                                    id="url-preview-status"
-                                    variant={
-                                      urlValid ? "success" : urlValidating ? "secondary" : "error"
-                                    }
-                                  >
-                                    {urlBadgeText || "验证中…"}
-                                  </Badge>
-                                </div>
-                                <Button
-                                  type="button"
-                                  id="btn-confirm-url"
-                                  size="xs"
-                                  disabled={!urlValid}
-                                  onClick={handleConfirmInsertUrl}
-                                >
-                                  插入
-                                </Button>
-                              </div>
-                            )}
-
-                            {urlStatus && (
-                              <Alert id="url-status" variant={urlStatus.variant}>
-                                <AlertDescription>{urlStatus.text}</AlertDescription>
-                              </Alert>
-                            )}
-                          </TabsPanel>
-                        </Tabs>
-
-                        {contentImages.length > 0 && (
-                          <div id="content-images-list" className="flex flex-wrap gap-1.5">
-                            {contentImages.map((img) => (
-                              <div
-                                key={img.id}
-                                className="flex items-center gap-1.5 rounded-md border bg-background px-1.5 py-0.5 text-xs"
-                              >
-                                <img
-                                  src={img.url}
-                                  alt={img.altText}
-                                  className="size-5 rounded-xs object-cover"
-                                />
-                                <span className="max-w-32 truncate text-foreground">
-                                  {img.label}
-                                </span>
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="icon-xs"
-                                  aria-label={`移除 ${img.label}`}
-                                  onClick={() =>
-                                    setContentImages((prev) =>
-                                      prev.filter((item) => item.id !== img.id),
-                                    )
-                                  }
-                                >
-                                  <XIcon className="size-3" />
-                                </Button>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    </CollapsiblePanel>
-                  </Collapsible>
+                  <AdminContentImagePanel controller={contentImages} />
 
                   <AdminAiPolishPanel
                     open={polishOpen}
@@ -830,7 +582,10 @@ function AdminArticlesPage() {
                     presets={ARTICLE_POLISH_PRESETS}
                     customPlaceholder="自定义指令（可选）"
                     onApply={(polished) => {
-                      setContent(polished);
+                      contentField.commitDiscrete(polished);
+                      if (editorMode !== "preview") {
+                        requestAnimationFrame(() => contentTextareaRef.current?.focus());
+                      }
                       setStatus({ text: "已应用润色", variant: "success" });
                       toastManager.add({ title: "已应用润色", type: "success" });
                     }}
@@ -849,21 +604,48 @@ function AdminArticlesPage() {
               </div>
             </DialogPanel>
 
-            <DialogFooter className="px-5 py-3">
+            <DialogFooter className="px-5 py-3 sm:justify-between">
               <Button
                 type="button"
-                id="btn-cancel"
+                id="btn-preview-article"
                 size="sm"
                 variant="outline"
-                onClick={closeDialog}
+                onClick={openPreview}
               >
-                取消
+                <EyeIcon className="size-3.5" />
+                <span>预览前台</span>
               </Button>
-              <Button type="submit" size="sm" loading={saving}>
-                保存
-              </Button>
+              <div className="flex flex-col-reverse gap-2 sm:flex-row">
+                <Button
+                  type="button"
+                  id="btn-cancel"
+                  size="sm"
+                  variant="outline"
+                  onClick={closeDialog}
+                >
+                  取消
+                </Button>
+                <Button type="submit" size="sm" loading={saving}>
+                  保存
+                </Button>
+              </div>
             </DialogFooter>
           </form>
+
+          <AdminContentPreviewDialog
+            open={previewOpen}
+            onOpenChange={setPreviewOpen}
+            initialTheme={previewInitialTheme}
+            target={{
+              kind: "article",
+              title,
+              cover: coverImage,
+              tags,
+              content,
+              date: currentArticle?.date,
+              updatedAt: currentArticle?.updatedAt,
+            }}
+          />
         </DialogPopup>
       </Dialog>
     </div>

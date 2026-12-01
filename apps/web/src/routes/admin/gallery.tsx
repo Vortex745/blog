@@ -29,6 +29,7 @@ import {
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@blog/ui/ui/tabs";
 import { EyeIcon, ImagesIcon, Link2Icon, Trash2Icon, UploadIcon } from "@blog/ui/icons";
 import { useRef, useState } from "react";
+import { useUndoableText } from "../../lib/admin-undo";
 import { buildHead } from "../../lib/seo";
 import { uploadImageWithProgress, validateImageUrl } from "../../scripts/admin-upload";
 
@@ -123,6 +124,7 @@ function AdminGalleryPage() {
   const queryClient = useQueryClient();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const uploadNameInputRef = useRef<HTMLInputElement | null>(null);
+  const urlValidateSeqRef = useRef(0);
 
   const galleryQuery = useQuery({
     queryKey: ["admin-gallery"],
@@ -141,13 +143,14 @@ function AdminGalleryPage() {
   const [uploadProgress, setUploadProgress] = useState<UploadProgressRow[]>([]);
   const [uploadStatus, setUploadStatus] = useState<StatusBanner | null>(null);
 
-  // Local batch naming modal
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
-  const [uploadBaseName, setUploadBaseName] = useState("");
+  const uploadBaseNameField = useUndoableText("");
+  const uploadBaseName = uploadBaseNameField.value;
 
-  // URL import state
-  const [urlTitle, setUrlTitle] = useState("");
-  const [urlValue, setUrlValue] = useState("");
+  const urlTitleField = useUndoableText("");
+  const urlValueField = useUndoableText("");
+  const urlTitle = urlTitleField.value;
+  const urlValue = urlValueField.value;
   const [urlPreviewSrc, setUrlPreviewSrc] = useState("");
   const [urlValidating, setUrlValidating] = useState(false);
   const [urlValid, setUrlValid] = useState(false);
@@ -187,7 +190,9 @@ function AdminGalleryPage() {
       return;
     }
     setPendingFiles(imageFiles);
-    setUploadBaseName(imageFiles.length === 1 ? stripFileExtension(imageFiles[0]?.name) : "");
+    uploadBaseNameField.reset(
+      imageFiles.length === 1 ? stripFileExtension(imageFiles[0]?.name) : "",
+    );
     window.setTimeout(() => {
       uploadNameInputRef.current?.focus();
       uploadNameInputRef.current?.select();
@@ -196,7 +201,7 @@ function AdminGalleryPage() {
 
   function closeUploadNameModal() {
     setPendingFiles([]);
-    setUploadBaseName("");
+    uploadBaseNameField.reset("");
   }
 
   async function uploadGalleryImage(file: File, title: string, currentList: GalleryItem[]) {
@@ -269,8 +274,17 @@ function AdminGalleryPage() {
     }
   }
 
+  function clearUrlValidationState() {
+    urlValidateSeqRef.current += 1;
+    setUrlValidating(false);
+    setUrlValid(false);
+    setUrlPreviewSrc("");
+    setUrlBadgeText("");
+    setUrlStatus(null);
+  }
+
   async function handleValidateUrl() {
-    const trimmed = urlValue.trim();
+    const trimmed = urlValueField.getValue().trim();
     if (!trimmed) {
       setUrlStatus({ text: "请输入图片 URL", variant: "error" });
       return;
@@ -280,6 +294,7 @@ function AdminGalleryPage() {
       return;
     }
 
+    const seq = ++urlValidateSeqRef.current;
     setUrlValid(false);
     setUrlValidating(true);
     setUrlPreviewSrc(trimmed);
@@ -287,6 +302,7 @@ function AdminGalleryPage() {
     setUrlStatus({ text: "正在验证图片链接...", variant: "info" });
 
     const result = await validateImageUrl(trimmed);
+    if (urlValidateSeqRef.current !== seq) return;
     setUrlValidating(false);
     if (result.valid) {
       setUrlValid(true);
@@ -319,8 +335,8 @@ function AdminGalleryPage() {
 
     const updated = await saveGallery([item, ...gallery]);
     if (updated) {
-      setUrlValue("");
-      setUrlTitle("");
+      urlValueField.reset("");
+      urlTitleField.reset("");
       setUrlPreviewSrc("");
       setUrlValid(false);
       setUrlBadgeText("");
@@ -445,8 +461,7 @@ function AdminGalleryPage() {
                   id="gallery-url-title-input"
                   type="text"
                   placeholder="为这张图片添加标题"
-                  value={urlTitle}
-                  onChange={(event) => setUrlTitle(event.target.value)}
+                  {...urlTitleField.bind}
                 />
               </Field>
 
@@ -459,8 +474,13 @@ function AdminGalleryPage() {
                     placeholder="输入图片 URL，如 https://example.com/image.jpg"
                     value={urlValue}
                     onChange={(event) => {
-                      setUrlValue(event.target.value);
-                      setUrlValid(false);
+                      urlValueField.onChange(event);
+                      clearUrlValidationState();
+                    }}
+                    onKeyDown={(event) => {
+                      if (urlValueField.handleKeyDown(event) !== null) {
+                        clearUrlValidationState();
+                      }
                     }}
                   />
                   <Button
@@ -652,8 +672,11 @@ function AdminGalleryPage() {
                 maxLength={80}
                 autoComplete="off"
                 value={uploadBaseName}
-                onChange={(event) => setUploadBaseName(event.target.value)}
+                onChange={uploadBaseNameField.onChange}
                 onKeyDown={(event) => {
+                  uploadBaseNameField.handleKeyDown(event);
+                  if (event.defaultPrevented) return;
+                  if (event.nativeEvent.isComposing || event.keyCode === 229) return;
                   if (event.key === "Enter") {
                     event.preventDefault();
                     void confirmLocalUpload();

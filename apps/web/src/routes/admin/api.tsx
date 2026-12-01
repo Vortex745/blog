@@ -18,6 +18,7 @@ import { Input } from "@blog/ui/ui/input";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@blog/ui/ui/input-group";
 import { EyeIcon, EyeOffIcon } from "@blog/ui/icons";
 import { useCallback, useRef, useState } from "react";
+import { readInputSelection, useUndoableText } from "../../lib/admin-undo";
 import { requestLlmChat } from "../../scripts/admin-llm";
 import { buildHead } from "../../lib/seo";
 
@@ -44,9 +45,12 @@ type StatusState = {
 
 function AdminApiPage() {
   const queryClient = useQueryClient();
-  const [baseUrl, setBaseUrl] = useState("");
-  const [apiKey, setApiKey] = useState("");
-  const [model, setModel] = useState("");
+  const baseUrlField = useUndoableText("");
+  const apiKeyField = useUndoableText("");
+  const modelField = useUndoableText("");
+  const baseUrl = baseUrlField.value;
+  const apiKey = apiKeyField.value;
+  const model = modelField.value;
   const [models, setModels] = useState<string[]>([]);
   const [showPassword, setShowPassword] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -55,6 +59,7 @@ function AdminApiPage() {
 
   const detectTimerRef = useRef<number | undefined>(undefined);
   const statusTimerRef = useRef<number | undefined>(undefined);
+  const modelInputRef = useRef<HTMLInputElement | null>(null);
 
   const envConfigQuery = useQuery({
     queryKey: ["admin-env-config"],
@@ -78,10 +83,10 @@ function AdminApiPage() {
     setLastSyncedConfig(conf);
     if (conf) {
       const isOk = conf.LLM_API_KEY === "true" && !!conf.LLM_BASE_URL && !!conf.LLM_MODEL;
-      setBaseUrl(conf.LLM_BASE_URL || "");
-      setModel(conf.LLM_MODEL || "");
+      baseUrlField.reset(conf.LLM_BASE_URL || "");
+      modelField.reset(conf.LLM_MODEL || "");
       if (conf.LLM_API_KEY === "true") {
-        setApiKey("********");
+        apiKeyField.reset("********");
       }
       setBadge({
         text: isOk ? "已配置" : "未配置",
@@ -131,8 +136,8 @@ function AdminApiPage() {
       if (data.ok && data.models) {
         const modelIds = data.models.map((item) => item.id);
         setModels(modelIds);
-        if (!model && modelIds.length > 0) {
-          setModel(modelIds[0]);
+        if (!modelField.getValue().trim() && modelIds.length > 0) {
+          modelField.commitDiscrete(modelIds[0]);
         }
         setBadge({ text: `已检测到 ${modelIds.length} 个模型`, variant: "success" });
       } else {
@@ -193,7 +198,7 @@ function AdminApiPage() {
       }
 
       if (trimmedApiKey && trimmedApiKey !== "********") {
-        setApiKey("********");
+        apiKeyField.reset("********");
       }
 
       try {
@@ -250,9 +255,14 @@ function AdminApiPage() {
               placeholder="https://api.openai.com/v1"
               value={baseUrl}
               onChange={(event) => {
-                const next = event.target.value;
-                setBaseUrl(next);
-                scheduleDetect(next, apiKey);
+                baseUrlField.onChange(event);
+                scheduleDetect(event.target.value, apiKey);
+              }}
+              onKeyDown={(event) => {
+                const restored = baseUrlField.handleKeyDown(event);
+                if (restored !== null) {
+                  scheduleDetect(restored, apiKey);
+                }
               }}
             />
           </Field>
@@ -266,9 +276,14 @@ function AdminApiPage() {
                 placeholder="输入 API Key (留空表示不修改)"
                 value={apiKey}
                 onChange={(event) => {
-                  const next = event.target.value;
-                  setApiKey(next);
-                  scheduleDetect(baseUrl, next);
+                  apiKeyField.onChange(event);
+                  scheduleDetect(baseUrl, event.target.value);
+                }}
+                onKeyDown={(event) => {
+                  const restored = apiKeyField.handleKeyDown(event);
+                  if (restored !== null) {
+                    scheduleDetect(baseUrl, restored);
+                  }
                 }}
               />
               <InputGroupAddon align="inline-end">
@@ -290,14 +305,22 @@ function AdminApiPage() {
             <Autocomplete
               items={models}
               value={model}
-              onValueChange={(nextValue) => setModel(nextValue)}
+              onValueChange={(nextValue, eventDetails) => {
+                if (eventDetails.reason === "input-change") {
+                  modelField.setTyping(nextValue, readInputSelection(modelInputRef.current));
+                } else {
+                  modelField.commitDiscrete(nextValue);
+                }
+              }}
               openOnInputClick={models.length > 0}
             >
               <AutocompleteInput
+                ref={modelInputRef}
                 id="llm-model"
                 placeholder="gpt-4o-mini"
                 showTrigger={models.length > 0}
                 autoComplete="off"
+                onKeyDown={modelField.onKeyDown}
               />
               <AutocompletePopup>
                 <AutocompleteEmpty>暂无可选模型，可直接输入模型名称</AutocompleteEmpty>

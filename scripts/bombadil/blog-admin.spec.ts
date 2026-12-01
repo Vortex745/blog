@@ -30,6 +30,8 @@ function isAllowedAdminHref(href: string | null): boolean {
   }
 }
 
+const MARKDOWN_TEXTAREA_IDS = new Set(["a-content", "p-desc", "philosophy-content"]);
+
 const adminSignals = extract((state) => {
   const doc = state.document;
   const win = state.window;
@@ -37,6 +39,32 @@ const adminSignals = extract((state) => {
   const ready = doc.readyState === "complete";
   const hasSidebar = doc.querySelector('[data-slot="sidebar"]') !== null;
   const hasSidebarTrigger = doc.querySelector('[data-slot="sidebar-trigger"]') !== null;
+  const activeEl = doc.activeElement as HTMLTextAreaElement | null;
+  const markdownAreaFocused = Boolean(
+    activeEl &&
+    MARKDOWN_TEXTAREA_IDS.has(activeEl.id) &&
+    activeEl.tagName === "TEXTAREA" &&
+    !activeEl.readOnly,
+  );
+  const openDialogs = Array.from(
+    doc.querySelectorAll<HTMLElement>('[data-slot="dialog-popup"][data-open]'),
+  );
+  const dialogOverflow = openDialogs.some(
+    (dialog) => dialog.clientWidth > 0 && dialog.scrollWidth > dialog.clientWidth + 2,
+  );
+  const previews = Array.from(doc.querySelectorAll<HTMLElement>("[data-markdown-preview]"));
+  const previewOverflow = previews.some(
+    (preview) => preview.clientWidth > 0 && preview.scrollWidth > preview.clientWidth + 2,
+  );
+  const previewModeToolbarValid = Array.from(
+    doc.querySelectorAll<HTMLElement>('[data-editor-mode="preview"][aria-pressed="true"]'),
+  ).every((modeBtn) => {
+    const toolbar = modeBtn.closest('[data-slot="toolbar"]');
+    if (!toolbar) return true;
+    return Array.from(toolbar.querySelectorAll<HTMLButtonElement>("[data-action]")).every(
+      (btn) => btn.disabled || btn.getAttribute("aria-disabled") === "true",
+    );
+  });
   const exitLinkRects = Array.from(doc.querySelectorAll('a[href="/"]'), (link) =>
     link.getBoundingClientRect(),
   )
@@ -47,6 +75,10 @@ const adminSignals = extract((state) => {
     ready,
     isLoginRedirect: pathname.startsWith("/admin/login"),
     hasSidebarControl: hasSidebar || hasSidebarTrigger,
+    markdownAreaFocused,
+    dialogOverflow,
+    previewOverflow,
+    previewModeToolbarValid,
     exitLinkRects,
   };
 });
@@ -65,9 +97,17 @@ const adminTargets = extract((state) =>
       "#btn-refresh-dashboard",
       "#btn-add",
       "#btn-cancel",
+      "#btn-toggle-content-image",
+      "#btn-preview-article",
+      "#btn-preview-project",
+      "[data-preview-viewport]",
+      "[data-preview-theme-toggle]",
       '[data-slot="dialog-popup"] [aria-label="Close"]',
       '[data-slot="tabs-tab"]',
       '[data-action="edit"]',
+      "[data-editor-mode]",
+      '[data-slot="toolbar"] [data-action]',
+      '[aria-label^="插入 "][aria-label$=" 表格"]',
     ].join(", "),
     (el) => EXCLUDED_ADMIN_BUTTON_TEXTS.some((text) => (el.textContent || "").includes(text)),
   ),
@@ -77,6 +117,16 @@ export const admin_stays_authenticated = always(() => !adminSignals.current.isLo
 
 export const admin_sidebar_always_accessible = always(
   () => !adminSignals.current.ready || adminSignals.current.hasSidebarControl,
+);
+
+export const admin_dialog_no_horizontal_overflow = always(
+  () => !adminSignals.current.ready || !adminSignals.current.dialogOverflow,
+);
+
+export const admin_markdown_preview_consistent = always(
+  () =>
+    !adminSignals.current.ready ||
+    (!adminSignals.current.previewOverflow && adminSignals.current.previewModeToolbarValid),
 );
 
 const EXTERNAL_FETCH_INPUT_IDS = new Set([
@@ -89,8 +139,7 @@ const EXTERNAL_FETCH_INPUT_IDS = new Set([
 
 const safeAdminDefaults = defaultActions.filter((action) => {
   if (isAction(action, "TypeText")) {
-    // 不向外部探测 URL 输入框注入随机乱码触发预期的 4xx 验证错误
-    return false;
+    return adminSignals.current.markdownAreaFocused;
   }
   if (isAction(action, "Click")) {
     const fp = action.Click.fingerprint;

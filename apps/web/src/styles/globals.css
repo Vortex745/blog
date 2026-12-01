@@ -5,7 +5,7 @@
 @import "allo-font/friendly" layer(base);
 @import "@fontsource-variable/geist-mono" layer(base);
 
-@custom-variant dark (&:is(.dark *));
+@custom-variant dark (&:is(.dark *):not([data-preview-theme="light"], [data-preview-theme="light"] *));
 
 @theme inline {
   --animate-skeleton: skeleton 2s -1s infinite linear;
@@ -149,7 +149,8 @@
   }
 }
 
-:root {
+:root,
+[data-preview-theme="light"] {
   color-scheme: light;
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
@@ -198,7 +199,8 @@
   --sidebar-ring: var(--color-neutral-400);
 }
 
-.dark {
+.dark,
+[data-preview-theme="dark"] {
   color-scheme: dark;
   --destructive-foreground: var(--color-red-400);
   --info: var(--color-blue-500);
@@ -251,7 +253,8 @@
   --public-accent-soft: --alpha(var(--color-black) / 6%);
 }
 
-.dark .public-surface {
+.dark .public-surface:not([data-preview-theme="light"]),
+.public-surface[data-preview-theme="dark"] {
   --background: oklch(0.15 0 0);
   --card: oklch(0.21 0 0);
   --public-accent: var(--color-neutral-100);
@@ -349,138 +352,41 @@
   border-radius: var(--radius-lg);
 }
 
-/* Admin live Markdown block editor (paired with admin-markdown-renderer.ts) */
-.markdown-renderer {
-  display: grid;
-  gap: 0.625rem;
-}
-
-.markdown-renderer-pane[hidden] {
-  display: none !important;
-}
-
-.markdown-source-hidden {
-  position: absolute !important;
-  left: -10000px !important;
-  top: auto !important;
-  width: 1px !important;
-  height: 1px !important;
-  min-height: 1px !important;
-  padding: 0 !important;
-  border: 0 !important;
-  opacity: 0 !important;
-  pointer-events: none !important;
-}
-
-.markdown-live-editor {
-  position: relative;
+.markdown-table-wrap {
   width: 100%;
-  min-height: var(--markdown-editor-min-h, 14rem);
-  max-height: var(--markdown-editor-max-h, none);
-  overflow: auto;
-  padding: 0.75rem 1rem;
-  border: 1px solid var(--input);
+  overflow-x: auto;
+  margin: 1.25em 0;
+  border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  background: var(--background);
-  color: var(--foreground);
-  font-family: var(--font-sans);
+}
+
+.prose.prose-coss .markdown-table-wrap table {
+  width: 100%;
+  margin: 0;
+  border-collapse: collapse;
   font-size: 0.875rem;
-  line-height: 1.65;
-  outline: none;
-  white-space: pre-wrap;
-  word-break: break-word;
-  transition:
-    border-color 150ms ease,
-    box-shadow 150ms ease;
+  line-height: 1.5;
 }
 
-.dark .markdown-live-editor {
-  background: color-mix(in srgb, var(--input) 32%, transparent);
-}
-
-.markdown-live-editor:focus {
-  border-color: var(--ring);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 24%, transparent);
-}
-
-.markdown-live-editor.is-empty::before {
-  content: attr(data-placeholder);
-  position: absolute;
-  inset: 0.75rem 1rem;
-  color: color-mix(in srgb, var(--muted-foreground) 72%, transparent);
-  white-space: pre-line;
-  pointer-events: none;
-}
-
-.markdown-live-line {
-  min-height: 1.65em;
-  margin: 0 0 0.45em;
-  outline: none;
-}
-
-.markdown-live-line:last-child {
-  margin-bottom: 0;
-}
-
-.markdown-live-heading {
-  margin: 0.85em 0 0.45em;
-  color: var(--foreground);
-  font-family: var(--font-heading);
-  font-weight: 600;
-  line-height: 1.25;
-}
-
-.markdown-live-heading:first-child {
-  margin-top: 0;
-}
-
-.markdown-live-heading-1 {
-  font-size: 1.6rem;
-}
-
-.markdown-live-heading-2 {
-  font-size: 1.35rem;
-}
-
-.markdown-live-heading-3 {
-  font-size: 1.15rem;
-}
-
-.markdown-live-heading-4,
-.markdown-live-heading-5,
-.markdown-live-heading-6 {
-  font-size: 1rem;
-}
-
-.markdown-live-quote {
-  margin: 0.5em 0;
-  padding-left: 0.875rem;
-  border-left: 3px solid var(--border);
-  color: var(--muted-foreground);
-}
-
-.markdown-live-unordered-list,
-.markdown-live-ordered-list {
-  position: relative;
-  padding-left: 1.5em;
-}
-
-.markdown-live-unordered-list::before,
-.markdown-live-ordered-list::before {
-  content: attr(data-marker);
-  position: absolute;
-  left: 0.35em;
-  color: var(--muted-foreground);
-  font-weight: 600;
-}
-
-.markdown-live-code {
-  padding: 0.125rem 0.375rem;
-  border-radius: var(--radius-sm);
+.prose.prose-coss .markdown-table-wrap thead th {
   background: var(--muted);
-  color: var(--code-foreground);
-  font-family: var(--font-mono);
-  font-size: 0.8125rem;
+  color: var(--foreground);
+  font-weight: 600;
+  text-align: left;
+  padding: 0.55rem 0.75rem;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.prose.prose-coss .markdown-table-wrap tbody td {
+  padding: 0.55rem 0.75rem;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+  color: var(--foreground);
+}
+
+.prose.prose-coss .markdown-table-wrap tbody tr:last-child td {
+  border-bottom: 0;
 }
 
 /* Restraint-first motion seams (Emil Kowalski tokens) */

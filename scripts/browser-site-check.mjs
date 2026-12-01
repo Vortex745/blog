@@ -12,12 +12,25 @@
  */
 import { spawn } from "node:child_process";
 import { mkdirSync } from "node:fs";
+import net from "node:net";
 import { resolve } from "node:path";
 import { chromium } from "playwright";
 import { createBrowserFixtureDirectory, startMockOpenAi } from "./mock-openai-sse.mjs";
 
-// 4601 fell into this machine's Hyper-V excluded range (4511-4610); 4620 sits in the open 4611-4710 band.
-const PORT = 4620;
+function getFreePort() {
+  return new Promise((done, reject) => {
+    const srv = net.createServer();
+    srv.unref();
+    srv.on("error", reject);
+    srv.listen(0, "127.0.0.1", () => {
+      const addr = srv.address();
+      const port = typeof addr === "object" && addr ? addr.port : 0;
+      srv.close(() => done(port));
+    });
+  });
+}
+
+const PORT = await getFreePort();
 const markdownArticleHref = "/articles/local-grape?from=chat#article-content";
 const markdownDeltas = [
   "### 种植要点\n\n**阳光",
@@ -129,7 +142,8 @@ async function seedContent() {
     {
       id: "pi-cli",
       title: "PI 终端助手",
-      description: "命令行里的 AI 助手",
+      description:
+        "命令行里的 AI 助手\n\n| 模块 | 技术选型 | 运行环境 | 观测指标 |\n| :--- | :--- | :---: | ---: |\n| 前端 | TypeScript, React 19, TanStack Start, Tailwind CSS | Browser | 100% |\n| 后端与编排 | Node.js, `SQLite | Drizzle ORM`, Better Auth | Server | 200ms |\n| 文档解析 | WeKnora DocReader, PyMuPDF, MarkItDown, 火山引擎 OCR | Worker | 99.9% |",
       category: "工具",
       tech: "Node",
     },
@@ -512,6 +526,52 @@ try {
   await expectText("项目列表", "PI 终端助手");
 
   await visit("/projects/local-pi-cli", "项目详情");
+  const publicTableCheck = await page.evaluate(() => {
+    const wrap = document.querySelector("article .markdown-table-wrap");
+    const headers = Array.from(wrap?.querySelectorAll("thead th") ?? []).map((el) =>
+      (el.textContent || "").trim(),
+    );
+    const rows = wrap?.querySelectorAll("tbody tr").length ?? 0;
+    const inlineCodeInCell = wrap?.querySelector("tbody td code")?.textContent?.trim() ?? "";
+    const rightAlign = wrap?.querySelector("thead th:last-child")?.getAttribute("style") ?? "";
+    return {
+      hasWrap: wrap !== null,
+      overflowX: wrap ? getComputedStyle(wrap).overflowX : "",
+      headers,
+      rows,
+      inlineCodeInCell,
+      rightAlign,
+    };
+  });
+  check(
+    "项目详情：前台渲染 Markdown 表格且支持对齐、行内代码管道与横滑容器",
+    publicTableCheck.hasWrap &&
+      publicTableCheck.overflowX === "auto" &&
+      JSON.stringify(publicTableCheck.headers) ===
+        JSON.stringify(["模块", "技术选型", "运行环境", "观测指标"]) &&
+      publicTableCheck.rows === 3 &&
+      publicTableCheck.inlineCodeInCell === "SQLite | Drizzle ORM" &&
+      publicTableCheck.rightAlign.includes("text-align:right"),
+    JSON.stringify(publicTableCheck),
+  );
+  await page.setViewportSize({ width: 375, height: 812 });
+  const mobileTableCheck = await page.evaluate(() => {
+    const wrap = document.querySelector("article .markdown-table-wrap");
+    return {
+      docScrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+      wrapClientWidth: wrap ? wrap.clientWidth : 0,
+      wrapScrollWidth: wrap ? wrap.scrollWidth : 0,
+    };
+  });
+  check(
+    "项目详情（375×812）：宽表格内部横滑不撑破页面",
+    mobileTableCheck.docScrollWidth <= mobileTableCheck.innerWidth &&
+      mobileTableCheck.wrapScrollWidth > mobileTableCheck.wrapClientWidth,
+    JSON.stringify(mobileTableCheck),
+  );
+  await page.screenshot({ path: "screenshots/site-项目详情移动端宽表.png" });
+  await page.setViewportSize({ width: 1280, height: 720 });
 
   await visit("/about", "关于页");
   await expectText("关于页", "全站巡检的关于页介绍");
@@ -709,6 +769,24 @@ try {
 
   await visit("/admin/projects", "后台项目管理");
   await expectText("后台项目管理", "PI 终端助手");
+  const projectPublicLink = await page.evaluate(() => {
+    const link = document.querySelector('#project-list [data-action="view-public"]');
+    return link
+      ? {
+          href: link.getAttribute("href") ?? "",
+          target: link.getAttribute("target") ?? "",
+        }
+      : null;
+  });
+  check(
+    "后台项目管理：已保存列表行提供前台页面外链",
+    Boolean(
+      projectPublicLink &&
+      projectPublicLink.href.startsWith("/projects/local-") &&
+      projectPublicLink.target === "_blank",
+    ),
+    JSON.stringify(projectPublicLink),
+  );
   await page.click("#btn-add");
   await page.locator("#project-modal[data-open]").waitFor({ state: "visible" });
   await page.waitForFunction(
@@ -716,11 +794,252 @@ try {
     { timeout: 3000 },
   );
   check("coss ui：后台项目弹窗打开", true);
+  await page.locator("#project-modal #btn-toggle-content-image").click();
+  await page.locator("#project-modal #paste-area").waitFor({ state: "visible", timeout: 3000 });
+  await page.locator("#project-modal #btn-toggle-content-image").click();
+  await page.locator('#project-modal [data-action="table"]').click();
+  await page.getByRole("button", { name: "插入 3 × 2 表格" }).click();
+  const insertedTableMd = await page.locator("#p-desc").inputValue();
+  await page.fill(
+    "#p-desc",
+    "| 模块 | 技术选型 |\n| --- | --- |\n| 前端 | TypeScript, React 19, TanStack Start |\n| 存储 | SQLite, Drizzle, Better Auth |",
+  );
+  await page.locator('#project-modal [data-editor-mode="split"]').click();
+  await page
+    .locator("#project-modal [data-markdown-preview] table")
+    .waitFor({ state: "visible", timeout: 3000 });
+  const splitMetrics = await page.evaluate(() => {
+    const modal = document.getElementById("project-modal");
+    const preview = modal?.querySelector("[data-markdown-preview]");
+    const headers = Array.from(preview?.querySelectorAll("thead th") ?? []).map((el) =>
+      (el.textContent || "").trim(),
+    );
+    const rows = preview?.querySelectorAll("tbody tr").length ?? 0;
+    const modalRect = modal?.getBoundingClientRect();
+    return {
+      headers,
+      rows,
+      modalWidth: modalRect ? Math.round(modalRect.width) : 0,
+      docOverflow: document.documentElement.scrollWidth > window.innerWidth,
+    };
+  });
+  check(
+    "后台项目编排：插图面板可用、表格选择器插入规范表格、分栏实时渲染表格且无溢出",
+    insertedTableMd.includes("| 列 1 | 列 2 |") &&
+      insertedTableMd.includes("| --- | --- |") &&
+      JSON.stringify(splitMetrics.headers) === JSON.stringify(["模块", "技术选型"]) &&
+      splitMetrics.rows === 2 &&
+      splitMetrics.modalWidth > 768 &&
+      !splitMetrics.docOverflow,
+    `width=${splitMetrics.modalWidth}px, headers=${splitMetrics.headers.join("/")}, rows=${splitMetrics.rows}, overflow=${splitMetrics.docOverflow}`,
+  );
+  await page.screenshot({ path: "screenshots/site-后台项目分栏表格.png" });
+  await page.locator('#project-modal [data-editor-mode="preview"]').click();
+  await page.locator("#project-modal [data-markdown-preview] table").waitFor({ state: "visible" });
+  const beforePreviewClick = await page.locator("#p-desc").inputValue();
+  await page.locator('#project-modal [data-action="bold"]').click({ force: true });
+  await page.locator('#project-modal [data-action="table"]').click({ force: true });
+  const afterPreviewClick = await page.locator("#p-desc").inputValue();
+  const previewTableGridVisible = await page
+    .getByRole("button", { name: "插入 3 × 2 表格" })
+    .isVisible()
+    .catch(() => false);
+  const previewDisabledCount = await page
+    .locator('#project-modal [data-slot="toolbar"] [data-action][aria-disabled="true"]')
+    .count();
+  await page.setViewportSize({ width: 375, height: 812 });
+  const mobileModalCheck = await page.evaluate(() => {
+    const modal = document.getElementById("project-modal");
+    return {
+      docScrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+      modalScrollWidth: modal ? modal.scrollWidth : 0,
+      modalClientWidth: modal ? modal.clientWidth : 0,
+    };
+  });
+  check(
+    "后台项目编排：预览模式禁用格式按钮，且 375×812 预览不溢出",
+    previewDisabledCount === 9 &&
+      beforePreviewClick === afterPreviewClick &&
+      !previewTableGridVisible &&
+      mobileModalCheck.docScrollWidth <= mobileModalCheck.innerWidth &&
+      mobileModalCheck.modalScrollWidth <= mobileModalCheck.modalClientWidth + 2,
+    `disabled=${previewDisabledCount}, unchanged=${beforePreviewClick === afterPreviewClick}, popoverOpen=${previewTableGridVisible}, mobile=${JSON.stringify(mobileModalCheck)}`,
+  );
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.locator('#project-modal [data-editor-mode="edit"]').click();
+  await page.locator("#p-desc").focus();
+  await page.evaluate(() => {
+    const el = document.getElementById("p-desc");
+    if (!el) return;
+    el.value = "";
+    const dt = new DataTransfer();
+    dt.setData("text/plain", "模块\t选型\t说明\n前端\tReact 19\tUI 渲染\n后端\tNode.js\t服务编排");
+    el.dispatchEvent(
+      new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }),
+    );
+  });
+  const tsvValue = await page.locator("#p-desc").inputValue();
+  check(
+    "后台项目编排：粘贴 TSV 表格自动转换为 Markdown 表格",
+    tsvValue.includes("| 模块 | 选型 | 说明 |") &&
+      tsvValue.includes("| 前端 | React 19 | UI 渲染 |"),
+    tsvValue.replace(/\n/g, " / "),
+  );
   await page.screenshot({ path: "screenshots/site-后台项目弹窗.png" });
+  await page.fill("#p-title", "预览项目草稿");
+  await page.fill(
+    "#p-desc",
+    "项目草稿说明\n\n| 模块 | 技术选型 | 运行环境 |\n| --- | --- | --- |\n| 前端 | TypeScript, React 19, TanStack Start | Browser |\n| 存储 | SQLite, Drizzle ORM, Better Auth | Server |",
+  );
+  await page.click("#btn-preview-project");
+  await page
+    .locator("#content-preview-modal[data-open]")
+    .waitFor({ state: "visible", timeout: 5000 });
+  await page.waitForFunction(
+    () => {
+      const el = document.getElementById("content-preview-modal");
+      return Boolean(el && getComputedStyle(el).opacity === "1");
+    },
+    { timeout: 3000 },
+  );
+  const projectPreviewDesktop = await page.evaluate(() => {
+    const surface = document.querySelector("#content-preview-modal [data-preview-surface]");
+    const headings = Array.from(surface?.querySelectorAll("h1, h2, h3, h4, h5, h6") ?? []).map(
+      (el) => (el.textContent || "").trim(),
+    );
+    const tableHeaders = Array.from(surface?.querySelectorAll("table thead th") ?? []).map((el) =>
+      (el.textContent || "").trim(),
+    );
+    const tableRows = surface?.querySelectorAll("table tbody tr").length ?? 0;
+    return {
+      hasSurface: surface !== null,
+      hasHeading: headings.some((text) => text.includes("预览项目草稿")),
+      tableHeaders,
+      tableRows,
+    };
+  });
+  check(
+    "后台项目管理：前台效果预览渲染项目标题与 Markdown 表格",
+    projectPreviewDesktop.hasSurface &&
+      projectPreviewDesktop.hasHeading &&
+      projectPreviewDesktop.tableHeaders.length === 3 &&
+      projectPreviewDesktop.tableRows === 2,
+    JSON.stringify(projectPreviewDesktop),
+  );
+  await page.screenshot({ path: "screenshots/site-后台项目前台预览.png" });
+  await page.locator('#content-preview-modal [data-preview-viewport="mobile"]').click();
+  await page
+    .locator('#content-preview-modal [data-preview-frame="mobile"]')
+    .waitFor({ state: "visible", timeout: 3000 });
+  await page.waitForFunction(
+    () => {
+      const frame = document.querySelector('#content-preview-modal [data-preview-frame="mobile"]');
+      if (!frame) return false;
+      const width = frame.getBoundingClientRect().width;
+      return width > 0 && width <= 376;
+    },
+    { timeout: 3000 },
+  );
+  const projectPreviewMobile = await page.evaluate(() => {
+    const frame = document.querySelector('#content-preview-modal [data-preview-frame="mobile"]');
+    return {
+      frameWidth: frame ? frame.getBoundingClientRect().width : 0,
+      docScrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+    };
+  });
+  check(
+    "后台项目管理：前台预览支持切换 375px 手机视口且无页面横向溢出",
+    projectPreviewMobile.frameWidth > 0 &&
+      projectPreviewMobile.frameWidth <= 376 &&
+      projectPreviewMobile.docScrollWidth <= projectPreviewMobile.innerWidth,
+    JSON.stringify({
+      ...projectPreviewMobile,
+      frameWidth: Number(projectPreviewMobile.frameWidth.toFixed(1)),
+    }),
+  );
+  const beforePreviewTheme = await page.evaluate(() => {
+    const surface = document.querySelector("#content-preview-modal [data-preview-surface]");
+    return {
+      theme: surface?.getAttribute("data-preview-theme") ?? "",
+      bg: surface ? getComputedStyle(surface).backgroundColor : "",
+    };
+  });
+  await page.locator("#content-preview-modal [data-preview-theme-toggle]").click();
+  await page.waitForFunction(
+    ({ theme, bg }) => {
+      const surface = document.querySelector("#content-preview-modal [data-preview-surface]");
+      if (!surface) return false;
+      const nextTheme = surface.getAttribute("data-preview-theme") ?? "";
+      const nextBg = getComputedStyle(surface).backgroundColor;
+      const running = surface.getAnimations().some((anim) => anim.playState === "running");
+      return Boolean(nextTheme && nextTheme !== theme && nextBg !== bg && !running);
+    },
+    beforePreviewTheme,
+    { timeout: 3000 },
+  );
+  const afterPreviewTheme = await page.evaluate(() => {
+    const surface = document.querySelector("#content-preview-modal [data-preview-surface]");
+    return {
+      theme: surface?.getAttribute("data-preview-theme") ?? "",
+      bg: surface ? getComputedStyle(surface).backgroundColor : "",
+    };
+  });
+  check(
+    "后台项目管理：前台预览独立切换浅色/深色主题且表面背景色变化",
+    Boolean(
+      beforePreviewTheme.theme &&
+      afterPreviewTheme.theme &&
+      afterPreviewTheme.theme !== beforePreviewTheme.theme &&
+      afterPreviewTheme.bg !== beforePreviewTheme.bg,
+    ),
+    `theme=${beforePreviewTheme.theme}->${afterPreviewTheme.theme}, bg=${beforePreviewTheme.bg}->${afterPreviewTheme.bg}`,
+  );
+  await page.screenshot({ path: "screenshots/site-后台项目前台预览深色手机.png" });
+  await page.keyboard.press("Escape");
+  await page.locator("#content-preview-modal").waitFor({ state: "hidden", timeout: 3000 });
+  const projectAfterPreviewEsc = await page.evaluate(() => {
+    const projectModal = document.querySelector("#project-modal[data-open]");
+    const previewModal = document.querySelector("#content-preview-modal[data-open]");
+    const titleEl = document.getElementById("p-title");
+    return {
+      previewClosed: previewModal === null,
+      projectModalOpen: projectModal !== null,
+      titleValue: titleEl && "value" in titleEl ? titleEl.value : "",
+    };
+  });
+  const projectModalStillVisible = await page.locator("#project-modal[data-open]").isVisible();
+  check(
+    "后台项目管理：按 Esc 仅关闭前台预览弹窗，保留项目弹窗与未保存草稿",
+    projectAfterPreviewEsc.previewClosed &&
+      projectAfterPreviewEsc.projectModalOpen &&
+      projectModalStillVisible &&
+      projectAfterPreviewEsc.titleValue === "预览项目草稿",
+    JSON.stringify({ ...projectAfterPreviewEsc, projectModalStillVisible }),
+  );
   await page.click("#btn-cancel");
 
   await visit("/admin/articles", "后台文章管理");
   await expectText("后台文章管理", "葡萄种植指南");
+  const articlePublicLink = await page.evaluate(() => {
+    const link = document.querySelector('#article-list [data-action="view-public"]');
+    return link
+      ? {
+          href: link.getAttribute("href") ?? "",
+          target: link.getAttribute("target") ?? "",
+        }
+      : null;
+  });
+  check(
+    "后台文章管理：已保存列表行提供前台页面外链",
+    Boolean(
+      articlePublicLink &&
+      articlePublicLink.href.startsWith("/articles/local-") &&
+      articlePublicLink.target === "_blank",
+    ),
+    JSON.stringify(articlePublicLink),
+  );
   await page.click("#btn-add");
   await page.locator("#article-modal[data-open]").waitFor({ state: "visible" });
   await page.waitForFunction(
@@ -728,6 +1047,195 @@ try {
     { timeout: 3000 },
   );
   check("coss ui：后台文章弹窗打开", true);
+  await page.locator('#article-modal [data-action="table"]').click();
+  await page.getByRole("button", { name: "插入 2 × 3 表格" }).click();
+  await page.locator('#article-modal [data-editor-mode="split"]').click();
+  await page.locator("#article-modal [data-markdown-preview] table").waitFor({ state: "visible" });
+  const articleSplitCols = await page
+    .locator("#article-modal [data-markdown-preview] thead th")
+    .count();
+  check(
+    "后台文章编排：表格选择器插入 3 列并在分栏实时渲染",
+    articleSplitCols === 3,
+    `cols=${articleSplitCols}`,
+  );
+  await page.locator('#article-modal [data-editor-mode="edit"]').click();
+  await page.fill("#a-title", "前台预览测试文章");
+  await page.fill("#a-content", "## 章节一\n\n| 列A | 列B |\n| --- | --- |\n| 值1 | 值2 |");
+  await page.click("#btn-preview-article");
+  await page
+    .locator("#content-preview-modal[data-open]")
+    .waitFor({ state: "visible", timeout: 5000 });
+  await page.waitForFunction(
+    () => {
+      const el = document.getElementById("content-preview-modal");
+      return Boolean(el && getComputedStyle(el).opacity === "1");
+    },
+    { timeout: 3000 },
+  );
+  const articlePreviewCheck = await page.evaluate(() => {
+    const surface = document.querySelector("#content-preview-modal [data-preview-surface]");
+    const headings = Array.from(surface?.querySelectorAll("h1, h2, h3, h4, h5, h6") ?? []).map(
+      (el) => (el.textContent || "").trim(),
+    );
+    const details = surface?.querySelector("details");
+    const tableHeaders = Array.from(surface?.querySelectorAll("table thead th") ?? []).map((el) =>
+      (el.textContent || "").trim(),
+    );
+    const tableRows = surface?.querySelectorAll("table tbody tr").length ?? 0;
+    return {
+      hasSurface: surface !== null,
+      hasTitle: headings.some((text) => text.includes("前台预览测试文章")),
+      hasTocDetails: details !== null,
+      tocHasSection: (details?.textContent ?? "").includes("章节一"),
+      tableHeaders,
+      tableRows,
+    };
+  });
+  check(
+    "后台文章管理：前台效果预览渲染标题、折叠目录与 Markdown 表格",
+    articlePreviewCheck.hasSurface &&
+      articlePreviewCheck.hasTitle &&
+      articlePreviewCheck.hasTocDetails &&
+      articlePreviewCheck.tocHasSection &&
+      articlePreviewCheck.tableHeaders.length === 2 &&
+      articlePreviewCheck.tableRows === 1,
+    JSON.stringify(articlePreviewCheck),
+  );
+  await page.screenshot({ path: "screenshots/site-后台文章前台预览.png" });
+  await page.keyboard.press("Escape");
+  await page.locator("#content-preview-modal").waitFor({ state: "hidden", timeout: 3000 });
+  const articleAfterPreviewEsc = await page.evaluate(() => {
+    const articleModal = document.querySelector("#article-modal[data-open]");
+    const previewModal = document.querySelector("#content-preview-modal[data-open]");
+    const titleEl = document.getElementById("a-title");
+    return {
+      previewClosed: previewModal === null,
+      articleModalOpen: articleModal !== null,
+      titleValue: titleEl && "value" in titleEl ? titleEl.value : "",
+    };
+  });
+  const articleModalStillVisible = await page.locator("#article-modal[data-open]").isVisible();
+  check(
+    "后台文章管理：按 Esc 仅关闭前台预览弹窗，保留文章弹窗与未保存草稿",
+    articleAfterPreviewEsc.previewClosed &&
+      articleAfterPreviewEsc.articleModalOpen &&
+      articleModalStillVisible &&
+      articleAfterPreviewEsc.titleValue === "前台预览测试文章",
+    JSON.stringify({ ...articleAfterPreviewEsc, articleModalStillVisible }),
+  );
+  await page.click("#a-title");
+  await page.keyboard.press("End");
+  await page.keyboard.type("ABC");
+  await page.waitForFunction(
+    () => (document.getElementById("a-title")?.value ?? "") === "前台预览测试文章ABC",
+    undefined,
+    { timeout: 3000 },
+  );
+  await page.keyboard.press("Control+z");
+  await page.waitForFunction(
+    () => (document.getElementById("a-title")?.value ?? "") === "前台预览测试文章",
+    undefined,
+    { timeout: 3000 },
+  );
+  const titleAfterUndo = await page.inputValue("#a-title");
+  await page.keyboard.press("Control+Shift+z");
+  await page.waitForFunction(
+    () => (document.getElementById("a-title")?.value ?? "") === "前台预览测试文章ABC",
+    undefined,
+    { timeout: 3000 },
+  );
+  const titleAfterRedo = await page.inputValue("#a-title");
+  await page.keyboard.press("Control+z");
+  await page.waitForFunction(
+    () => (document.getElementById("a-title")?.value ?? "") === "前台预览测试文章",
+    undefined,
+    { timeout: 3000 },
+  );
+  const titleRestored = await page.inputValue("#a-title");
+  check(
+    "后台文章管理：普通输入框支持逐字合并输入、Ctrl+Z 撤回与 Ctrl+Shift+Z 重做",
+    titleAfterUndo === "前台预览测试文章" &&
+      titleAfterRedo === "前台预览测试文章ABC" &&
+      titleRestored === "前台预览测试文章",
+    JSON.stringify({ titleAfterUndo, titleAfterRedo, titleRestored }),
+  );
+
+  const contentBeforeBold = await page.inputValue("#a-content");
+  await page.click("#a-content");
+  await page.locator('#article-modal [data-action="bold"]').click();
+  await page.waitForFunction(
+    (prev) => (document.getElementById("a-content")?.value ?? "") !== prev,
+    contentBeforeBold,
+    { timeout: 3000 },
+  );
+  const contentAfterBold = await page.inputValue("#a-content");
+  await page.keyboard.press("Control+z");
+  await page.waitForFunction(
+    (expected) => (document.getElementById("a-content")?.value ?? "") === expected,
+    contentBeforeBold,
+    { timeout: 3000 },
+  );
+  const contentAfterUndo = await page.inputValue("#a-content");
+  await page.keyboard.press("Control+y");
+  await page.waitForFunction(
+    (expected) => (document.getElementById("a-content")?.value ?? "") === expected,
+    contentAfterBold,
+    { timeout: 3000 },
+  );
+  const contentAfterRedo = await page.inputValue("#a-content");
+  check(
+    "后台文章管理：Markdown 工具栏编辑支持 Ctrl+Z 撤回与 Ctrl+Y 重做",
+    contentAfterBold !== contentBeforeBold &&
+      contentAfterUndo === contentBeforeBold &&
+      contentAfterRedo === contentAfterBold,
+    JSON.stringify({
+      changed: contentAfterBold !== contentBeforeBold,
+      undone: contentAfterUndo === contentBeforeBold,
+      redone: contentAfterRedo === contentAfterBold,
+    }),
+  );
+
+  await page.click("#tag-input");
+  await page.fill("#tag-input", "#撤回标签");
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "移除 撤回标签" }).waitFor({ state: "visible" });
+  await page.getByRole("button", { name: "移除 撤回标签" }).click();
+  await page.getByRole("button", { name: "移除 撤回标签" }).waitFor({ state: "hidden" });
+  const activeAfterRemove = await page.evaluate(
+    () =>
+      new Promise((resolve) =>
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() =>
+            resolve({
+              tag: document.activeElement?.tagName ?? "",
+              id: document.activeElement?.id ?? "",
+              role: document.activeElement?.getAttribute("role") ?? "",
+              slot: document.activeElement?.getAttribute("data-slot") ?? "",
+            }),
+          ),
+        ),
+      ),
+  );
+  if (activeAfterRemove.id !== "tag-input") {
+    throw new Error(`tag remove did not focus #tag-input: ${JSON.stringify(activeAfterRemove)}`);
+  }
+  await page.keyboard.press("Control+z");
+  await page.getByRole("button", { name: "移除 撤回标签" }).waitFor({ state: "visible" });
+  await page.keyboard.press("Control+z");
+  await page.getByRole("button", { name: "移除 撤回标签" }).waitFor({ state: "hidden" });
+  const tagDraftAfterUndo = await page.inputValue("#tag-input");
+  await page.keyboard.press("Control+y");
+  await page.getByRole("button", { name: "移除 撤回标签" }).waitFor({ state: "visible" });
+  await page.getByRole("button", { name: "移除 撤回标签" }).click();
+  check(
+    "后台文章管理：标签输入框移除后自动回焦，且 Ctrl+Z / Ctrl+Y 恢复标签与草稿",
+    tagDraftAfterUndo === "#撤回标签",
+    `draft=${tagDraftAfterUndo}`,
+  );
+
+  await page.fill("#a-title", "");
+  await page.fill("#a-content", "");
   await page.screenshot({ path: "screenshots/site-后台文章弹窗.png" });
   await page.click("#article-form button[type=submit]");
   await page
@@ -736,6 +1244,23 @@ try {
     .waitFor({ state: "visible", timeout: 3000 });
   check("coss ui：后台 Toast 提示弹出", true);
   await page.click("#btn-cancel");
+  await page.locator("#article-modal").waitFor({ state: "hidden", timeout: 3000 });
+  await page.locator('#article-list [data-action="edit"]').first().click();
+  await page.locator("#article-modal[data-open]").waitFor({ state: "visible", timeout: 3000 });
+  const existingArticleTitle = await page.inputValue("#a-title");
+  await page.click("#a-title");
+  await page.keyboard.press("Control+z");
+  await page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  );
+  const titleAfterIsolatedUndo = await page.inputValue("#a-title");
+  check(
+    "后台文章管理：切换打开新弹窗时重置撤回栈，不串回上一篇草稿",
+    Boolean(existingArticleTitle) && titleAfterIsolatedUndo === existingArticleTitle,
+    `${existingArticleTitle} -> ${titleAfterIsolatedUndo}`,
+  );
+  await page.click("#btn-cancel");
+  await page.locator("#article-modal").waitFor({ state: "hidden", timeout: 3000 });
   await page.locator('#article-list [data-action="delete"]').first().click();
   await page.locator("#admin-confirm-dialog[data-open]").waitFor({ state: "visible" });
   check("coss ui：全局确认框弹出", true);
@@ -799,10 +1324,76 @@ try {
   } catch {
     check("后台关于管理：名字字段回填「巡检站长」", false, "超时未出现");
   }
+  await page.locator('#about-form [data-editor-mode="preview"]').click();
+  await page.locator("#about-form [data-markdown-preview]").waitFor({ state: "visible" });
+  await page.locator('#about-form [data-editor-mode="edit"]').click();
+  check("后台关于管理：理念支持编辑与预览模式切换", true);
+  await page.click("#about-name");
+  await page.fill("#about-name", "临时改名测试");
+  await page.waitForFunction(
+    () => (document.getElementById("about-name")?.value ?? "") === "临时改名测试",
+    undefined,
+    { timeout: 3000 },
+  );
+  await page.keyboard.press("Control+z");
+  await page.waitForFunction(
+    () => (document.getElementById("about-name")?.value ?? "") === "巡检站长",
+    undefined,
+    { timeout: 3000 },
+  );
+  const aboutNameUndone = await page.inputValue("#about-name");
+  const aboutBioBefore = await page.inputValue("#about-bio");
+  await page.click("#about-bio");
+  await page.fill("#about-bio", "临时简介测试");
+  await page.waitForFunction(
+    () => (document.getElementById("about-bio")?.value ?? "") === "临时简介测试",
+    undefined,
+    { timeout: 3000 },
+  );
+  await page.keyboard.press("Control+z");
+  await page.waitForFunction(
+    (expected) => (document.getElementById("about-bio")?.value ?? "") === expected,
+    aboutBioBefore,
+    { timeout: 3000 },
+  );
+  const aboutBioUndone = await page.inputValue("#about-bio");
+  check(
+    "后台关于管理：文本框与多行简介支持 Ctrl+Z 撤回至初始数据",
+    aboutNameUndone === "巡检站长" && aboutBioUndone === aboutBioBefore,
+    JSON.stringify({ aboutNameUndone, bioRestored: aboutBioUndone === aboutBioBefore }),
+  );
   await page.screenshot({ path: "screenshots/site-后台关于管理.png" });
 
   await visit("/admin/api", "后台AI设置页");
   await expectText("后台AI设置页", "LLM API 设置");
+  await page.waitForFunction(
+    () => {
+      const badgeText = document.getElementById("badge-llm")?.textContent?.trim() ?? "";
+      return badgeText.length > 0 && badgeText !== "检测中";
+    },
+    undefined,
+    { timeout: 8000 },
+  );
+  const llmModelBefore = await page.inputValue("#llm-model");
+  await page.click("#llm-model");
+  await page.fill("#llm-model", "temp-undo-model");
+  await page.waitForFunction(
+    () => (document.getElementById("llm-model")?.value ?? "") === "temp-undo-model",
+    undefined,
+    { timeout: 3000 },
+  );
+  await page.keyboard.press("Control+z");
+  await page.waitForFunction(
+    (expected) => (document.getElementById("llm-model")?.value ?? "") === expected,
+    llmModelBefore,
+    { timeout: 3000 },
+  );
+  const llmModelUndone = await page.inputValue("#llm-model");
+  check(
+    "后台AI设置页：模型名称自动补全输入框支持 Ctrl+Z 撤回",
+    llmModelBefore !== "temp-undo-model" && llmModelUndone === llmModelBefore,
+    `${llmModelBefore} -> ${llmModelUndone}`,
+  );
   const adminLlmResult = await page.evaluate(async (question) => {
     const response = await fetch("/api/llm", {
       method: "POST",

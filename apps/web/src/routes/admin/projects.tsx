@@ -19,21 +19,40 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@b
 import { Field, FieldLabel } from "@blog/ui/ui/field";
 import { Input } from "@blog/ui/ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "@blog/ui/ui/select";
-import { FolderKanbanIcon, GitBranchIcon, PencilIcon, PlusIcon, Trash2Icon } from "@blog/ui/icons";
+import {
+  ExternalLinkIcon,
+  EyeIcon,
+  FolderKanbanIcon,
+  GitBranchIcon,
+  ImagesIcon,
+  PencilIcon,
+  PlusIcon,
+  Trash2Icon,
+} from "@blog/ui/icons";
 import { useRef, useState } from "react";
 import {
   AdminAiPolishPanel,
   type PolishPresetItem,
 } from "../../components/admin/AdminAiPolishPanel";
+import {
+  AdminContentImagePanel,
+  useAdminContentImages,
+} from "../../components/admin/AdminContentImagePanel";
+import {
+  AdminContentPreviewDialog,
+  type PreviewTheme,
+} from "../../components/admin/AdminContentPreviewDialog";
 import { AdminImageUploadField } from "../../components/admin/AdminImageUploadField";
 import {
   AdminMarkdownEditor,
   AdminMarkdownToolbar,
   applyMarkdownToolbarAction,
+  type MarkdownEditorMode,
   type MarkdownToolbarAction,
 } from "../../components/admin/AdminMarkdownEditor";
 import { AdminTagInput } from "../../components/admin/AdminTagInput";
-import { formatDate, type AdminProject } from "../../lib/admin-content";
+import { buildPublicProjectHref, formatDate, type AdminProject } from "../../lib/admin-content";
+import { useUndoableTags, useUndoableText } from "../../lib/admin-undo";
 import { buildHead } from "../../lib/seo";
 import { PROJECT_POLISH_PROMPTS, ensureLlmSettings } from "../../scripts/admin-ai-polish";
 import { requestLlmChat } from "../../scripts/admin-llm";
@@ -150,6 +169,7 @@ function AdminProjectsPage() {
   const queryClient = useQueryClient();
   const descRef = useRef<HTMLTextAreaElement | null>(null);
   const tagInputRef = useRef<HTMLInputElement | null>(null);
+  const dialogSessionRef = useRef(0);
 
   const projectsQuery = useQuery({
     queryKey: ["admin-projects"],
@@ -170,16 +190,30 @@ function AdminProjectsPage() {
   } | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editIndex, setEditIndex] = useState<number | null>(null);
-  const [title, setTitle] = useState("");
+  const titleField = useUndoableText("");
   const [category, setCategory] = useState("");
-  const [techTags, setTechTags] = useState<string[]>([]);
-  const [url, setUrl] = useState("");
-  const [githubUrl, setGithubUrl] = useState("");
-  const [description, setDescription] = useState("");
+  const techTagsField = useUndoableTags([]);
+  const urlField = useUndoableText("");
+  const githubUrlField = useUndoableText("");
+  const descField = useUndoableText("");
+  const title = titleField.value;
+  const techTags = techTagsField.tags;
+  const url = urlField.value;
+  const description = descField.value;
   const [imageData, setImageData] = useState("");
+  const [editorMode, setEditorMode] = useState<MarkdownEditorMode>("edit");
   const [polishOpen, setPolishOpen] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [previewInitialTheme, setPreviewInitialTheme] = useState<PreviewTheme>("light");
   const [githubStatusText, setGithubStatusText] = useState("");
   const [saving, setSaving] = useState(false);
+  const currentProject = editIndex !== null ? projects[editIndex] : undefined;
+
+  const contentImages = useAdminContentImages({
+    textareaRef: descRef,
+    getValue: descField.getValue,
+    onValueChange: descField.commitDiscrete,
+  });
 
   async function saveProjects(next: AdminProject[]): Promise<boolean> {
     try {
@@ -206,15 +240,26 @@ function AdminProjectsPage() {
   }
 
   function resetForm() {
+    dialogSessionRef.current += 1;
     setEditIndex(null);
-    setTitle("");
+    titleField.reset("");
     setCategory("");
-    setTechTags([]);
-    setUrl("");
-    setGithubUrl("");
-    setDescription("");
+    techTagsField.reset([]);
+    urlField.reset("");
+    githubUrlField.reset("");
+    descField.reset("");
     setImageData("");
+    setEditorMode("edit");
     setPolishOpen(false);
+    setPreviewOpen(false);
+    setPreviewInitialTheme("light");
+    setGithubStatusText("");
+    contentImages.reset();
+  }
+
+  function openPreview() {
+    setPreviewInitialTheme(document.documentElement.classList.contains("dark") ? "dark" : "light");
+    setPreviewOpen(true);
   }
 
   function openCreateDialog() {
@@ -225,15 +270,21 @@ function AdminProjectsPage() {
   function openEditDialog(index: number) {
     const p = projects[index];
     if (!p) return;
+    dialogSessionRef.current += 1;
     setEditIndex(index);
-    setTitle(p.title || "");
+    titleField.reset(p.title || "");
     setCategory(p.category || "");
-    setTechTags(splitProjectTags(p.tech));
-    setUrl(p.url || "");
-    setGithubUrl("");
-    setDescription(p.description || "");
+    techTagsField.reset(splitProjectTags(p.tech));
+    urlField.reset(p.url || "");
+    githubUrlField.reset("");
+    descField.reset(p.description || "");
     setImageData(p.imageData || "");
+    setEditorMode("edit");
     setPolishOpen(false);
+    setPreviewOpen(false);
+    setPreviewInitialTheme("light");
+    setGithubStatusText("");
+    contentImages.reset();
     setDialogOpen(true);
   }
 
@@ -257,7 +308,8 @@ function AdminProjectsPage() {
   }
 
   async function handleGithubFill() {
-    const trimmed = githubUrl.trim();
+    const sessionId = dialogSessionRef.current;
+    const trimmed = githubUrlField.getValue().trim();
     if (!trimmed) {
       setStatus({ text: "请输入 GitHub 链接", variant: "error" });
       return;
@@ -275,28 +327,26 @@ function AdminProjectsPage() {
     setStatus({ text: "正在获取仓库信息...", variant: "info" });
 
     const repo = await fetchGithubRepo(parsed.owner, parsed.repo);
+    if (dialogSessionRef.current !== sessionId) return;
     if (!repo) {
       setGithubStatusText("");
       setStatus({ text: "无法获取仓库信息，请检查链接是否正确", variant: "error" });
       return;
     }
 
-    if (!title.trim() && repo.name) {
-      setTitle(repo.name);
+    if (!titleField.getValue().trim() && repo.name) {
+      titleField.commitDiscrete(repo.name);
     }
-    let nextDescription = description;
-    if (!description.trim()) {
-      const fallback = repo.readme_summary || repo.description || "";
-      if (fallback) {
-        nextDescription = fallback;
-        setDescription(fallback);
-      }
+    const descriptionWasEmpty = !descField.getValue().trim();
+    const fallback = repo.readme_summary || repo.description || "";
+    if (descriptionWasEmpty && fallback) {
+      descField.commitDiscrete(fallback);
     }
-    if (!url.trim() && repo.html_url) {
-      setUrl(repo.html_url);
+    if (!urlField.getValue().trim() && repo.html_url) {
+      urlField.commitDiscrete(repo.html_url);
     }
 
-    const nextTags = techTags.slice();
+    const nextTags = techTagsField.getTags().slice();
     if (repo.language && !nextTags.includes(repo.language) && nextTags.length < PROJECT_TAG_LIMIT) {
       nextTags.push(repo.language);
     }
@@ -308,45 +358,60 @@ function AdminProjectsPage() {
         }
       }
     }
-    setTechTags(nextTags);
+    techTagsField.commitTags(nextTags, nextTags.length >= PROJECT_TAG_LIMIT ? "" : undefined);
     setStatus({ text: "已自动填充仓库信息", variant: "success" });
 
-    if (repo.readme_cleaned && repo.readme_cleaned.length > 50) {
+    if (descriptionWasEmpty && repo.readme_cleaned && repo.readme_cleaned.length > 50) {
+      const descBeforeSummary = descField.getValue();
       setGithubStatusText("AI 总结中...");
       setStatus({ text: "正在用 AI 总结 README 生成项目介绍...", variant: "info" });
       try {
         if (await ensureLlmSettings()) {
+          if (dialogSessionRef.current !== sessionId) return;
           const summary = await requestLlmChat({
             messages: [
               { role: "system", content: README_SUMMARIZE_PROMPT },
               { role: "user", content: repo.readme_cleaned },
             ],
             temperature: 0.3,
-            onSlow: () => setStatus({ text: "AI 响应较慢，请继续等待...", variant: "info" }),
+            onSlow: () => {
+              if (dialogSessionRef.current === sessionId) {
+                setStatus({ text: "AI 响应较慢，请继续等待...", variant: "info" });
+              }
+            },
           });
-          if (summary) {
-            setDescription(summary);
+          if (dialogSessionRef.current !== sessionId) return;
+          if (summary && descField.getValue() === descBeforeSummary) {
+            descField.commitDiscrete(summary);
             setStatus({ text: "已用 AI 生成项目介绍", variant: "success" });
           } else {
-            setDescription(nextDescription);
             setStatus({ text: "已使用基础 README 摘要", variant: "info" });
           }
-        } else {
+        } else if (dialogSessionRef.current === sessionId) {
           setStatus({ text: "AI 未配置，已使用基础 README 摘要", variant: "info" });
         }
       } catch {
-        setStatus({ text: "AI 总结失败，已使用基础 README 摘要", variant: "info" });
+        if (dialogSessionRef.current === sessionId) {
+          setStatus({ text: "AI 总结失败，已使用基础 README 摘要", variant: "info" });
+        }
       }
     }
 
-    setGithubStatusText("");
+    if (dialogSessionRef.current === sessionId) {
+      setGithubStatusText("");
+    }
   }
 
   async function handleTogglePolish() {
     if (!description.trim()) {
       toastManager.add({ title: "请先填写项目介绍", type: "error" });
       setStatus({ text: "请先填写项目介绍", variant: "error" });
-      descRef.current?.focus();
+      if (editorMode === "preview") {
+        setEditorMode("edit");
+        requestAnimationFrame(() => descRef.current?.focus());
+      } else {
+        descRef.current?.focus();
+      }
       return;
     }
     if (!(await ensureLlmSettings())) {
@@ -495,6 +560,18 @@ function AdminProjectsPage() {
 
                 <div className="flex shrink-0 items-center gap-1.5">
                   <Button
+                    variant="outline"
+                    size="icon-sm"
+                    data-action="view-public"
+                    title="查看前台"
+                    aria-label={`查看前台 ${p.title}`}
+                    render={
+                      <a href={buildPublicProjectHref(p, index)} target="_blank" rel="noreferrer" />
+                    }
+                  >
+                    <ExternalLinkIcon className="size-4" />
+                  </Button>
+                  <Button
                     type="button"
                     variant="outline"
                     size="icon-sm"
@@ -529,7 +606,10 @@ function AdminProjectsPage() {
           if (!open) closeDialog();
         }}
       >
-        <DialogPopup id="project-modal" className="max-w-2xl">
+        <DialogPopup
+          id="project-modal"
+          className={editorMode === "split" ? "max-w-5xl" : "max-w-3xl"}
+        >
           <DialogHeader className="px-5 py-3.5">
             <DialogTitle id="modal-title" className="text-lg">
               {editIndex !== null ? "编辑项目" : "添加项目"}
@@ -555,8 +635,7 @@ function AdminProjectsPage() {
                       type="text"
                       placeholder="项目名称"
                       required
-                      value={title}
-                      onChange={(event) => setTitle(event.target.value)}
+                      {...titleField.bind}
                     />
                   </Field>
 
@@ -592,8 +671,7 @@ function AdminProjectsPage() {
                         name="github"
                         type="url"
                         placeholder="github.com/owner/repo"
-                        value={githubUrl}
-                        onChange={(event) => setGithubUrl(event.target.value)}
+                        {...githubUrlField.bind}
                       />
                       <Button
                         type="button"
@@ -616,8 +694,7 @@ function AdminProjectsPage() {
                       name="url"
                       type="url"
                       placeholder="https://..."
-                      value={url}
-                      onChange={(event) => setUrl(event.target.value)}
+                      {...urlField.bind}
                     />
                   </Field>
                 </div>
@@ -634,8 +711,7 @@ function AdminProjectsPage() {
                     </div>
                     <AdminTagInput
                       id="project-tag-input"
-                      tags={techTags}
-                      onChange={setTechTags}
+                      controller={techTagsField}
                       max={PROJECT_TAG_LIMIT}
                       requireHash
                       prefixHashOnBadge
@@ -670,8 +746,29 @@ function AdminProjectsPage() {
                     </FieldLabel>
                     <AdminMarkdownToolbar
                       actions={PROJECT_TOOLBAR_ACTIONS}
-                      onAction={(action) =>
-                        applyMarkdownToolbarAction(descRef.current, action, setDescription, "block")
+                      mode={editorMode}
+                      onModeChange={setEditorMode}
+                      onAction={(action, tableSize) =>
+                        applyMarkdownToolbarAction(
+                          descRef.current,
+                          action,
+                          descField.commitDiscrete,
+                          "block",
+                          tableSize,
+                        )
+                      }
+                      extraActions={
+                        <Button
+                          type="button"
+                          id="btn-toggle-content-image"
+                          variant={contentImages.panelOpen ? "secondary" : "ghost"}
+                          size="xs"
+                          onMouseDown={(event) => event.preventDefault()}
+                          onClick={() => contentImages.setPanelOpen((prev) => !prev)}
+                        >
+                          <ImagesIcon className="size-3.5" />
+                          <span>插图</span>
+                        </Button>
                       }
                       onTogglePolish={() => void handleTogglePolish()}
                       polishActive={polishOpen}
@@ -683,15 +780,21 @@ function AdminProjectsPage() {
                     id="p-desc"
                     name="description"
                     textareaRef={descRef}
-                    rows={6}
+                    mode={editorMode}
+                    rows={8}
                     value={description}
-                    onValueChange={setDescription}
-                    placeholder="Markdown 简介"
+                    onChange={descField.onChange}
+                    onDiscreteChange={descField.commitDiscrete}
+                    onKeyDown={descField.onKeyDown}
+                    placeholder="Markdown 简介，支持直接粘贴图片或表格"
                     required
-                    minHeightClassName="min-h-36"
-                    editorMinHeight="9rem"
-                    editorMaxHeight="15rem"
+                    minHeightClassName="min-h-44"
+                    editorMinHeight="11rem"
+                    editorMaxHeight="20rem"
+                    onPaste={(event) => void contentImages.handleClipboardPaste(event)}
                   />
+
+                  <AdminContentImagePanel controller={contentImages} />
 
                   <AdminAiPolishPanel
                     open={polishOpen}
@@ -700,7 +803,10 @@ function AdminProjectsPage() {
                     presets={PROJECT_POLISH_PRESETS}
                     customPlaceholder="自定义指令（可选）"
                     onApply={(polished) => {
-                      setDescription(polished);
+                      descField.commitDiscrete(polished);
+                      if (editorMode !== "preview") {
+                        requestAnimationFrame(() => descRef.current?.focus());
+                      }
                       toastManager.add({ title: "已应用润色", type: "success" });
                     }}
                     ids={{
@@ -718,21 +824,49 @@ function AdminProjectsPage() {
               </div>
             </DialogPanel>
 
-            <DialogFooter className="px-5 py-3">
+            <DialogFooter className="px-5 py-3 sm:justify-between">
               <Button
                 type="button"
-                id="btn-cancel"
+                id="btn-preview-project"
                 size="sm"
                 variant="outline"
-                onClick={closeDialog}
+                onClick={openPreview}
               >
-                取消
+                <EyeIcon className="size-3.5" />
+                <span>预览前台</span>
               </Button>
-              <Button type="submit" size="sm" loading={saving}>
-                保存
-              </Button>
+              <div className="flex flex-col-reverse gap-2 sm:flex-row">
+                <Button
+                  type="button"
+                  id="btn-cancel"
+                  size="sm"
+                  variant="outline"
+                  onClick={closeDialog}
+                >
+                  取消
+                </Button>
+                <Button type="submit" size="sm" loading={saving}>
+                  保存
+                </Button>
+              </div>
             </DialogFooter>
           </form>
+
+          <AdminContentPreviewDialog
+            open={previewOpen}
+            onOpenChange={setPreviewOpen}
+            initialTheme={previewInitialTheme}
+            target={{
+              kind: "project",
+              title,
+              cover: imageData,
+              category,
+              techTags,
+              url,
+              description,
+              date: currentProject?.date,
+            }}
+          />
         </DialogPopup>
       </Dialog>
     </div>

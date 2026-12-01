@@ -152,7 +152,8 @@ async function seedContent() {
       id: "local-grape",
       title: "葡萄种植指南",
       description: "从零开始的葡萄种植笔记",
-      content: "## 光照\n\n葡萄喜欢阳光充足的环境。\n\n### 浇水\n\n保持土壤透气。",
+      content:
+        "## 光照\n\n葡萄喜欢阳光充足的环境。\n\n| 阶段 | 指标 | 参考值 |\n| :--- | :---: | ---: |\n| 萌芽期 | 温度 | 15–20℃ |\n| 成熟期 | 糖度 | 18% |\n\n### 浇水\n\n保持土壤透气。",
       tags: ["农艺", "笔记"],
     },
     {
@@ -168,7 +169,8 @@ async function seedContent() {
     {
       id: "local-pi-cli",
       title: "PI 终端助手",
-      description: "命令行里的 AI 助手",
+      description:
+        "命令行里的 AI 助手\n\n| 模块 | 技术选型 | 说明 |\n| :--- | :--- | :--- |\n| 前端 | TypeScript, React 19, TanStack Start, Tailwind CSS | 双栏卡片 \\| 流式交互 |\n| 检索与存储 | `SQLite | Drizzle ORM`, Better Auth | 全文检索与管理后台鉴权 |\n| 观测与部署 | OpenTelemetry, Docker Compose, Caddy | 自动证书与健康检查 |",
       category: "工具",
       tech: "TypeScript,Node",
     },
@@ -466,7 +468,7 @@ try {
     name: "admin",
     origin: `${base}/admin`,
     specPath: "scripts/bombadil/blog-admin.spec.ts",
-    timeLimit: "15s",
+    timeLimit: "20s",
     allowUrls: [`http://127.0.0.1:${PORT}/admin*`],
   });
 
