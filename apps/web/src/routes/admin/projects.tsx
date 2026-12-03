@@ -2,11 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import { readContentProjects } from "@blog/core";
 import { resolveProjectLink } from "@blog/core/domain-types";
-import { ADMIN_IMAGE_PLACEHOLDER } from "@blog/core/placeholder-images";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { confirmDialog, toastManager } from "@blog/ui";
-import { Alert, AlertDescription } from "@blog/ui/ui/alert";
-import { Badge } from "@blog/ui/ui/badge";
 import { Button } from "@blog/ui/ui/button";
 import {
   Dialog,
@@ -16,25 +12,16 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@blog/ui/ui/dialog";
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@blog/ui/ui/empty";
 import { Field, FieldLabel } from "@blog/ui/ui/field";
 import { Input } from "@blog/ui/ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "@blog/ui/ui/select";
-import {
-  ExternalLinkIcon,
-  EyeIcon,
-  FolderKanbanIcon,
-  GitBranchIcon,
-  ImagesIcon,
-  PencilIcon,
-  PlusIcon,
-  Trash2Icon,
-} from "@blog/ui/icons";
+import { EyeIcon, FolderKanbanIcon, GitBranchIcon, ImagesIcon } from "@blog/ui/icons";
 import { useRef, useState } from "react";
 import {
   AdminAiPolishPanel,
   type PolishPresetItem,
 } from "../../components/admin/AdminAiPolishPanel";
+import { AdminCollectionPage } from "../../components/admin/AdminCollectionPage";
 import {
   AdminContentImagePanel,
   useAdminContentImages,
@@ -52,6 +39,7 @@ import {
   type MarkdownToolbarAction,
 } from "../../components/admin/AdminMarkdownEditor";
 import { AdminTagInput } from "../../components/admin/AdminTagInput";
+import { useAdminListResource, type StatusBanner } from "../../components/admin/useAdminResource";
 import { buildPublicProjectHref, formatDate, type AdminProject } from "../../lib/admin-content";
 import { useUndoableTags, useUndoableText } from "../../lib/admin-undo";
 import { buildHead } from "../../lib/seo";
@@ -64,8 +52,6 @@ export const Route = createFileRoute("/admin/projects")({
   loader: () => getAdminProjects(),
   component: AdminProjectsPage,
 });
-
-type ProjectsResponse = { ok: boolean; projects?: AdminProject[]; message?: string };
 
 const PROJECT_CATEGORIES = [
   { value: "Web", label: "Web" },
@@ -109,7 +95,6 @@ const getAdminProjects = createServerFn({ method: "GET" }).handler(async () => {
       url: p.url,
       githubUrl: p.githubUrl,
       description: p.description,
-      coverImage: p.coverImage,
       imageData: p.imageData,
       date: p.date.toISOString(),
       updatedAt: p.updatedAt?.toISOString(),
@@ -133,8 +118,7 @@ function parseGithubUrl(url: string) {
     const parts = parsed.pathname.split("/").filter(Boolean);
     if (parts.length < 2) return null;
     const repo = parts[1].replace(/\.git$/i, "");
-    if (!repo) return null;
-    return { owner: parts[0], repo };
+    return repo ? { owner: parts[0], repo } : null;
   } catch {
     return null;
   }
@@ -156,10 +140,7 @@ async function fetchGithubRepo(owner: string, repo: string): Promise<GithubRepoI
   try {
     const res = await fetch(
       `/api/github-repo?owner=${encodeURIComponent(owner)}&repo=${encodeURIComponent(repo)}`,
-      {
-        signal: controller.signal,
-        headers: { accept: "application/json" },
-      },
+      { signal: controller.signal, headers: { accept: "application/json" } },
     );
     if (!res.ok) return null;
     const data = (await res.json()) as { ok?: boolean; repo?: GithubRepoInfo };
@@ -172,30 +153,23 @@ async function fetchGithubRepo(owner: string, repo: string): Promise<GithubRepoI
 }
 
 function AdminProjectsPage() {
-  const queryClient = useQueryClient();
   const descRef = useRef<HTMLTextAreaElement | null>(null);
   const tagInputRef = useRef<HTMLInputElement | null>(null);
   const dialogSessionRef = useRef(0);
+  const loaderData = Route.useLoaderData() as { projects: AdminProject[] };
 
-  const projectsQuery = useQuery({
-    queryKey: ["admin-projects"],
-    queryFn: async (): Promise<{ projects: AdminProject[] }> => {
-      const response = await fetch("/api/projects", { cache: "no-store" });
-      const data = (await response.json()) as ProjectsResponse;
-      return { projects: Array.isArray(data.projects) ? data.projects : [] };
-    },
-    initialData: Route.useLoaderData() as { projects: AdminProject[] },
-    staleTime: 0,
+  const [status, setStatus] = useState<StatusBanner | null>(null);
+  const resource = useAdminListResource<AdminProject, "projects">({
+    endpoint: "/api/projects",
+    queryKey: "admin-projects",
+    field: "projects",
+    initialItems: loaderData.projects,
+    onSaveError: (text) => setStatus({ text, variant: "error" }),
   });
+  const projects = resource.items;
 
-  const projects = projectsQuery.data?.projects ?? [];
-
-  const [status, setStatus] = useState<{
-    text: string;
-    variant: "info" | "success" | "error";
-  } | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
-  const [editIndex, setEditIndex] = useState<number | null>(null);
+  const [editId, setEditId] = useState<string | null>(null);
   const titleField = useUndoableText("");
   const [category, setCategory] = useState("");
   const techTagsField = useUndoableTags([]);
@@ -213,7 +187,7 @@ function AdminProjectsPage() {
   const [previewInitialTheme, setPreviewInitialTheme] = useState<PreviewTheme>("light");
   const [githubStatusText, setGithubStatusText] = useState("");
   const [saving, setSaving] = useState(false);
-  const currentProject = editIndex !== null ? projects[editIndex] : undefined;
+  const currentProject = editId !== null ? projects.find((p) => p.id === editId) : undefined;
 
   const contentImages = useAdminContentImages({
     textareaRef: descRef,
@@ -221,33 +195,9 @@ function AdminProjectsPage() {
     onValueChange: descField.commitDiscrete,
   });
 
-  async function saveProjects(next: AdminProject[]): Promise<boolean> {
-    try {
-      const response = await fetch("/api/projects", {
-        method: "PUT",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ projects: next }),
-      });
-      const result = (await response.json().catch(() => ({}))) as ProjectsResponse;
-      if (!response.ok || !result.ok) {
-        throw new Error(result.message || "云端同步失败");
-      }
-      if (Array.isArray(result.projects)) {
-        queryClient.setQueryData(["admin-projects"], { projects: result.projects });
-      }
-      await queryClient.invalidateQueries({ queryKey: ["admin-projects"] });
-      return true;
-    } catch (err) {
-      const message = err instanceof Error ? err.message : "云端同步失败";
-      toastManager.add({ title: `云端同步失败：${message}`, type: "error" });
-      setStatus({ text: `云端同步失败：${message}`, variant: "error" });
-      return false;
-    }
-  }
-
   function resetForm() {
     dialogSessionRef.current += 1;
-    setEditIndex(null);
+    setEditId(null);
     titleField.reset("");
     setCategory("");
     techTagsField.reset([]);
@@ -273,11 +223,9 @@ function AdminProjectsPage() {
     setDialogOpen(true);
   }
 
-  function openEditDialog(index: number) {
-    const p = projects[index];
-    if (!p) return;
-    dialogSessionRef.current += 1;
-    setEditIndex(index);
+  function openEditDialog(p: AdminProject) {
+    resetForm();
+    setEditId(p.id ?? null);
     titleField.reset(p.title || "");
     setCategory(p.category || "");
     techTagsField.reset(splitProjectTags(p.tech));
@@ -285,12 +233,6 @@ function AdminProjectsPage() {
     githubUrlField.reset(p.githubUrl || "");
     descField.reset(p.description || "");
     setImageData(p.imageData || "");
-    setEditorMode("edit");
-    setPolishOpen(false);
-    setPreviewOpen(false);
-    setPreviewInitialTheme("light");
-    setGithubStatusText("");
-    contentImages.reset();
     setDialogOpen(true);
   }
 
@@ -299,15 +241,14 @@ function AdminProjectsPage() {
     resetForm();
   }
 
-  async function handleDelete(index: number) {
-    const project = projects[index];
-    if (!project) return;
+  async function handleDelete(project: AdminProject, index: number) {
     if (!(await confirmDialog(`确定要删除项目 "${project.title}" 吗？`))) return;
-
-    const next = projects.slice();
-    next.splice(index, 1);
-    const ok = await saveProjects(next);
-    if (ok) {
+    const latest = resource.getLatest();
+    const targetIdx = project.id ? latest.findIndex((item) => item.id === project.id) : index;
+    if (targetIdx < 0) return;
+    const next = latest.slice();
+    next.splice(targetIdx, 1);
+    if (await resource.save(next)) {
       setStatus({ text: "已删除", variant: "success" });
       toastManager.add({ title: "项目已删除", type: "success" });
     }
@@ -340,14 +281,10 @@ function AdminProjectsPage() {
       return;
     }
 
-    if (!titleField.getValue().trim() && repo.name) {
-      titleField.commitDiscrete(repo.name);
-    }
+    if (!titleField.getValue().trim() && repo.name) titleField.commitDiscrete(repo.name);
     const descriptionWasEmpty = !descField.getValue().trim();
     const fallback = repo.readme_summary || repo.description || "";
-    if (descriptionWasEmpty && fallback) {
-      descField.commitDiscrete(fallback);
-    }
+    if (descriptionWasEmpty && fallback) descField.commitDiscrete(fallback);
     if (repo.html_url && repo.html_url !== githubUrlField.getValue().trim()) {
       githubUrlField.commitDiscrete(repo.html_url);
     }
@@ -359,9 +296,7 @@ function AdminProjectsPage() {
     if (Array.isArray(repo.topics)) {
       for (const topic of repo.topics) {
         if (nextTags.length >= PROJECT_TAG_LIMIT) break;
-        if (!nextTags.includes(topic)) {
-          nextTags.push(topic);
-        }
+        if (!nextTags.includes(topic)) nextTags.push(topic);
       }
     }
     techTagsField.commitTags(nextTags, nextTags.length >= PROJECT_TAG_LIMIT ? "" : undefined);
@@ -403,9 +338,7 @@ function AdminProjectsPage() {
       }
     }
 
-    if (dialogSessionRef.current === sessionId) {
-      setGithubStatusText("");
-    }
+    if (dialogSessionRef.current === sessionId) setGithubStatusText("");
   }
 
   async function handleTogglePolish() {
@@ -430,7 +363,6 @@ function AdminProjectsPage() {
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
-
     const trimmedTitle = title.trim();
     const trimmedCategory = category.trim();
     const trimmedUrl = url.trim();
@@ -457,42 +389,29 @@ function AdminProjectsPage() {
 
     setSaving(true);
     const now = new Date().toISOString();
-    const next = projects.slice();
+    const next = resource.getLatest().slice();
+    const targetIdx = editId !== null ? next.findIndex((item) => item.id === editId) : -1;
 
-    if (editIndex !== null && next[editIndex]) {
-      const existing = next[editIndex];
-      next[editIndex] = {
-        ...existing,
-        title: trimmedTitle,
-        category: trimmedCategory,
-        tech,
-        url: trimmedUrl,
-        githubUrl: trimmedGithubUrl,
-        description: trimmedDesc,
-        imageData,
-        id: existing.id || Date.now().toString(36),
-        date: existing.date || now,
-        updatedAt: now,
-      };
-    } else {
-      next.push({
-        id: Date.now().toString(36),
-        title: trimmedTitle,
-        category: trimmedCategory,
-        tech,
-        url: trimmedUrl,
-        githubUrl: trimmedGithubUrl,
-        description: trimmedDesc,
-        imageData,
-        date: now,
-        updatedAt: now,
-      });
-    }
+    const cleanProject = (existing?: AdminProject): AdminProject => ({
+      id: existing?.id || Date.now().toString(36),
+      title: trimmedTitle,
+      category: trimmedCategory,
+      tech,
+      url: trimmedUrl,
+      githubUrl: trimmedGithubUrl,
+      description: trimmedDesc,
+      imageData,
+      date: existing?.date || now,
+      updatedAt: now,
+    });
 
-    const ok = await saveProjects(next);
+    if (targetIdx >= 0) next[targetIdx] = cleanProject(next[targetIdx]);
+    else next.push(cleanProject());
+
+    const ok = await resource.save(next);
     setSaving(false);
     if (ok) {
-      const msg = editIndex !== null ? "项目已保存" : "项目已添加";
+      const msg = editId !== null ? "项目已保存" : "项目已添加";
       toastManager.add({ title: msg, type: "success" });
       setStatus({ text: msg, variant: "success" });
       closeDialog();
@@ -500,107 +419,29 @@ function AdminProjectsPage() {
   }
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <h1 className="font-heading text-2xl font-semibold tracking-tight text-foreground">
-            项目管理
-          </h1>
-          <Badge id="project-count" variant="secondary">
-            {projects.length} 个项目
-          </Badge>
-        </div>
-
-        <Button type="button" id="btn-add" onClick={openCreateDialog}>
-          <PlusIcon />
-          <span>添加项目</span>
-        </Button>
-      </div>
-
-      {status && (
-        <Alert id="status-msg" variant={status.variant}>
-          <AlertDescription>{status.text}</AlertDescription>
-        </Alert>
-      )}
-
-      {projects.length === 0 ? (
-        <div className="rounded-2xl border bg-card py-12">
-          <Empty>
-            <EmptyMedia variant="icon">
-              <FolderKanbanIcon />
-            </EmptyMedia>
-            <EmptyHeader>
-              <EmptyTitle>暂无项目</EmptyTitle>
-              <EmptyDescription>点击右上角“添加项目”按钮创建第一个项目。</EmptyDescription>
-            </EmptyHeader>
-          </Empty>
-        </div>
-      ) : (
-        <div id="project-list" className="divide-y divide-border rounded-2xl border bg-card">
-          {projects.map((p, index) => {
-            const allTags = [...splitProjectTags(p.tech), ...(p.category ? [p.category] : [])];
-            return (
-              <div
-                key={p.id ?? `${p.title}-${index}`}
-                className="flex flex-col gap-3 p-4 sm:flex-row sm:items-start sm:justify-between sm:p-5"
-              >
-                <div className="flex min-w-0 flex-1 flex-col gap-2">
-                  <div className="flex flex-wrap items-center gap-2 text-muted-foreground text-xs">
-                    <time dateTime={p.date || ""}>{p.date ? formatDate(p.date, "iso") : "-"}</time>
-                    {allTags.map((tag, tagIdx) => (
-                      <Badge key={`${tag}-${tagIdx}`} variant="outline" size="sm">
-                        {tag}
-                      </Badge>
-                    ))}
-                  </div>
-                  <div className="font-semibold text-base text-foreground">{p.title}</div>
-                  <p className="line-clamp-2 text-muted-foreground text-sm">
-                    {p.description?.substring(0, 140) || ""}
-                  </p>
-                </div>
-
-                <div className="flex shrink-0 items-center gap-1.5">
-                  <Button
-                    variant="outline"
-                    size="icon-sm"
-                    data-action="view-public"
-                    title="查看前台"
-                    aria-label={`查看前台 ${p.title}`}
-                    render={
-                      <a href={buildPublicProjectHref(p, index)} target="_blank" rel="noreferrer" />
-                    }
-                  >
-                    <ExternalLinkIcon className="size-4" />
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="icon-sm"
-                    data-action="edit"
-                    title="编辑"
-                    aria-label={`编辑 ${p.title}`}
-                    onClick={() => openEditDialog(index)}
-                  >
-                    <PencilIcon className="size-4" />
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="destructive-outline"
-                    size="icon-sm"
-                    data-action="delete"
-                    title="删除"
-                    aria-label={`删除 ${p.title}`}
-                    onClick={() => void handleDelete(index)}
-                  >
-                    <Trash2Icon className="size-4" />
-                  </Button>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
-
+    <AdminCollectionPage
+      heading="项目管理"
+      countId="project-count"
+      countLabel={`${projects.length} 个项目`}
+      addLabel="添加项目"
+      onAdd={openCreateDialog}
+      status={status}
+      emptyIcon={<FolderKanbanIcon />}
+      emptyTitle="暂无项目"
+      emptyDescription="点击右上角“添加项目”按钮创建第一个项目。"
+      listId="project-list"
+      rows={projects.map((p, index) => ({
+        key: p.id ?? `${p.title}-${index}`,
+        dateAttr: p.date || "",
+        dateLabel: p.date ? formatDate(p.date, "iso") : "-",
+        tags: [...splitProjectTags(p.tech), ...(p.category ? [p.category] : [])],
+        title: p.title || "",
+        excerpt: p.description?.substring(0, 140) || "",
+        publicHref: buildPublicProjectHref(p, index),
+        onEdit: () => openEditDialog(p),
+        onDelete: () => void handleDelete(p, index),
+      }))}
+    >
       <Dialog
         open={dialogOpen}
         onOpenChange={(open) => {
@@ -613,7 +454,7 @@ function AdminProjectsPage() {
         >
           <DialogHeader className="px-6 py-4">
             <DialogTitle id="modal-title" className="text-lg">
-              {editIndex !== null ? "编辑项目" : "添加项目"}
+              {editId !== null ? "编辑项目" : "添加项目"}
             </DialogTitle>
           </DialogHeader>
 
@@ -728,7 +569,6 @@ function AdminProjectsPage() {
                     <AdminImageUploadField
                       id="p-image"
                       previewUrl={imageData}
-                      placeholderUrl={ADMIN_IMAGE_PLACEHOLDER}
                       onChangeUrl={setImageData}
                       endpoint="/api/upload/cover"
                       maxSize={COVER_IMAGE_MAX_SIZE}
@@ -789,7 +629,6 @@ function AdminProjectsPage() {
                     onKeyDown={descField.onKeyDown}
                     placeholder="Markdown 简介，支持直接粘贴图片或表格"
                     required
-                    minHeightClassName="min-h-44"
                     editorMinHeight="11rem"
                     editorMaxHeight="20rem"
                     onPaste={(event) => void contentImages.handleClipboardPaste(event)}
@@ -871,6 +710,6 @@ function AdminProjectsPage() {
           />
         </DialogPopup>
       </Dialog>
-    </div>
+    </AdminCollectionPage>
   );
 }

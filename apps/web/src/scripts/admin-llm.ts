@@ -12,13 +12,22 @@ export const LLM_SETTINGS_KEY = "admin-llm-settings";
 
 let cachedServerSettings: LlmSettings | null | undefined = undefined;
 
+export function syncLlmSettingsCache(settings: LlmSettings | null): void {
+  cachedServerSettings = settings;
+  try {
+    if (settings?.baseUrl && settings?.model) {
+      localStorage.setItem(LLM_SETTINGS_KEY, JSON.stringify(settings));
+    } else {
+      localStorage.removeItem(LLM_SETTINGS_KEY);
+    }
+  } catch {}
+}
+
 export function getLlmSettings(): LlmSettings | null {
-  // Prefer localStorage (fast, synchronous)
   try {
     const raw = localStorage.getItem(LLM_SETTINGS_KEY);
     if (raw) return JSON.parse(raw) as LlmSettings;
   } catch {}
-  // Fallback to cached server settings
   return cachedServerSettings ?? null;
 }
 
@@ -31,11 +40,7 @@ export async function fetchLlmSettings(): Promise<LlmSettings | null> {
         baseUrl: data.config.LLM_BASE_URL || undefined,
         model: data.config.LLM_MODEL || undefined,
       };
-      cachedServerSettings = settings;
-      // Also sync to localStorage for next time
-      if (settings.baseUrl && settings.model) {
-        localStorage.setItem(LLM_SETTINGS_KEY, JSON.stringify(settings));
-      }
+      syncLlmSettingsCache(settings);
       return settings;
     }
   } catch {}

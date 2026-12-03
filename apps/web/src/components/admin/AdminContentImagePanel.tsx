@@ -12,25 +12,21 @@ import {
   ProgressValue,
 } from "@blog/ui/ui/progress";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@blog/ui/ui/tabs";
-import { useRef, useState, type ChangeEvent, type ClipboardEvent, type KeyboardEvent } from "react";
-import { useUndoableText, type DiscreteTextCommit } from "../../lib/admin-undo";
+import { useCallback, useRef, useState, type ClipboardEvent } from "react";
+import type { DiscreteTextCommit } from "../../lib/admin-undo";
 import {
   COVER_IMAGE_MAX_SIZE,
   uploadImageWithProgress,
   validateImageFile,
-  validateImageUrl,
 } from "../../scripts/admin-upload";
+import type { StatusBanner } from "./useAdminResource";
+import { useImageUrlValidator } from "./useImageUrlValidator";
 
 export type ContentImageEntry = {
   id: string;
   url: string;
   label: string;
   altText: string;
-};
-
-type StatusBanner = {
-  text: string;
-  variant: "info" | "success" | "error";
 };
 
 export function insertMarkdownImageAtSelection(
@@ -80,35 +76,27 @@ export function useAdminContentImages({
   onValueChange: DiscreteTextCommit;
 }) {
   const sessionRef = useRef(0);
-  const validateSeqRef = useRef(0);
+  const pasteBatchRef = useRef(0);
+  const pasteTimerRef = useRef<number | undefined>(undefined);
   const [panelOpen, setPanelOpen] = useState(false);
   const [pasteProgress, setPasteProgress] = useState<number | null>(null);
   const [pasteStatus, setPasteStatus] = useState<StatusBanner | null>(null);
-  const imageUrlField = useUndoableText("");
-  const imageUrlValue = imageUrlField.value;
-  const [urlPreviewSrc, setUrlPreviewSrc] = useState("");
-  const [urlValidating, setUrlValidating] = useState(false);
-  const [urlValid, setUrlValid] = useState(false);
-  const [urlBadgeText, setUrlBadgeText] = useState("");
-  const [urlStatus, setUrlStatus] = useState<StatusBanner | null>(null);
   const [contentImages, setContentImages] = useState<ContentImageEntry[]>([]);
+  const urlValidator = useImageUrlValidator("图片链接验证通过，可以插入");
 
-  function clearUrlValidationState() {
-    validateSeqRef.current += 1;
-    setUrlValidating(false);
-    setUrlValid(false);
-    setUrlPreviewSrc("");
-    setUrlBadgeText("");
-    setUrlStatus(null);
-  }
+  const clearPasteTimer = useCallback(() => {
+    window.clearTimeout(pasteTimerRef.current);
+    pasteTimerRef.current = undefined;
+  }, []);
 
   function reset() {
     sessionRef.current += 1;
+    pasteBatchRef.current += 1;
+    clearPasteTimer();
     setPanelOpen(false);
     setPasteProgress(null);
     setPasteStatus(null);
-    imageUrlField.reset("");
-    clearUrlValidationState();
+    urlValidator.resetAll();
     setContentImages([]);
   }
 
@@ -124,6 +112,7 @@ export function useAdminContentImages({
     file: File,
     label: string,
     sessionId: number,
+    batchId: number,
   ): Promise<boolean> {
     const check = validateImageFile(file, COVER_IMAGE_MAX_SIZE);
     if (!check.valid) {
@@ -137,12 +126,15 @@ export function useAdminContentImages({
       return false;
     }
 
+    clearPasteTimer();
     setPasteProgress(0);
     setPasteStatus({ text: "正在上传正文图片...", variant: "info" });
 
     try {
       const image = await uploadImageWithProgress("/api/upload/content", file, (percent) => {
-        if (sessionRef.current === sessionId) setPasteProgress(percent);
+        if (sessionRef.current === sessionId && pasteBatchRef.current === batchId) {
+          setPasteProgress(percent);
+        }
       });
       if (sessionRef.current !== sessionId) return false;
       setPasteProgress(100);
@@ -163,8 +155,10 @@ export function useAdminContentImages({
         label || file.name || "正文图片",
       );
       setPasteStatus({ text: "正文图片上传并插入成功", variant: "success" });
-      window.setTimeout(() => {
-        if (sessionRef.current === sessionId) setPasteProgress(null);
+      pasteTimerRef.current = window.setTimeout(() => {
+        if (sessionRef.current === sessionId && pasteBatchRef.current === batchId) {
+          setPasteProgress(null);
+        }
       }, 500);
       return true;
     } catch (err) {
@@ -192,47 +186,16 @@ export function useAdminContentImages({
     setPanelOpen(true);
 
     const sessionId = sessionRef.current;
+    const batchId = ++pasteBatchRef.current;
     for (const file of imageFiles) {
       if (sessionRef.current !== sessionId) return;
-      await uploadContentImage(file, "粘贴图片", sessionId);
-    }
-  }
-
-  async function handleValidateImageUrl() {
-    const trimmed = imageUrlField.getValue().trim();
-    if (!trimmed) {
-      setUrlStatus({ text: "请输入图片 URL", variant: "error" });
-      return;
-    }
-    if (!/^https?:\/\/.+/i.test(trimmed)) {
-      setUrlStatus({ text: "URL 必须以 http:// 或 https:// 开头", variant: "error" });
-      return;
-    }
-
-    const seq = ++validateSeqRef.current;
-    setUrlValid(false);
-    setUrlValidating(true);
-    setUrlPreviewSrc(trimmed);
-    setUrlBadgeText("验证中...");
-    setUrlStatus({ text: "正在验证图片链接...", variant: "info" });
-
-    const result = await validateImageUrl(trimmed);
-    if (validateSeqRef.current !== seq) return;
-    setUrlValidating(false);
-    if (result.valid) {
-      setUrlValid(true);
-      setUrlBadgeText(`验证通过 (${result.type})`);
-      setUrlStatus({ text: "图片链接验证通过，可以插入", variant: "success" });
-    } else {
-      setUrlValid(false);
-      setUrlBadgeText(`验证失败: ${result.error}`);
-      setUrlStatus({ text: "图片链接验证失败", variant: "error" });
+      await uploadContentImage(file, "粘贴图片", sessionId, batchId);
     }
   }
 
   function handleConfirmInsertUrl() {
-    const trimmed = imageUrlField.getValue().trim();
-    if (!trimmed || !urlValid) return;
+    const trimmed = urlValidator.getValue().trim();
+    if (!trimmed || !urlValidator.valid) return;
     insertMarkdownImageAtSelection(
       textareaRef.current,
       getValue(),
@@ -241,29 +204,7 @@ export function useAdminContentImages({
       onValueChange,
     );
     appendContentImageItem(trimmed, "图床链接", "图床图片");
-    imageUrlField.reset("");
-    clearUrlValidationState();
-    setUrlStatus({ text: "图片已插入正文", variant: "success" });
-  }
-
-  function removeContentImage(id: string) {
-    setContentImages((prev) => prev.filter((item) => item.id !== id));
-  }
-
-  function showPasteHint() {
-    setPasteStatus({ text: "复制图片后按 Ctrl+V 粘贴", variant: "info" });
-  }
-
-  function handleUrlInputChange(event: ChangeEvent<HTMLInputElement>) {
-    imageUrlField.onChange(event);
-    clearUrlValidationState();
-  }
-
-  function handleUrlInputKeyDown(event: KeyboardEvent<HTMLInputElement>) {
-    const restored = imageUrlField.handleKeyDown(event);
-    if (restored !== null) {
-      clearUrlValidationState();
-    }
+    urlValidator.resetAll({ text: "图片已插入正文", variant: "success" });
   }
 
   return {
@@ -271,21 +212,15 @@ export function useAdminContentImages({
     setPanelOpen,
     pasteProgress,
     pasteStatus,
-    imageUrlValue,
-    urlPreviewSrc,
-    urlValidating,
-    urlValid,
-    urlBadgeText,
-    urlStatus,
+    urlValidator,
     contentImages,
+    clearPasteTimer,
     reset,
-    showPasteHint,
+    showPasteHint: () => setPasteStatus({ text: "复制图片后按 Ctrl+V 粘贴", variant: "info" }),
     handleClipboardPaste,
-    handleUrlInputChange,
-    handleUrlInputKeyDown,
-    handleValidateImageUrl,
     handleConfirmInsertUrl,
-    removeContentImage,
+    removeContentImage: (id: string) =>
+      setContentImages((prev) => prev.filter((item) => item.id !== id)),
   };
 }
 
@@ -296,10 +231,22 @@ export function AdminContentImagePanel({
 }: {
   controller: AdminContentImageController;
 }) {
+  const { urlValidator, clearPasteTimer } = controller;
+  const attachCleanup = useCallback(
+    (node: HTMLDivElement | null) => {
+      if (!node) return;
+      return () => clearPasteTimer();
+    },
+    [clearPasteTimer],
+  );
+
   return (
     <Collapsible open={controller.panelOpen} onOpenChange={controller.setPanelOpen}>
       <CollapsiblePanel>
-        <div className="mt-1.5 flex w-full flex-col gap-2.5 rounded-lg border bg-muted/20 p-3">
+        <div
+          ref={attachCleanup}
+          className="mt-1.5 flex w-full flex-col gap-2.5 rounded-lg border bg-muted/20 p-3"
+        >
           <Tabs defaultValue="paste">
             <TabsList>
               <TabsTab value="paste">
@@ -358,51 +305,53 @@ export function AdminContentImagePanel({
                   size="sm"
                   type="url"
                   placeholder="https://example.com/image.jpg"
-                  value={controller.imageUrlValue}
-                  onChange={controller.handleUrlInputChange}
-                  onKeyDown={controller.handleUrlInputKeyDown}
+                  value={urlValidator.value}
+                  onChange={urlValidator.onInputChange}
+                  onKeyDown={urlValidator.onInputKeyDown}
                 />
                 <Button
                   type="button"
                   id="btn-insert-url"
                   size="sm"
-                  loading={controller.urlValidating}
-                  onClick={() => void controller.handleValidateImageUrl()}
+                  loading={urlValidator.validating}
+                  onClick={() => void urlValidator.validate()}
                 >
                   验证
                 </Button>
               </div>
 
-              {controller.urlPreviewSrc && (
+              {urlValidator.showPreviewRow && (
                 <div
                   id="url-preview"
                   className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-2"
                 >
                   <div className="flex items-center gap-2">
-                    <img
-                      id="url-preview-img"
-                      src={controller.urlPreviewSrc}
-                      alt="预览"
-                      className="size-9 rounded border object-cover"
-                    />
+                    {urlValidator.previewSrc && (
+                      <img
+                        id="url-preview-img"
+                        src={urlValidator.previewSrc}
+                        alt="预览"
+                        className="size-9 rounded border object-cover"
+                      />
+                    )}
                     <Badge
                       id="url-preview-status"
                       variant={
-                        controller.urlValid
+                        urlValidator.valid
                           ? "success"
-                          : controller.urlValidating
+                          : urlValidator.validating
                             ? "secondary"
                             : "error"
                       }
                     >
-                      {controller.urlBadgeText || "验证中…"}
+                      {urlValidator.badgeText || "验证中…"}
                     </Badge>
                   </div>
                   <Button
                     type="button"
                     id="btn-confirm-url"
                     size="xs"
-                    disabled={!controller.urlValid}
+                    disabled={!urlValidator.valid}
                     onClick={controller.handleConfirmInsertUrl}
                   >
                     插入
@@ -410,9 +359,9 @@ export function AdminContentImagePanel({
                 </div>
               )}
 
-              {controller.urlStatus && (
-                <Alert id="url-status" variant={controller.urlStatus.variant}>
-                  <AlertDescription>{controller.urlStatus.text}</AlertDescription>
+              {urlValidator.status && (
+                <Alert id="url-status" variant={urlValidator.status.variant}>
+                  <AlertDescription>{urlValidator.status.text}</AlertDescription>
                 </Alert>
               )}
             </TabsPanel>

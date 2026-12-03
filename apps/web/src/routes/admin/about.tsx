@@ -164,6 +164,7 @@ function AdminAboutPage() {
 
   async function handleReset() {
     if (!(await confirmDialog("确定重置关于页内容？"))) return;
+    setSaving(true);
     const emptyAbout: AboutData = {
       name: "",
       role: "",
@@ -174,6 +175,7 @@ function AdminAboutPage() {
       skills: [],
     };
     const ok = await saveAbout(emptyAbout);
+    setSaving(false);
     if (ok) {
       setAvatar(DEFAULT_AVATAR);
       nameField.reset("");
@@ -213,6 +215,7 @@ function AdminAboutPage() {
             id="btn-reset"
             size="sm"
             variant="outline"
+            disabled={saving}
             onClick={() => void handleReset()}
           >
             重置
@@ -354,7 +357,6 @@ function AdminAboutPage() {
               onDiscreteChange={philosophyField.commitDiscrete}
               onKeyDown={philosophyField.onKeyDown}
               placeholder="Markdown，空行分段"
-              minHeightClassName="min-h-40"
               editorMinHeight="10rem"
               editorMaxHeight="20rem"
             />

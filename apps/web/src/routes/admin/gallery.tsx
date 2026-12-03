@@ -1,7 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import { readContentGallery } from "@blog/core";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { confirmDialog, toastManager } from "@blog/ui";
 import { Alert, AlertDescription } from "@blog/ui/ui/alert";
 import { Badge } from "@blog/ui/ui/badge";
@@ -28,10 +27,18 @@ import {
 } from "@blog/ui/ui/progress";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@blog/ui/ui/tabs";
 import { EyeIcon, ImagesIcon, Link2Icon, Trash2Icon, UploadIcon } from "@blog/ui/icons";
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
+import { useAdminListResource, type StatusBanner } from "../../components/admin/useAdminResource";
+import { useImageUrlValidator } from "../../components/admin/useImageUrlValidator";
 import { useUndoableText } from "../../lib/admin-undo";
 import { buildHead } from "../../lib/seo";
-import { uploadImageWithProgress, validateImageUrl } from "../../scripts/admin-upload";
+import {
+  COVER_IMAGE_MAX_SIZE,
+  formatBytes,
+  IMAGE_ACCEPT_TYPES,
+  uploadImageWithProgress,
+  validateImageFile,
+} from "../../scripts/admin-upload";
 
 export const Route = createFileRoute("/admin/gallery")({
   head: () => buildHead({ title: "子衿的个人博客后台", description: "图库管理" }),
@@ -51,13 +58,6 @@ type GalleryItem = {
   source?: string;
   date?: string;
   downloadCount?: number;
-};
-
-type GalleryResponse = { ok: boolean; gallery?: GalleryItem[]; message?: string };
-
-type StatusBanner = {
-  text: string;
-  variant: "info" | "success" | "error";
 };
 
 type UploadProgressRow = {
@@ -90,13 +90,6 @@ function resolveGalleryImageSrc(
   return String(item?.imageData || item?.url || "").trim();
 }
 
-function formatFileSize(bytes?: number) {
-  const size = bytes ?? 0;
-  if (size < 1024) return size + " B";
-  if (size < 1024 * 1024) return (size / 1024).toFixed(1) + " KB";
-  return (size / 1024 / 1024).toFixed(1) + " MB";
-}
-
 function stripFileExtension(value: string | undefined) {
   return String(value || "").replace(/\.[a-z0-9]{2,5}$/i, "");
 }
@@ -121,79 +114,78 @@ function getUrlFallbackTitle(url: string) {
 }
 
 function AdminGalleryPage() {
-  const queryClient = useQueryClient();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const uploadNameInputRef = useRef<HTMLInputElement | null>(null);
-  const urlValidateSeqRef = useRef(0);
+  const timersRef = useRef<Set<number>>(new Set());
+  const loaderData = Route.useLoaderData() as { gallery: GalleryItem[] };
 
-  const galleryQuery = useQuery({
-    queryKey: ["admin-gallery"],
-    queryFn: async (): Promise<{ gallery: GalleryItem[] }> => {
-      const response = await fetch("/api/gallery", { cache: "no-store" });
-      const data = (await response.json()) as GalleryResponse;
-      return { gallery: Array.isArray(data.gallery) ? data.gallery : [] };
-    },
-    initialData: Route.useLoaderData() as { gallery: GalleryItem[] },
-    staleTime: 0,
+  const [uploadStatus, setUploadStatus] = useState<StatusBanner | null>(null);
+  const resource = useAdminListResource<GalleryItem, "gallery">({
+    endpoint: "/api/gallery",
+    queryKey: "admin-gallery",
+    field: "gallery",
+    initialItems: loaderData.gallery,
+    onSaveError: (text) => setUploadStatus({ text, variant: "error" }),
   });
-
-  const gallery = galleryQuery.data?.gallery ?? [];
+  const gallery = resource.items;
 
   const [dragOver, setDragOver] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<UploadProgressRow[]>([]);
-  const [uploadStatus, setUploadStatus] = useState<StatusBanner | null>(null);
-
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
   const uploadBaseNameField = useUndoableText("");
   const uploadBaseName = uploadBaseNameField.value;
 
   const urlTitleField = useUndoableText("");
-  const urlValueField = useUndoableText("");
   const urlTitle = urlTitleField.value;
-  const urlValue = urlValueField.value;
-  const [urlPreviewSrc, setUrlPreviewSrc] = useState("");
-  const [urlValidating, setUrlValidating] = useState(false);
-  const [urlValid, setUrlValid] = useState(false);
-  const [urlBadgeText, setUrlBadgeText] = useState("");
-  const [urlStatus, setUrlStatus] = useState<StatusBanner | null>(null);
-
-  // Lightbox preview dialog
+  const urlValidator = useImageUrlValidator("图片链接验证通过，可以导入");
+  const [importingUrl, setImportingUrl] = useState(false);
   const [previewItem, setPreviewItem] = useState<GalleryItem | null>(null);
 
-  async function saveGallery(next: GalleryItem[]): Promise<GalleryItem[] | null> {
-    try {
-      const response = await fetch("/api/gallery", {
-        method: "PUT",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ gallery: next }),
-      });
-      const result = (await response.json().catch(() => ({}))) as GalleryResponse;
-      if (!response.ok || !result.ok) {
-        throw new Error(result.message || "云端同步失败");
-      }
-      const normalized = Array.isArray(result.gallery) ? result.gallery : next;
-      queryClient.setQueryData(["admin-gallery"], { gallery: normalized });
-      await queryClient.invalidateQueries({ queryKey: ["admin-gallery"] });
-      return normalized;
-    } catch (err) {
-      const message = err instanceof Error ? err.message : "云端同步失败";
-      toastManager.add({ title: `云端同步失败：${message}`, type: "error" });
-      setUploadStatus({ text: `云端同步失败：${message}`, variant: "error" });
-      return null;
-    }
+  function scheduleTimer(callback: () => void, ms: number) {
+    const id = window.setTimeout(() => {
+      timersRef.current.delete(id);
+      callback();
+    }, ms);
+    timersRef.current.add(id);
   }
 
+  const pageRef = useCallback((node: HTMLDivElement | null) => {
+    if (!node) return;
+    const timers = timersRef.current;
+    return () => {
+      for (const id of timers) window.clearTimeout(id);
+      timers.clear();
+    };
+  }, []);
+
   function handleLocalFiles(files: File[]) {
-    const imageFiles = files.filter((file) => file.type.startsWith("image/"));
-    if (imageFiles.length === 0) {
-      setUploadStatus({ text: "请选择图片文件", variant: "error" });
+    const validFiles: File[] = [];
+    let firstError = "";
+    for (const file of files) {
+      const check = validateImageFile(file, COVER_IMAGE_MAX_SIZE);
+      if (check.valid) {
+        validFiles.push(file);
+      } else if (!firstError) {
+        firstError =
+          check.reason === "type"
+            ? "仅支持 JPG、PNG、GIF、WebP、BMP、TIFF 图片"
+            : `文件过大 (${check.sizeMb}MB)，上限 ${check.maxSizeMb}MB`;
+      }
+    }
+    if (validFiles.length === 0) {
+      const msg = firstError || "请选择图片文件";
+      setUploadStatus({ text: msg, variant: "error" });
+      toastManager.add({ title: msg, type: "error" });
       return;
     }
-    setPendingFiles(imageFiles);
+    if (firstError) {
+      toastManager.add({ title: `已跳过不支持的文件：${firstError}`, type: "error" });
+    }
+    setPendingFiles(validFiles);
     uploadBaseNameField.reset(
-      imageFiles.length === 1 ? stripFileExtension(imageFiles[0]?.name) : "",
+      validFiles.length === 1 ? stripFileExtension(validFiles[0]?.name) : "",
     );
-    window.setTimeout(() => {
+    scheduleTimer(() => {
       uploadNameInputRef.current?.focus();
       uploadNameInputRef.current?.select();
     }, 30);
@@ -217,7 +209,7 @@ function AdminGalleryPage() {
       setUploadProgress((prev) =>
         prev.map((row) => (row.id === rowId ? { ...row, percent: 100 } : row)),
       );
-      window.setTimeout(() => {
+      scheduleTimer(() => {
         setUploadProgress((prev) => prev.filter((row) => row.id !== rowId));
       }, 800);
 
@@ -233,7 +225,7 @@ function AdminGalleryPage() {
         date: new Date().toISOString(),
         downloadCount: 0,
       };
-      const updated = await saveGallery([item, ...currentList]);
+      const updated = await resource.save([item, ...currentList]);
       if (updated) {
         setUploadStatus({ text: `「${title}」上传成功`, variant: "success" });
         toastManager.add({ title: `「${title}」上传成功`, type: "success" });
@@ -241,10 +233,9 @@ function AdminGalleryPage() {
       return updated;
     } catch (err) {
       setUploadProgress((prev) => prev.filter((row) => row.id !== rowId));
-      setUploadStatus({
-        text: err instanceof Error ? err.message : "上传失败",
-        variant: "error",
-      });
+      const msg = err instanceof Error ? err.message : "上传失败";
+      setUploadStatus({ text: msg, variant: "error" });
+      toastManager.add({ title: msg, type: "error" });
       return null;
     }
   }
@@ -256,69 +247,28 @@ function AdminGalleryPage() {
     const baseTitle = uploadBaseName.trim();
     if (!baseTitle) {
       setUploadStatus({ text: "请输入图片名称", variant: "error" });
+      toastManager.add({ title: "请输入图片名称", type: "error" });
       uploadNameInputRef.current?.focus();
       return;
     }
 
     closeUploadNameModal();
-    let latestGallery = gallery.slice();
+    let latestGallery = resource.getLatest().slice();
     for (const [index, file] of files.entries()) {
       const updated = await uploadGalleryImage(
         file,
         getConfiguredUploadTitle(file, baseTitle, index, files.length),
         latestGallery,
       );
-      if (updated) {
-        latestGallery = updated;
-      }
-    }
-  }
-
-  function clearUrlValidationState() {
-    urlValidateSeqRef.current += 1;
-    setUrlValidating(false);
-    setUrlValid(false);
-    setUrlPreviewSrc("");
-    setUrlBadgeText("");
-    setUrlStatus(null);
-  }
-
-  async function handleValidateUrl() {
-    const trimmed = urlValueField.getValue().trim();
-    if (!trimmed) {
-      setUrlStatus({ text: "请输入图片 URL", variant: "error" });
-      return;
-    }
-    if (!/^https?:\/\/.+/i.test(trimmed)) {
-      setUrlStatus({ text: "URL 必须以 http:// 或 https:// 开头", variant: "error" });
-      return;
-    }
-
-    const seq = ++urlValidateSeqRef.current;
-    setUrlValid(false);
-    setUrlValidating(true);
-    setUrlPreviewSrc(trimmed);
-    setUrlBadgeText("验证中...");
-    setUrlStatus({ text: "正在验证图片链接...", variant: "info" });
-
-    const result = await validateImageUrl(trimmed);
-    if (urlValidateSeqRef.current !== seq) return;
-    setUrlValidating(false);
-    if (result.valid) {
-      setUrlValid(true);
-      setUrlBadgeText(`验证通过 (${result.type})`);
-      setUrlStatus({ text: "图片链接验证通过，可以导入", variant: "success" });
-    } else {
-      setUrlValid(false);
-      setUrlBadgeText(`验证失败: ${result.error}`);
-      setUrlStatus({ text: "图片链接验证失败", variant: "error" });
+      if (updated) latestGallery = updated;
     }
   }
 
   async function handleConfirmUrlImport() {
-    const trimmed = urlValue.trim();
-    if (!trimmed || !urlValid) return;
+    const trimmed = urlValidator.getValue().trim();
+    if (!trimmed || !urlValidator.valid || importingUrl) return;
 
+    setImportingUrl(true);
     const title = normalizeTitle(urlTitle, getUrlFallbackTitle(trimmed));
     const item: GalleryItem = {
       id: Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
@@ -333,40 +283,36 @@ function AdminGalleryPage() {
       downloadCount: 0,
     };
 
-    const updated = await saveGallery([item, ...gallery]);
+    const updated = await resource.save([item, ...resource.getLatest()]);
+    setImportingUrl(false);
     if (updated) {
-      urlValueField.reset("");
       urlTitleField.reset("");
-      setUrlPreviewSrc("");
-      setUrlValid(false);
-      setUrlBadgeText("");
-      setUrlStatus({ text: "图片导入成功", variant: "success" });
+      urlValidator.resetAll({ text: "图片导入成功", variant: "success" });
       toastManager.add({ title: "图片导入成功", type: "success" });
     }
   }
 
-  async function handleDelete(index: number) {
-    const target = gallery[index];
-    if (!target) return;
+  async function handleDelete(target: GalleryItem, index: number) {
     const displayName = normalizeTitle(target.title, stripFileExtension(target.name));
     if (!(await confirmDialog(`确定要删除「${displayName}」吗？`))) return;
 
-    const next = gallery.slice();
-    next.splice(index, 1);
-    const updated = await saveGallery(next);
-    if (updated) {
+    const latest = resource.getLatest();
+    const targetIdx = target.id ? latest.findIndex((item) => item.id === target.id) : index;
+    if (targetIdx < 0) return;
+    const next = latest.slice();
+    next.splice(targetIdx, 1);
+    if (await resource.save(next)) {
       setUploadStatus({ text: "图片已删除", variant: "success" });
       toastManager.add({ title: "图片已删除", type: "success" });
     }
   }
 
   return (
-    <div className="flex flex-col gap-6">
+    <div ref={pageRef} className="flex flex-col gap-6">
       <h1 className="font-heading text-2xl font-semibold tracking-tight text-foreground">
         图库管理
       </h1>
 
-      {/* Upload Section */}
       <Card>
         <CardHeader>
           <CardTitle className="text-base">上传图片</CardTitle>
@@ -404,10 +350,7 @@ function AdminGalleryPage() {
                 onDrop={(event) => {
                   event.preventDefault();
                   setDragOver(false);
-                  const files = Array.from(event.dataTransfer.files || []).filter((f) =>
-                    f.type.startsWith("image/"),
-                  );
-                  handleLocalFiles(files);
+                  handleLocalFiles(Array.from(event.dataTransfer.files || []));
                 }}
                 className={`flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border border-dashed py-10 text-center transition-colors hover:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                   dragOver ? "border-ring bg-accent/40" : ""
@@ -417,7 +360,7 @@ function AdminGalleryPage() {
                   ref={fileInputRef}
                   type="file"
                   id="local-file-input"
-                  accept="image/jpeg,image/png,image/gif,image/webp,image/bmp,image/tiff"
+                  accept={IMAGE_ACCEPT_TYPES.join(",")}
                   multiple
                   className="sr-only"
                   onChange={(event) => {
@@ -472,52 +415,54 @@ function AdminGalleryPage() {
                     id="gallery-url-input"
                     type="url"
                     placeholder="输入图片 URL，如 https://example.com/image.jpg"
-                    value={urlValue}
-                    onChange={(event) => {
-                      urlValueField.onChange(event);
-                      clearUrlValidationState();
-                    }}
-                    onKeyDown={(event) => {
-                      if (urlValueField.handleKeyDown(event) !== null) {
-                        clearUrlValidationState();
-                      }
-                    }}
+                    value={urlValidator.value}
+                    onChange={urlValidator.onInputChange}
+                    onKeyDown={urlValidator.onInputKeyDown}
                   />
                   <Button
                     type="button"
                     id="btn-add-url"
-                    loading={urlValidating}
-                    onClick={() => void handleValidateUrl()}
+                    loading={urlValidator.validating}
+                    onClick={() => void urlValidator.validate()}
                   >
                     添加
                   </Button>
                 </div>
               </Field>
 
-              {urlPreviewSrc && (
+              {urlValidator.showPreviewRow && (
                 <div
                   id="url-import-preview"
                   className="flex flex-wrap items-center justify-between gap-4 rounded-xl border p-4"
                 >
                   <div className="flex items-center gap-3">
-                    <img
-                      id="url-import-img"
-                      src={urlPreviewSrc}
-                      alt="预览"
-                      className="size-16 rounded-lg border object-cover"
-                    />
+                    {urlValidator.previewSrc && (
+                      <img
+                        id="url-import-img"
+                        src={urlValidator.previewSrc}
+                        alt="预览"
+                        className="size-16 rounded-lg border object-cover"
+                      />
+                    )}
                     <Badge
                       id="url-import-status"
-                      variant={urlValid ? "success" : urlValidating ? "secondary" : "error"}
+                      variant={
+                        urlValidator.valid
+                          ? "success"
+                          : urlValidator.validating
+                            ? "secondary"
+                            : "error"
+                      }
                     >
-                      {urlBadgeText || "验证中..."}
+                      {urlValidator.badgeText || "验证中..."}
                     </Badge>
                   </div>
                   <Button
                     type="button"
                     id="btn-confirm-import"
                     size="sm"
-                    disabled={!urlValid}
+                    loading={importingUrl}
+                    disabled={!urlValidator.valid}
                     onClick={() => void handleConfirmUrlImport()}
                   >
                     确认导入
@@ -525,9 +470,9 @@ function AdminGalleryPage() {
                 </div>
               )}
 
-              {urlStatus && (
-                <Alert id="url-import-status-msg" variant={urlStatus.variant}>
-                  <AlertDescription>{urlStatus.text}</AlertDescription>
+              {urlValidator.status && (
+                <Alert id="url-import-status-msg" variant={urlValidator.status.variant}>
+                  <AlertDescription>{urlValidator.status.text}</AlertDescription>
                 </Alert>
               )}
             </TabsPanel>
@@ -535,7 +480,6 @@ function AdminGalleryPage() {
         </CardPanel>
       </Card>
 
-      {/* Gallery List */}
       <section className="flex flex-col gap-4">
         <div className="flex items-center justify-between gap-3">
           <h2 className="font-heading text-base font-semibold tracking-tight text-foreground">
@@ -582,7 +526,7 @@ function AdminGalleryPage() {
                       {title}
                     </div>
                     <div className="truncate text-muted-foreground text-xs">
-                      {fileLabel} · {formatFileSize(img.size)}
+                      {fileLabel} · {formatBytes(img.size)}
                     </div>
                   </CardPanel>
                   <CardFooter className="justify-end gap-1.5 border-t px-3 py-2">
@@ -603,7 +547,7 @@ function AdminGalleryPage() {
                       data-action="delete"
                       aria-label={`删除 ${title}`}
                       title="删除"
-                      onClick={() => void handleDelete(index)}
+                      onClick={() => void handleDelete(img, index)}
                     >
                       <Trash2Icon className="size-3.5" />
                     </Button>
@@ -615,7 +559,6 @@ function AdminGalleryPage() {
         )}
       </section>
 
-      {/* Preview Dialog */}
       <Dialog
         open={previewItem !== null}
         onOpenChange={(open) => {
@@ -630,7 +573,7 @@ function AdminGalleryPage() {
                 : ""}
             </DialogTitle>
             <DialogDescription id="preview-size">
-              {previewItem ? formatFileSize(previewItem.size) : ""}
+              {previewItem ? formatBytes(previewItem.size) : ""}
             </DialogDescription>
           </DialogHeader>
           <DialogPanel>
@@ -646,7 +589,6 @@ function AdminGalleryPage() {
         </DialogPopup>
       </Dialog>
 
-      {/* Local Upload Naming Dialog */}
       <Dialog
         open={pendingFiles.length > 0}
         onOpenChange={(open) => {

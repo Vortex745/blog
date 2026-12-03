@@ -4,7 +4,7 @@ import { Collapsible, CollapsiblePanel } from "@blog/ui/ui/collapsible";
 import { Input } from "@blog/ui/ui/input";
 import { ToggleGroup, ToggleGroupItem } from "@blog/ui/ui/toggle-group";
 import { PenIcon } from "@blog/ui/icons";
-import { useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { useUndoableText } from "../../lib/admin-undo";
 import { ensureLlmSettings, runAiPolish } from "../../scripts/admin-ai-polish";
 
@@ -53,6 +53,7 @@ export function AdminAiPolishPanel({
   const customPrompt = customPromptField.value;
   const [phase, setPhase] = useState<PolishPhase>({ kind: "idle" });
   const [wasOpen, setWasOpen] = useState(open);
+  const reqSeqRef = useRef(0);
 
   if (wasOpen !== open) {
     setWasOpen(open);
@@ -62,7 +63,18 @@ export function AdminAiPolishPanel({
     }
   }
 
+  const attachPanelRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      if (!node || !open) return;
+      return () => {
+        reqSeqRef.current += 1;
+      };
+    },
+    [open],
+  );
+
   function resetAndClose() {
+    reqSeqRef.current += 1;
     customPromptField.reset("");
     setPhase({ kind: "idle" });
     onOpenChange(false);
@@ -74,22 +86,30 @@ export function AdminAiPolishPanel({
       setPhase({ kind: "error", message: "没有可润色的内容" });
       return;
     }
+
+    const seq = ++reqSeqRef.current;
     if (!(await ensureLlmSettings())) {
+      if (reqSeqRef.current !== seq) return;
       setPhase({ kind: "error", message: "LLM API 未配置，请前往 API 管理页面配置" });
       return;
     }
+    if (reqSeqRef.current !== seq) return;
 
     const activePreset = presets.find((p) => p.key === selectedPreset) ?? presets[0];
     const systemPrompt = customPrompt.trim() || activePreset?.systemPrompt || "";
-
     setPhase({ kind: "running", statusText: "正在润色中，请稍候..." });
 
     try {
       const polished = await runAiPolish({
         content,
         systemPrompt,
-        onSlow: () => setPhase({ kind: "running", statusText: "API 响应较慢，请继续等待..." }),
+        onSlow: () => {
+          if (reqSeqRef.current === seq) {
+            setPhase({ kind: "running", statusText: "API 响应较慢，请继续等待..." });
+          }
+        },
       });
+      if (reqSeqRef.current !== seq) return;
       setPhase({
         kind: "preview",
         original: content,
@@ -97,6 +117,7 @@ export function AdminAiPolishPanel({
         statusText: "润色完成，请预览对比",
       });
     } catch (err) {
+      if (reqSeqRef.current !== seq) return;
       setPhase({
         kind: "error",
         message: "润色失败: " + (err instanceof Error ? err.message : String(err)),
@@ -111,13 +132,17 @@ export function AdminAiPolishPanel({
   }
 
   function handleDiscard() {
+    reqSeqRef.current += 1;
     setPhase({ kind: "idle" });
   }
 
   return (
     <Collapsible open={open} onOpenChange={onOpenChange}>
       <CollapsiblePanel id={ids?.panel}>
-        <div className="mt-1.5 flex flex-col gap-2.5 rounded-lg border bg-muted/25 p-3">
+        <div
+          ref={attachPanelRef}
+          className="mt-1.5 flex flex-col gap-2.5 rounded-lg border bg-muted/25 p-3"
+        >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <ToggleGroup
               variant="outline"

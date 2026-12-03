@@ -19,7 +19,7 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from "@blog/ui/ui/input-
 import { EyeIcon, EyeOffIcon } from "@blog/ui/icons";
 import { useCallback, useRef, useState } from "react";
 import { readInputSelection, useUndoableText } from "../../lib/admin-undo";
-import { requestLlmChat } from "../../scripts/admin-llm";
+import { requestLlmChat, syncLlmSettingsCache } from "../../scripts/admin-llm";
 import { buildHead } from "../../lib/seo";
 
 export const Route = createFileRoute("/admin/api")({
@@ -58,6 +58,7 @@ function AdminApiPage() {
   const [status, setStatus] = useState<StatusState | null>(null);
 
   const detectTimerRef = useRef<number | undefined>(undefined);
+  const detectSeqRef = useRef(0);
   const statusTimerRef = useRef<number | undefined>(undefined);
   const modelInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -115,6 +116,7 @@ function AdminApiPage() {
   async function detectModels(nextBaseUrl: string, nextApiKey: string) {
     const trimmedUrl = nextBaseUrl.trim();
     const cleanedKey = nextApiKey.trim() === "********" ? "" : nextApiKey.trim();
+    const seq = ++detectSeqRef.current;
 
     if (!trimmedUrl) {
       if (!isConfigured) {
@@ -132,6 +134,7 @@ function AdminApiPage() {
         body: JSON.stringify({ baseUrl: trimmedUrl, apiKey: cleanedKey, type: "llm" }),
       });
       const data = (await res.json()) as { ok: boolean; models?: Array<{ id: string }> };
+      if (detectSeqRef.current !== seq) return;
 
       if (data.ok && data.models) {
         const modelIds = data.models.map((item) => item.id);
@@ -144,6 +147,7 @@ function AdminApiPage() {
         setBadge({ text: "获取模型失败", variant: "error" });
       }
     } catch {
+      if (detectSeqRef.current !== seq) return;
       setBadge({ text: "获取模型失败", variant: "error" });
     }
   }
@@ -156,6 +160,8 @@ function AdminApiPage() {
   }
 
   async function saveConfig() {
+    window.clearTimeout(detectTimerRef.current);
+    detectSeqRef.current += 1;
     window.clearTimeout(statusTimerRef.current);
     setSaving(true);
     setStatus({ text: "保存中...", variant: "info" });
@@ -184,6 +190,10 @@ function AdminApiPage() {
         throw new Error(data.message || "保存失败");
       }
 
+      syncLlmSettingsCache({
+        baseUrl: trimmedBaseUrl || undefined,
+        model: trimmedModel || undefined,
+      });
       setStatus({ text: "保存成功，正在测试连接...", variant: "info" });
 
       if (data.config) {
