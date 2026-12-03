@@ -8,8 +8,6 @@ import { cn } from "../lib/utils";
 import { buttonVariants } from "../ui/button";
 import { ActionSwapIcon } from "./action-swap";
 
-export type ThemeRevealVariant = "rectangle" | "circle" | "circle-blur" | "blinds";
-
 export type ThemeRevealOrigin =
   | "top-left"
   | "top-right"
@@ -21,52 +19,18 @@ export type ThemeRevealOrigin =
 export interface ThemeToggleProps extends Omit<React.ComponentProps<"button">, "children"> {
   isDark: boolean;
   onToggle: () => void;
-  variant?: ThemeRevealVariant;
+  variant?: "circle-blur";
   start?: ThemeRevealOrigin;
   iconClassName?: string;
 }
 
-type RevealPreset = {
-  dataAttr: ThemeRevealVariant;
-  varName?: string;
-  originMap?: Record<ThemeRevealOrigin, string>;
-};
-
-const CIRCLE_ORIGIN_MAP: Record<ThemeRevealOrigin, string> = {
+const ORIGIN_MAP: Record<ThemeRevealOrigin, string> = {
   "top-left": "0% 0%",
   "top-right": "100% 0%",
   "bottom-left": "0% 100%",
   "bottom-right": "100% 100%",
   center: "50% 50%",
   "bottom-up": "50% 100%",
-};
-
-const REVEAL_PRESETS: Record<ThemeRevealVariant, RevealPreset> = {
-  circle: {
-    dataAttr: "circle",
-    varName: "--beui-vt-origin",
-    originMap: CIRCLE_ORIGIN_MAP,
-  },
-  "circle-blur": {
-    dataAttr: "circle-blur",
-    varName: "--beui-vt-origin",
-    originMap: CIRCLE_ORIGIN_MAP,
-  },
-  rectangle: {
-    dataAttr: "rectangle",
-    varName: "--beui-vt-clip-from",
-    originMap: {
-      "top-left": "inset(0 100% 100% 0)",
-      "top-right": "inset(0 0 100% 100%)",
-      "bottom-left": "inset(100% 100% 0 0)",
-      "bottom-right": "inset(100% 0 0 100%)",
-      center: "inset(50% 50% 50% 50%)",
-      "bottom-up": "inset(100% 0 0 0)",
-    },
-  },
-  blinds: {
-    dataAttr: "blinds",
-  },
 };
 
 let activeThemeTransition: ViewTransition | null = null;
@@ -92,12 +56,9 @@ export function ThemeToggle({
       return;
     }
 
-    const preset = REVEAL_PRESETS[variant];
     const root = document.documentElement;
-    if (preset.varName && preset.originMap) {
-      root.style.setProperty(preset.varName, preset.originMap[start]);
-    }
-    root.dataset.beuiVt = preset.dataAttr;
+    root.style.setProperty("--beui-vt-origin", ORIGIN_MAP[start]);
+    root.dataset.beuiVt = variant;
 
     const vt = document.startViewTransition(() => {
       flushSync(() => {
@@ -112,9 +73,7 @@ export function ThemeToggle({
         if (activeThemeTransition === vt) {
           activeThemeTransition = null;
           delete root.dataset.beuiVt;
-          if (preset.varName) {
-            root.style.removeProperty(preset.varName);
-          }
+          root.style.removeProperty("--beui-vt-origin");
         }
       });
   };

@@ -31,30 +31,16 @@ import { Sheet, SheetDescription, SheetHeader, SheetPopup, SheetTitle } from "..
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { EASE_OUT, SPRING_LAYOUT, SPRING_SIDEBAR } from "./ease";
 
-const SIDEBAR_KEYBOARD_SHORTCUT = "b";
 const SIDEBAR_WIDTH = "15.5rem";
 const SIDEBAR_WIDTH_ICON = "3.75rem";
 const SIDEBAR_WIDTH_MOBILE = "18rem";
+const EDITABLE_SELECTOR = 'input, textarea, select, [contenteditable="true"], [contenteditable=""]';
 
-const LABEL_ENTER_TRANSITION = {
-  duration: 0.18,
-  delay: 0.06,
-  ease: EASE_OUT,
-} as const;
-
-const LABEL_EXIT_TRANSITION = {
-  duration: 0.11,
-  ease: EASE_OUT,
-} as const;
-
-const REDUCED_TRANSITION = {
-  duration: 0.12,
-  ease: EASE_OUT,
-} as const;
+const LABEL_ENTER = { duration: 0.18, delay: 0.06, ease: EASE_OUT } as const;
+const LABEL_EXIT = { duration: 0.11, ease: EASE_OUT } as const;
+const REDUCED_FADE = { duration: 0.12, ease: EASE_OUT } as const;
 
 export type AnimatedSidebarState = "expanded" | "collapsed";
-export type AnimatedSidebarSide = "left" | "right";
-export type AnimatedSidebarCollapsible = "icon" | "none";
 
 interface AnimatedSidebarContextValue {
   isMobile: boolean;
@@ -68,22 +54,16 @@ interface AnimatedSidebarContextValue {
   toggleSidebar: () => void;
 }
 
-interface AnimatedSidebarPanelContextValue {
-  collapsed: boolean;
-  collapsible: AnimatedSidebarCollapsible;
-  side: AnimatedSidebarSide;
-}
-
 interface AnimatedSidebarMenuContextValue {
   hoveredId: string | null;
-  setHoveredId: (id: string | null) => void;
+  setHoverTarget: (id: string | null, fromPointer: boolean) => void;
   hoverLayoutId: string;
   canHover: boolean;
   reduce: boolean;
 }
 
 const AnimatedSidebarContext = createContext<AnimatedSidebarContextValue | null>(null);
-const AnimatedSidebarPanelContext = createContext<AnimatedSidebarPanelContextValue | null>(null);
+const AnimatedSidebarCollapsedContext = createContext(false);
 const AnimatedSidebarMenuContext = createContext<AnimatedSidebarMenuContextValue | null>(null);
 
 export function useAnimatedSidebar(): AnimatedSidebarContextValue {
@@ -94,43 +74,13 @@ export function useAnimatedSidebar(): AnimatedSidebarContextValue {
   return ctx;
 }
 
-function useAnimatedSidebarPanel(): AnimatedSidebarPanelContextValue {
-  const ctx = useContext(AnimatedSidebarPanelContext);
-  if (!ctx) {
-    return { collapsed: false, collapsible: "none", side: "left" };
-  }
-  return ctx;
-}
-
-type SidebarWrapperStyle = CSSProperties & {
-  "--sidebar-width"?: string;
-  "--sidebar-width-icon"?: string;
-  "--sidebar-width-mobile"?: string;
-};
-
 export interface AnimatedSidebarProviderProps extends ComponentProps<"div"> {
-  open?: boolean;
   defaultOpen?: boolean;
-  onOpenChange?: (open: boolean) => void;
-  openMobile?: boolean;
-  defaultOpenMobile?: boolean;
-  onOpenMobileChange?: (open: boolean) => void;
-  style?: SidebarWrapperStyle;
 }
 
-/**
- * Composable animated application sidebar adapted from
- * beui.dev/components/motion/animated-sidebar (critically damped icon-rail morph,
- * shared-layout hover/active pills, Base UI Sheet mobile drawer, zero useEffect).
- */
 export function AnimatedSidebarProvider({
   children,
-  open: openProp,
   defaultOpen = true,
-  onOpenChange,
-  openMobile: openMobileProp,
-  defaultOpenMobile = false,
-  onOpenMobileChange,
   className,
   style,
   ...props
@@ -138,44 +88,32 @@ export function AnimatedSidebarProvider({
   const isMobile = useMediaQuery({ max: 768 });
   const reduce = useReducedMotion() ?? false;
   const generatedId = useId();
-  const [internalOpen, setInternalOpen] = useState(defaultOpen);
-  const [internalOpenMobile, setInternalOpenMobile] = useState(defaultOpenMobile);
-
-  const open = openProp ?? internalOpen;
-  const openMobile = openMobileProp ?? internalOpenMobile;
-
-  const setOpen = useCallback(
-    (next: boolean) => {
-      if (openProp === undefined) setInternalOpen(next);
-      onOpenChange?.(next);
-    },
-    [onOpenChange, openProp],
-  );
-
-  const setOpenMobile = useCallback(
-    (next: boolean) => {
-      if (openMobileProp === undefined) setInternalOpenMobile(next);
-      onOpenMobileChange?.(next);
-    },
-    [onOpenMobileChange, openMobileProp],
-  );
+  const [open, setOpen] = useState(defaultOpen);
+  const [openMobile, setOpenMobile] = useState(false);
 
   const toggleSidebar = useCallback(() => {
-    if (isMobile) setOpenMobile(!openMobile);
-    else setOpen(!open);
-  }, [isMobile, open, openMobile, setOpen, setOpenMobile]);
+    if (isMobile) setOpenMobile((prev) => !prev);
+    else setOpen((prev) => !prev);
+  }, [isMobile]);
 
   const attachShortcutRef = useCallback(
     (node: HTMLDivElement | null) => {
       if (!node || typeof window === "undefined") return;
       const onKeyDown = (event: KeyboardEvent) => {
         if (
-          event.key.toLowerCase() === SIDEBAR_KEYBOARD_SHORTCUT &&
-          (event.metaKey || event.ctrlKey)
+          event.defaultPrevented ||
+          event.altKey ||
+          event.shiftKey ||
+          event.key.toLowerCase() !== "b" ||
+          !(event.metaKey || event.ctrlKey)
         ) {
-          event.preventDefault();
-          toggleSidebar();
+          return;
         }
+        if (event.target instanceof Element && event.target.closest(EDITABLE_SELECTOR)) {
+          return;
+        }
+        event.preventDefault();
+        toggleSidebar();
       };
       window.addEventListener("keydown", onKeyDown);
       return () => window.removeEventListener("keydown", onKeyDown);
@@ -197,7 +135,7 @@ export function AnimatedSidebarProvider({
       state,
       toggleSidebar,
     }),
-    [generatedId, isMobile, open, openMobile, reduce, setOpen, setOpenMobile, state, toggleSidebar],
+    [generatedId, isMobile, open, openMobile, reduce, state, toggleSidebar],
   );
 
   return (
@@ -224,15 +162,13 @@ export function AnimatedSidebarProvider({
 }
 
 export interface AnimatedSidebarProps extends Omit<HTMLMotionProps<"aside">, "children"> {
-  side?: AnimatedSidebarSide;
-  collapsible?: AnimatedSidebarCollapsible;
+  collapsible?: "icon" | "none";
   ariaLabel?: string;
   panelClassName?: string;
   children?: ReactNode;
 }
 
 export function AnimatedSidebar({
-  side = "left",
   collapsible = "icon",
   ariaLabel = "后台导航",
   panelClassName,
@@ -247,7 +183,7 @@ export function AnimatedSidebar({
     return (
       <Sheet open={context.openMobile} onOpenChange={context.setOpenMobile}>
         <SheetPopup
-          side={side}
+          side="left"
           data-mobile="true"
           data-sidebar="sidebar"
           data-slot="sidebar"
@@ -258,11 +194,9 @@ export function AnimatedSidebar({
             <SheetTitle>{ariaLabel}</SheetTitle>
             <SheetDescription>管理后台移动端导航菜单。</SheetDescription>
           </SheetHeader>
-          <AnimatedSidebarPanelContext.Provider
-            value={{ collapsed: false, collapsible: "none", side }}
-          >
+          <AnimatedSidebarCollapsedContext.Provider value={false}>
             <div className="flex h-full w-full flex-col">{children}</div>
-          </AnimatedSidebarPanelContext.Provider>
+          </AnimatedSidebarCollapsedContext.Provider>
         </SheetPopup>
       </Sheet>
     );
@@ -276,14 +210,11 @@ export function AnimatedSidebar({
       data-sidebar="sidebar"
       data-state={collapsed ? "collapsed" : "expanded"}
       data-collapsible={collapsed ? collapsible : ""}
-      data-side={side}
-      animate={{
-        width: collapsed ? "var(--sidebar-width-icon)" : "var(--sidebar-width)",
-      }}
+      data-side="left"
+      animate={{ width: collapsed ? "var(--sidebar-width-icon)" : "var(--sidebar-width)" }}
       transition={context.reduce ? { duration: 0 } : SPRING_SIDEBAR}
       className={cn(
         "group peer relative hidden shrink-0 text-sidebar-foreground md:block",
-        side === "right" && "order-last",
         className,
       )}
       {...props}
@@ -291,14 +222,13 @@ export function AnimatedSidebar({
       <div
         data-slot="sidebar-container"
         className={cn(
-          "sticky top-0 flex h-svh w-full flex-col overflow-hidden bg-sidebar",
-          side === "left" ? "border-r border-sidebar-border" : "border-l border-sidebar-border",
+          "sticky top-0 flex h-svh w-full flex-col overflow-hidden border-r border-sidebar-border bg-sidebar",
           panelClassName,
         )}
       >
-        <AnimatedSidebarPanelContext.Provider value={{ collapsed, collapsible, side }}>
+        <AnimatedSidebarCollapsedContext.Provider value={collapsed}>
           {children}
-        </AnimatedSidebarPanelContext.Provider>
+        </AnimatedSidebarCollapsedContext.Provider>
       </div>
     </motion.aside>
   );
@@ -333,29 +263,48 @@ export function AnimatedSidebarTrigger({
   );
 }
 
-export function AnimatedSidebarInset({ className, ...props }: ComponentProps<"div">) {
-  return (
-    <div
-      data-slot="sidebar-inset"
-      className={cn(
-        "relative flex min-h-svh w-full min-w-0 flex-1 flex-col bg-background",
-        className,
-      )}
-      {...props}
-    />
-  );
+function createSidebarSlot(slot: string, defaultClassName: string, sidebarName?: string) {
+  return function SidebarSlot({ className, ...props }: ComponentProps<"div">) {
+    return (
+      <div
+        data-sidebar={sidebarName}
+        data-slot={slot}
+        className={cn(defaultClassName, className)}
+        {...props}
+      />
+    );
+  };
 }
 
-export function AnimatedSidebarHeader({ className, ...props }: ComponentProps<"div">) {
-  return (
-    <div
-      data-sidebar="header"
-      data-slot="sidebar-header"
-      className={cn("flex shrink-0 flex-col gap-2 px-2.5 py-3", className)}
-      {...props}
-    />
-  );
-}
+export const AnimatedSidebarInset = createSidebarSlot(
+  "sidebar-inset",
+  "relative flex min-h-svh w-full min-w-0 flex-1 flex-col bg-background",
+);
+export const AnimatedSidebarHeader = createSidebarSlot(
+  "sidebar-header",
+  "flex shrink-0 flex-col gap-2 px-2.5 py-3",
+  "header",
+);
+export const AnimatedSidebarContent = createSidebarSlot(
+  "sidebar-content",
+  "flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overflow-x-hidden overscroll-contain px-2.5 py-2",
+  "content",
+);
+export const AnimatedSidebarFooter = createSidebarSlot(
+  "sidebar-footer",
+  "flex shrink-0 flex-col gap-1 border-t border-sidebar-border px-2.5 py-2",
+  "footer",
+);
+export const AnimatedSidebarGroup = createSidebarSlot(
+  "sidebar-group",
+  "flex w-full min-w-0 flex-col py-1",
+  "group",
+);
+export const AnimatedSidebarGroupContent = createSidebarSlot(
+  "sidebar-group-content",
+  "w-full min-w-0 text-sm",
+  "group-content",
+);
 
 export function AnimatedSidebarSeparator({
   className,
@@ -371,51 +320,12 @@ export function AnimatedSidebarSeparator({
   );
 }
 
-export function AnimatedSidebarContent({ className, ...props }: ComponentProps<"div">) {
-  return (
-    <div
-      data-sidebar="content"
-      data-slot="sidebar-content"
-      className={cn(
-        "flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overflow-x-hidden overscroll-contain px-2.5 py-2",
-        className,
-      )}
-      {...props}
-    />
-  );
-}
-
-export function AnimatedSidebarFooter({ className, ...props }: ComponentProps<"div">) {
-  return (
-    <div
-      data-sidebar="footer"
-      data-slot="sidebar-footer"
-      className={cn(
-        "flex shrink-0 flex-col gap-1 border-t border-sidebar-border px-2.5 py-2",
-        className,
-      )}
-      {...props}
-    />
-  );
-}
-
-export function AnimatedSidebarGroup({ className, ...props }: ComponentProps<"div">) {
-  return (
-    <div
-      data-sidebar="group"
-      data-slot="sidebar-group"
-      className={cn("flex w-full min-w-0 flex-col py-1", className)}
-      {...props}
-    />
-  );
-}
-
 export function AnimatedSidebarGroupLabel({
   className,
   children,
   ...props
 }: ComponentProps<"div">) {
-  const { collapsed } = useAnimatedSidebarPanel();
+  const collapsed = useContext(AnimatedSidebarCollapsedContext);
 
   return (
     <div
@@ -434,17 +344,6 @@ export function AnimatedSidebarGroupLabel({
   );
 }
 
-export function AnimatedSidebarGroupContent({ className, ...props }: ComponentProps<"div">) {
-  return (
-    <div
-      data-sidebar="group-content"
-      data-slot="sidebar-group-content"
-      className={cn("w-full min-w-0 text-sm", className)}
-      {...props}
-    />
-  );
-}
-
 export interface AnimatedSidebarMenuProps extends HTMLMotionProps<"ul"> {
   children?: ReactNode;
 }
@@ -460,20 +359,22 @@ export function AnimatedSidebarMenu({
   const reduce = useReducedMotion() ?? false;
   const canHover = useHoverCapable();
   const [hoveredId, setHoveredId] = useState<string | null>(null);
-  const hoveringRef = useRef(false);
+  const pointerHoverRef = useRef(false);
+
+  const setHoverTarget = useCallback((id: string | null, fromPointer: boolean) => {
+    if (fromPointer) pointerHoverRef.current = id !== null;
+    setHoveredId(id);
+  }, []);
 
   const menuCtx = useMemo<AnimatedSidebarMenuContextValue>(
     () => ({
       hoveredId,
-      setHoveredId: (id) => {
-        if (id !== null) hoveringRef.current = true;
-        setHoveredId(id);
-      },
+      setHoverTarget,
       hoverLayoutId: `animated-sidebar-hover-${menuId}`,
       canHover,
       reduce,
     }),
-    [canHover, hoveredId, menuId, reduce],
+    [canHover, hoveredId, menuId, reduce, setHoverTarget],
   );
 
   return (
@@ -484,7 +385,7 @@ export function AnimatedSidebarMenu({
           data-sidebar="menu"
           data-slot="sidebar-menu"
           onMouseLeave={(event) => {
-            hoveringRef.current = false;
+            pointerHoverRef.current = false;
             if (!event.currentTarget.contains(document.activeElement)) {
               setHoveredId(null);
             }
@@ -493,7 +394,7 @@ export function AnimatedSidebarMenu({
           onBlur={(event) => {
             const next = event.relatedTarget;
             if (
-              !hoveringRef.current &&
+              !pointerHoverRef.current &&
               !(next instanceof Node && event.currentTarget.contains(next))
             ) {
               setHoveredId(null);
@@ -532,11 +433,11 @@ export function AnimatedSidebarMenuItem({
       data-sidebar="menu-item"
       data-slot="sidebar-menu-item"
       onMouseEnter={(event) => {
-        if (menuCtx?.canHover) menuCtx.setHoveredId(id);
+        if (menuCtx?.canHover) menuCtx.setHoverTarget(id, true);
         onMouseEnter?.(event);
       }}
       onFocus={(event) => {
-        menuCtx?.setHoveredId(id);
+        menuCtx?.setHoverTarget(id, false);
         onFocus?.(event);
       }}
       className={cn("relative isolate", className)}
@@ -583,52 +484,8 @@ export function AnimatedSidebarMenuButton({
   ...props
 }: AnimatedSidebarMenuButtonProps) {
   const context = useAnimatedSidebar();
-  const panel = useAnimatedSidebarPanel();
+  const collapsed = useContext(AnimatedSidebarCollapsedContext);
   const labelText = tooltip ?? (typeof children === "string" ? children : undefined);
-
-  const innerContent = (
-    <>
-      {isActive && showActivePill ? (
-        <motion.span
-          aria-hidden="true"
-          data-slot="sidebar-active-pill"
-          layoutId={context.activeLayoutId}
-          transition={context.reduce ? { duration: 0 } : SPRING_LAYOUT}
-          className="pointer-events-none absolute inset-0 z-0 rounded-full bg-sidebar-accent"
-        />
-      ) : null}
-      {icon ? (
-        <span
-          aria-hidden="true"
-          data-slot="sidebar-menu-icon"
-          className="relative z-10 grid size-5 shrink-0 place-items-center [&_svg]:size-4 [&_svg]:shrink-0"
-        >
-          {icon}
-        </span>
-      ) : null}
-      <motion.span
-        initial={false}
-        animate={{
-          opacity: panel.collapsed ? 0 : 1,
-          x: panel.collapsed ? -4 : 0,
-        }}
-        transition={
-          context.reduce
-            ? REDUCED_TRANSITION
-            : panel.collapsed
-              ? LABEL_EXIT_TRANSITION
-              : LABEL_ENTER_TRANSITION
-        }
-        aria-hidden={panel.collapsed || undefined}
-        className={cn(
-          "relative z-10 min-w-0 flex-1 truncate",
-          panel.collapsed && "pointer-events-none",
-        )}
-      >
-        {children}
-      </motion.span>
-    </>
-  );
 
   const defaultProps = {
     className: cn(
@@ -640,11 +497,44 @@ export function AnimatedSidebarMenuButton({
       className,
     ),
     "aria-current": isActive ? ("page" as const) : undefined,
-    "aria-label": panel.collapsed ? labelText : undefined,
+    "aria-label": collapsed ? labelText : undefined,
     "data-active": isActive ? "true" : undefined,
     "data-sidebar": "menu-button",
     "data-slot": "sidebar-menu-button",
-    children: innerContent,
+    children: (
+      <>
+        {isActive && showActivePill ? (
+          <motion.span
+            aria-hidden="true"
+            data-slot="sidebar-active-pill"
+            layoutId={context.activeLayoutId}
+            transition={context.reduce ? { duration: 0 } : SPRING_LAYOUT}
+            className="pointer-events-none absolute inset-0 z-0 rounded-full bg-sidebar-accent"
+          />
+        ) : null}
+        {icon ? (
+          <span
+            aria-hidden="true"
+            data-slot="sidebar-menu-icon"
+            className="relative z-10 grid size-5 shrink-0 place-items-center [&_svg]:size-4 [&_svg]:shrink-0"
+          >
+            {icon}
+          </span>
+        ) : null}
+        <motion.span
+          initial={false}
+          animate={{ opacity: collapsed ? 0 : 1, x: collapsed ? -4 : 0 }}
+          transition={context.reduce ? REDUCED_FADE : collapsed ? LABEL_EXIT : LABEL_ENTER}
+          aria-hidden={collapsed || undefined}
+          className={cn(
+            "relative z-10 min-w-0 flex-1 truncate",
+            collapsed && "pointer-events-none",
+          )}
+        >
+          {children}
+        </motion.span>
+      </>
+    ),
   };
 
   const buttonElement = useRender({
@@ -653,9 +543,7 @@ export function AnimatedSidebarMenuButton({
     render,
   });
 
-  if (!tooltip || !panel.collapsed || context.isMobile) {
-    return buttonElement;
-  }
+  if (!tooltip || !collapsed || context.isMobile) return buttonElement;
 
   return (
     <Tooltip>

@@ -2,10 +2,12 @@ import assert from "node:assert/strict";
 import { describe, test } from "vitest";
 import {
   UNDO_COALESCE_WINDOW_MS,
+  advanceRevision,
   createUndoStack,
   matchUndoShortcut,
   pushUndoTagState,
   pushUndoText,
+  readCurrentRevision,
   redoStack,
   resetUndoStack,
   undoStack,
@@ -265,5 +267,19 @@ describe("pushUndoTagState", () => {
     stack = redoStack(stack);
     stack = redoStack(stack);
     assert.deepEqual(stack.present.value, { tags: ["R"], draft: "" });
+  });
+});
+
+describe("revision tracking across batched edits and reset", () => {
+  test("reset advances past pending latestRef revisions so stale drafts never shadow reset", () => {
+    const state = { stack: createUndoStack("initial"), rev: 0 };
+    let latest = advanceRevision(null, state, pushUndoText(state.stack, "draft-1", { now: 100 }));
+    latest = advanceRevision(latest, state, pushUndoText(latest.stack, "draft-2", { now: 1000 }));
+    assert.equal(latest.rev, 2);
+
+    const resetRev = advanceRevision(latest, state, resetUndoStack("fresh"));
+    assert.equal(resetRev.rev, 3);
+    assert.equal(readCurrentRevision(resetRev, state).stack.present.value, "fresh");
+    assert.equal(readCurrentRevision(resetRev, resetRev).stack.past.length, 0);
   });
 });

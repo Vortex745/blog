@@ -326,3 +326,27 @@ test("RSS and sitemap do not double-encode non-ASCII slugs", async () => {
   assert.equal(sitemap.includes(`/articles/local-${encoded}`), true);
   assert.equal(sitemap.includes("%25"), false);
 });
+
+test("content PUT routes return 400 on malformed JSON instead of 500", async () => {
+  const routes = [
+    ["articles", articlesPut],
+    ["projects", projectsPut],
+    ["about", aboutPut],
+    ["gallery", galleryPut],
+  ] as const;
+
+  for (const [name, handler] of routes) {
+    const response = await handler(
+      context(
+        new Request(`https://example.com/api/${name}`, {
+          method: "PUT",
+          body: "{not-json",
+          headers: AUTH,
+        }),
+      ),
+    );
+    assert.equal(response.status, 400, `${name} PUT must return 400 on malformed JSON`);
+    const data = (await response.json()) as { ok: boolean };
+    assert.equal(data.ok, false);
+  }
+});
