@@ -4,14 +4,11 @@ import { cva, type VariantProps } from "class-variance-authority";
 import type * as React from "react";
 import { cn } from "../lib/utils";
 import { Input, type InputProps } from "./input";
-import { Textarea, type TextareaProps } from "./textarea";
 
 const inputGroupAddonVariants = cva(
   "flex h-auto cursor-text select-none items-center justify-center gap-2 [&>kbd]:rounded-[calc(var(--radius)-5px)] in-[[data-slot=input-group]:has([data-slot=input-control],[data-slot=textarea-control])]:[&_svg:not([class*='size-'])]:size-4.5 sm:in-[[data-slot=input-group]:has([data-slot=input-control],[data-slot=textarea-control])]:[&_svg:not([class*='size-'])]:size-4 [&_svg]:-mx-0.5 not-has-[button]:**:[svg:not([class*='opacity-'])]:opacity-80",
   {
-    defaultVariants: {
-      align: "inline-start",
-    },
+    defaultVariants: { align: "inline-start" },
     variants: {
       align: {
         "block-end":
@@ -57,7 +54,6 @@ export function InputGroupAddon({
       onMouseDown={(e: React.MouseEvent<HTMLDivElement>) => {
         const target = e.target as Element;
         if (!e.currentTarget.contains(target)) return;
-
         const isInteractive = target.closest(
           "button, a, input, select, textarea, [role='button'], [role='combobox'], [role='listbox'], [data-slot='select-trigger']",
         );
@@ -67,25 +63,8 @@ export function InputGroupAddon({
         const input = parent?.querySelector<HTMLInputElement | HTMLTextAreaElement>(
           "input, textarea",
         );
-        if (input && !parent?.querySelector("input:focus, textarea:focus")) {
-          input.focus();
-        }
+        if (input && !parent?.querySelector("input:focus, textarea:focus")) input.focus();
       }}
-      {...props}
-    />
-  );
-}
-
-export function InputGroupText({
-  className,
-  ...props
-}: React.ComponentProps<"span">): React.ReactElement {
-  return (
-    <span
-      className={cn(
-        "flex items-center gap-2 truncate text-muted-foreground in-[[data-slot=input-group]:has([data-slot=input-control],[data-slot=textarea-control])]:[&_svg:not([class*='size-'])]:size-4.5 sm:in-[[data-slot=input-group]:has([data-slot=input-control],[data-slot=textarea-control])]:[&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:-mx-0.5",
-        className,
-      )}
       {...props}
     />
   );
@@ -93,8 +72,4 @@ export function InputGroupText({
 
 export function InputGroupInput({ className, ...props }: InputProps): React.ReactElement {
   return <Input className={className} unstyled {...props} />;
-}
-
-export function InputGroupTextarea({ className, ...props }: TextareaProps): React.ReactElement {
-  return <Textarea className={className} unstyled {...props} />;
 }

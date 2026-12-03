@@ -8,7 +8,7 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
-import { AgentChat, AnchoredToastProvider, ToastProvider } from "@blog/ui";
+import { AgentChat, ToastProvider } from "@blog/ui";
 import { Dock, DockNavTab, DockNavTabs, DockSearch, DockSeparator } from "@blog/ui/motion/dock";
 import { ThemeToggle } from "@blog/ui/motion/theme-toggle";
 import { Badge } from "@blog/ui/ui/badge";
@@ -189,9 +189,7 @@ function AdminDocument({ children }: Readonly<{ children: ReactNode }>) {
       </head>
       <body className="relative" suppressHydrationWarning>
         <div className="isolate relative flex min-h-svh flex-col">
-          <ToastProvider position="top-center">
-            <AnchoredToastProvider>{children}</AnchoredToastProvider>
-          </ToastProvider>
+          <ToastProvider position="top-center">{children}</ToastProvider>
         </div>
         <Scripts />
       </body>
@@ -369,155 +367,153 @@ function PublicDocument({
       <body className="public-surface relative min-h-svh" lang="zh-CN" suppressHydrationWarning>
         <div className="isolate relative flex min-h-svh flex-1 flex-col">
           <ToastProvider position="top-center">
-            <AnchoredToastProvider>
-              {isAuthoringScaffold ? (
-                <main className="min-w-0 flex-1 pb-24">{children}</main>
-              ) : (
-                <div className="mx-auto grid w-full max-w-[75rem] flex-1 grid-cols-1 items-start gap-3.5 px-3 pt-3.5 pb-24 sm:px-4 sm:pt-4 lg:grid-cols-[17.5rem_minmax(0,1fr)]">
-                  <PublicSidebar shell={resolvedShell} />
-                  <main className="order-1 min-w-0 overflow-x-clip lg:order-2">
-                    <div
-                      key={pathname}
-                      data-transition-dir={transitionDir}
-                      className={transitionDir !== "none" ? "public-main-enter" : undefined}
-                    >
-                      {children}
-                    </div>
-                  </main>
-                </div>
-              )}
-
-              {/* 底部悬浮导航 Dock */}
-              <div
-                data-slot="public-dock"
-                className="pointer-events-none fixed inset-x-0 bottom-3 z-30 flex justify-center px-3 md:bottom-4 md:px-4"
-              >
-                <Dock className="pointer-events-auto flex max-w-full items-center gap-1.5">
-                  <Link
-                    to="/"
-                    aria-label="子衿的个人博客网站"
-                    className="inline-flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-full border border-border transition-opacity hover:opacity-85 sm:size-9"
+            {isAuthoringScaffold ? (
+              <main className="min-w-0 flex-1 pb-24">{children}</main>
+            ) : (
+              <div className="mx-auto grid w-full max-w-[75rem] flex-1 grid-cols-1 items-start gap-3.5 px-3 pt-3.5 pb-24 sm:px-4 sm:pt-4 lg:grid-cols-[17.5rem_minmax(0,1fr)]">
+                <PublicSidebar shell={resolvedShell} />
+                <main className="order-1 min-w-0 overflow-x-clip lg:order-2">
+                  <div
+                    key={pathname}
+                    data-transition-dir={transitionDir}
+                    className={transitionDir !== "none" ? "public-main-enter" : undefined}
                   >
-                    <img
-                      src="/logo.jpg"
-                      alt="子衿的个人博客网站"
-                      className="size-full object-cover"
-                    />
-                  </Link>
-
-                  <div className="hidden md:contents">
-                    <DockSeparator />
-                    <nav aria-label="主导航">
-                      <DockNavTabs activeValue={activeNavHref ?? ""}>
-                        {navLinks.map((link) => {
-                          const Icon = link.icon;
-                          return (
-                            <DockNavTab
-                              key={link.href}
-                              value={link.href}
-                              active={activeNavHref === link.href}
-                              icon={<Icon className="size-4" />}
-                              label={link.label}
-                              renderLink={(linkProps) => <Link to={link.href} {...linkProps} />}
-                            />
-                          );
-                        })}
-                      </DockNavTabs>
-                    </nav>
-                    <DockSeparator />
+                    {children}
                   </div>
-
-                  <DockSearch
-                    active={pathname === "/search"}
-                    icon={<SearchIcon className="size-4" />}
-                  />
-
-                  <DockSeparator className="hidden md:inline-block" />
-
-                  <ThemeToggle
-                    id="theme-toggle"
-                    isDark={isDark}
-                    onToggle={toggleTheme}
-                    variant="circle-blur"
-                    start="bottom-right"
-                    className="size-8 shrink-0 rounded-full before:rounded-full sm:size-9"
-                  />
-
-                  <div className="md:hidden">
-                    <Sheet open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
-                      <SheetTrigger
-                        render={
-                          <Button
-                            id="menu-toggle"
-                            type="button"
-                            variant="ghost"
-                            size="icon-sm"
-                            aria-label={mobileNavOpen ? "关闭菜单" : "打开菜单"}
-                            className="size-8 rounded-full before:rounded-full"
-                          />
-                        }
-                      >
-                        <MenuIcon className="size-4" />
-                      </SheetTrigger>
-                      <SheetPopup id="mobile-menu" side="right" className="w-72 sm:max-w-xs">
-                        <SheetHeader>
-                          <SheetTitle>导航</SheetTitle>
-                        </SheetHeader>
-                        <SheetPanel className="flex flex-col gap-5">
-                          <form action="/search" method="get" role="search" className="w-full">
-                            <InputGroup>
-                              <InputGroupInput
-                                type="search"
-                                name="q"
-                                placeholder="搜索…"
-                                aria-label="搜索内容"
-                              />
-                              <InputGroupAddon align="inline-end">
-                                <Button
-                                  type="submit"
-                                  variant="ghost"
-                                  size="icon-xs"
-                                  aria-label="搜索"
-                                  onClick={() => setMobileNavOpen(false)}
-                                >
-                                  <SearchIcon className="size-3.5" />
-                                </Button>
-                              </InputGroupAddon>
-                            </InputGroup>
-                          </form>
-
-                          <nav aria-label="移动端导航" className="flex flex-col gap-0.5">
-                            {navLinks.map((link) => {
-                              const Icon = link.icon;
-                              const isActive = activeNavHref === link.href;
-                              return (
-                                <Button
-                                  key={link.href}
-                                  variant={isActive ? "secondary" : "ghost"}
-                                  className="justify-start gap-2.5 text-base font-medium sm:text-base"
-                                  render={
-                                    <Link to={link.href} onClick={() => setMobileNavOpen(false)} />
-                                  }
-                                >
-                                  <Icon className="size-4" />
-                                  <span>{link.label}</span>
-                                </Button>
-                              );
-                            })}
-                          </nav>
-                        </SheetPanel>
-                      </SheetPopup>
-                    </Sheet>
-                  </div>
-                </Dock>
+                </main>
               </div>
+            )}
 
-              {/* 悬浮 AI 助手：挂在 outlet 外，跨路由不卸载 */}
-              <AgentChat
-                currentPath={pathname}
-                onNavigate={(href) => void router.navigate({ href })}
-              />
-            </AnchoredToastProvider>
+            {/* 底部悬浮导航 Dock */}
+            <div
+              data-slot="public-dock"
+              className="pointer-events-none fixed inset-x-0 bottom-3 z-30 flex justify-center px-3 md:bottom-4 md:px-4"
+            >
+              <Dock className="pointer-events-auto flex max-w-full items-center gap-1.5">
+                <Link
+                  to="/"
+                  aria-label="子衿的个人博客网站"
+                  className="inline-flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-full border border-border transition-opacity hover:opacity-85 sm:size-9"
+                >
+                  <img
+                    src="/logo.jpg"
+                    alt="子衿的个人博客网站"
+                    className="size-full object-cover"
+                  />
+                </Link>
+
+                <div className="hidden md:contents">
+                  <DockSeparator />
+                  <nav aria-label="主导航">
+                    <DockNavTabs activeValue={activeNavHref ?? ""}>
+                      {navLinks.map((link) => {
+                        const Icon = link.icon;
+                        return (
+                          <DockNavTab
+                            key={link.href}
+                            value={link.href}
+                            active={activeNavHref === link.href}
+                            icon={<Icon className="size-4" />}
+                            label={link.label}
+                            renderLink={(linkProps) => <Link to={link.href} {...linkProps} />}
+                          />
+                        );
+                      })}
+                    </DockNavTabs>
+                  </nav>
+                  <DockSeparator />
+                </div>
+
+                <DockSearch
+                  active={pathname === "/search"}
+                  icon={<SearchIcon className="size-4" />}
+                />
+
+                <DockSeparator className="hidden md:inline-block" />
+
+                <ThemeToggle
+                  id="theme-toggle"
+                  isDark={isDark}
+                  onToggle={toggleTheme}
+                  variant="circle-blur"
+                  start="bottom-right"
+                  className="size-8 shrink-0 rounded-full before:rounded-full sm:size-9"
+                />
+
+                <div className="md:hidden">
+                  <Sheet open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
+                    <SheetTrigger
+                      render={
+                        <Button
+                          id="menu-toggle"
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label={mobileNavOpen ? "关闭菜单" : "打开菜单"}
+                          className="size-8 rounded-full before:rounded-full"
+                        />
+                      }
+                    >
+                      <MenuIcon className="size-4" />
+                    </SheetTrigger>
+                    <SheetPopup id="mobile-menu" side="right" className="w-72 sm:max-w-xs">
+                      <SheetHeader>
+                        <SheetTitle>导航</SheetTitle>
+                      </SheetHeader>
+                      <SheetPanel className="flex flex-col gap-5">
+                        <form action="/search" method="get" role="search" className="w-full">
+                          <InputGroup>
+                            <InputGroupInput
+                              type="search"
+                              name="q"
+                              placeholder="搜索…"
+                              aria-label="搜索内容"
+                            />
+                            <InputGroupAddon align="inline-end">
+                              <Button
+                                type="submit"
+                                variant="ghost"
+                                size="icon-xs"
+                                aria-label="搜索"
+                                onClick={() => setMobileNavOpen(false)}
+                              >
+                                <SearchIcon className="size-3.5" />
+                              </Button>
+                            </InputGroupAddon>
+                          </InputGroup>
+                        </form>
+
+                        <nav aria-label="移动端导航" className="flex flex-col gap-0.5">
+                          {navLinks.map((link) => {
+                            const Icon = link.icon;
+                            const isActive = activeNavHref === link.href;
+                            return (
+                              <Button
+                                key={link.href}
+                                variant={isActive ? "secondary" : "ghost"}
+                                className="justify-start gap-2.5 text-base font-medium sm:text-base"
+                                render={
+                                  <Link to={link.href} onClick={() => setMobileNavOpen(false)} />
+                                }
+                              >
+                                <Icon className="size-4" />
+                                <span>{link.label}</span>
+                              </Button>
+                            );
+                          })}
+                        </nav>
+                      </SheetPanel>
+                    </SheetPopup>
+                  </Sheet>
+                </div>
+              </Dock>
+            </div>
+
+            {/* 悬浮 AI 助手：挂在 outlet 外，跨路由不卸载 */}
+            <AgentChat
+              currentPath={pathname}
+              onNavigate={(href) => void router.navigate({ href })}
+            />
           </ToastProvider>
         </div>
 

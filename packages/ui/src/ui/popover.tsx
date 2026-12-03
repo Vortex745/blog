@@ -10,36 +10,6 @@ export function PopoverTrigger(props: PopoverPrimitive.Trigger.Props): React.Rea
   return <PopoverPrimitive.Trigger data-slot="popover-trigger" {...props} />;
 }
 
-export function PopoverClose(props: PopoverPrimitive.Close.Props): React.ReactElement {
-  return <PopoverPrimitive.Close data-slot="popover-close" {...props} />;
-}
-
-export function PopoverTitle({
-  className,
-  ...props
-}: PopoverPrimitive.Title.Props): React.ReactElement {
-  return (
-    <PopoverPrimitive.Title
-      className={cn("font-heading font-semibold text-sm text-foreground", className)}
-      data-slot="popover-title"
-      {...props}
-    />
-  );
-}
-
-export function PopoverDescription({
-  className,
-  ...props
-}: PopoverPrimitive.Description.Props): React.ReactElement {
-  return (
-    <PopoverPrimitive.Description
-      className={cn("text-muted-foreground text-xs", className)}
-      data-slot="popover-description"
-      {...props}
-    />
-  );
-}
-
 export function PopoverPopup({
   className,
   children,
@@ -83,5 +53,3 @@ export function PopoverPopup({
     </PopoverPrimitive.Portal>
   );
 }
-
-export { PopoverPrimitive, PopoverPopup as PopoverContent };

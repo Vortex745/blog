@@ -26,20 +26,6 @@ export function ToolbarButton({
   );
 }
 
-export function ToolbarLink({
-  className,
-  ...props
-}: ToolbarPrimitive.Link.Props): React.ReactElement {
-  return <ToolbarPrimitive.Link className={cn(className)} data-slot="toolbar-link" {...props} />;
-}
-
-export function ToolbarInput({
-  className,
-  ...props
-}: ToolbarPrimitive.Input.Props): React.ReactElement {
-  return <ToolbarPrimitive.Input className={cn(className)} data-slot="toolbar-input" {...props} />;
-}
-
 export function ToolbarGroup({
   className,
   ...props
@@ -68,5 +54,3 @@ export function ToolbarSeparator({
     />
   );
 }
-
-export { ToolbarPrimitive };
