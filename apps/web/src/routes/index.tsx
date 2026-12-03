@@ -13,7 +13,7 @@ import { MotionPill, MotionPillGroup } from "@blog/ui/motion/layout-pill";
 import { Button } from "@blog/ui/ui/button";
 import { Card, CardPanel } from "@blog/ui/ui/card";
 import { motion } from "motion/react";
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { ProjectLinks } from "../components/content/ProjectLinks";
 import { buildHead } from "../lib/seo";
 import { getHomePayload } from "../lib/server/data";
@@ -90,36 +90,52 @@ function HomePage() {
     setFeedMotion({ key: filterKey, dir: "down" });
   }
 
-  const allItems: HomeFeedItem[] = [
-    ...articles.map((article): HomeFeedItem => ({
-      kind: "article",
-      href: article.href,
-      title: article.title,
-      description: article.description,
-      date: article.date,
-      tags: article.tags,
-      coverImage: article.coverImage,
-      wordCount: article.wordCount,
-      readingMinutes: article.readingMinutes,
-    })),
-    ...projects.map((project): HomeFeedItem => ({
-      kind: "project",
-      href: project.href,
-      title: project.title,
-      description: project.description,
-      date: project.date,
-      tags: project.tags,
-      coverImage: project.coverImage,
-      githubUrl: project.githubUrl,
-      demoUrl: project.demoUrl,
-    })),
-  ].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+  const allItems = useMemo<Array<HomeFeedItem & { excerpt: string; visibleTags: string[] }>>(
+    () =>
+      [
+        ...articles.map((article): HomeFeedItem => ({
+          kind: "article",
+          href: article.href,
+          title: article.title,
+          description: article.description,
+          date: article.date,
+          tags: article.tags,
+          coverImage: article.coverImage,
+          wordCount: article.wordCount,
+          readingMinutes: article.readingMinutes,
+        })),
+        ...projects.map((project): HomeFeedItem => ({
+          kind: "project",
+          href: project.href,
+          title: project.title,
+          description: project.description,
+          date: project.date,
+          tags: project.tags,
+          coverImage: project.coverImage,
+          githubUrl: project.githubUrl,
+          demoUrl: project.demoUrl,
+        })),
+      ]
+        .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+        .map((item) => ({
+          ...item,
+          excerpt: stripMarkdown(item.description).trim(),
+          visibleTags: Array.from(
+            new Set(item.tags.map((tag) => tag.trim()).filter(Boolean)),
+          ).slice(0, 4),
+        })),
+    [articles, projects],
+  );
 
-  const visibleItems = allItems.filter((item) => {
-    if (activeFilter !== "all" && item.kind !== activeFilter) return false;
-    if (currentTag && !item.tags.some((tag) => tag.trim() === currentTag)) return false;
-    return true;
-  });
+  const visibleItems = useMemo(
+    () =>
+      allItems.filter((item) => {
+        if (activeFilter !== "all" && item.kind !== activeFilter) return false;
+        if (currentTag && !item.tags.some((tag) => tag.trim() === currentTag)) return false;
+        return true;
+      }),
+    [allItems, activeFilter, currentTag],
+  );
 
   function selectFilter(nextFilter: HomeFeedFilter) {
     void navigate({
@@ -264,11 +280,8 @@ function HomePage() {
         ) : (
           <section className="flex flex-col gap-4" aria-label="内容列表">
             {visibleItems.map((item) => {
-              const excerpt = stripMarkdown(item.description).trim();
+              const { excerpt, visibleTags } = item;
               const showCover = hasValidCover(item.coverImage);
-              const visibleTags = Array.from(
-                new Set(item.tags.map((tag) => tag.trim()).filter(Boolean)),
-              ).slice(0, 4);
               const projectLinks =
                 item.kind === "project"
                   ? buildProjectLinks({ githubUrl: item.githubUrl, url: item.demoUrl })

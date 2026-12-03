@@ -1,13 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { readContentArticles, readContentProjects } from "@blog/core";
+import { getContentRevision, readContentArticles, readContentProjects } from "@blog/core";
 
-/**
- * On-demand sitemap: static pages plus every published article and project
- * from the admin-managed SQLite store. Deviation from the Astro version: the
- * content-collections source is gone, so entries come from SQLite only.
- * Admin routes stay out — they are behind authentication and not indexable.
- */
 const SITE = "https://blog.zijin.online";
+let sitemapCache: { rev: string; body: string } | null = null;
 
 const PUBLIC_PATHS = [
   "/",
@@ -35,6 +30,13 @@ function siteUrl(path: string): string {
 }
 
 export async function GET(): Promise<Response> {
+  const rev = getContentRevision();
+  if (sitemapCache && sitemapCache.rev === rev) {
+    return new Response(sitemapCache.body, {
+      headers: { "content-type": "application/xml; charset=utf-8" },
+    });
+  }
+
   const [sqliteArticles, sqliteProjects] = await Promise.all([
     readContentArticles().catch(() => []),
     readContentProjects().catch(() => []),
@@ -74,6 +76,7 @@ export async function GET(): Promise<Response> {
     "</urlset>",
   ].join("");
 
+  sitemapCache = { rev, body };
   return new Response(body, {
     headers: { "content-type": "application/xml; charset=utf-8" },
   });

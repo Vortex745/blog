@@ -3,6 +3,7 @@ import {
   aiChatSchema,
   DEFAULT_VISITOR_SESSION_TTL_DAYS,
   getClientKeyFromRequest,
+  getContentRevision,
   getPiChatRuntime,
   jsonResponse,
   log,
@@ -18,11 +19,14 @@ import {
 import type { RouteHandlerInput } from "../../../lib/server/route-utils";
 import { toRequest } from "../../../lib/server/route-utils";
 
-// 访客聊天限流：每客户端 IP 每分钟最多 10 次，单例供全部请求共享。
 const chatLimiter = new SlidingWindowRateLimiter({ windowMs: 60_000, max: 10 });
 
-// 内容集合源随 Astro 移除；站内检索与 /api/search 同源，只读 SQLite 内容。
-async function gatherRetrievalContent() {
+let retrievalCache: {
+  rev: string;
+  content: Awaited<ReturnType<typeof buildRetrievalContent>>;
+} | null = null;
+
+async function buildRetrievalContent() {
   const [sqliteArticles, sqliteProjects, about] = await Promise.all([
     readContentArticles().catch((e) => {
       log("warn", "content read failed", {
@@ -61,6 +65,16 @@ async function gatherRetrievalContent() {
       url: `/projects/local-${encodeURIComponent(p.id || p.title || "")}`,
     })),
   };
+}
+
+async function gatherRetrievalContent() {
+  const rev = getContentRevision();
+  if (retrievalCache && retrievalCache.rev === rev) {
+    return retrievalCache.content;
+  }
+  const content = await buildRetrievalContent();
+  retrievalCache = { rev, content };
+  return content;
 }
 
 export async function POST(input: RouteHandlerInput): Promise<Response> {

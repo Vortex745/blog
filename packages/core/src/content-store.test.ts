@@ -1,7 +1,11 @@
 import { test } from "vitest";
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import Database from "better-sqlite3";
 import { ensureBlogSchema } from "./db/ensure-schema";
+import { closeSharedDatabases } from "./db/sqlite";
 import {
   readContentArticles,
   writeContentArticles,
@@ -239,5 +243,31 @@ test("ensureBlogSchema upgrades legacy admin_projects once without rewriting fut
     assert.equal(afterRerun[0].githubUrl, "");
   } finally {
     db.close();
+  }
+});
+
+test("snapshot cache invalidates on raw SQL writes and external SQLite connection commits", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "blog-cache-test-"));
+  const dbPath = join(dir, "cache.sqlite");
+  try {
+    await writeContentArticles(
+      [{ id: "a1", title: "Initial", content: "v1", date: "2026-06-01T00:00:00.000Z" }],
+      { dbPath },
+    );
+    assert.equal((await readContentArticles({ dbPath }))[0].title, "Initial");
+
+    // External connection updates the WAL SQLite file directly.
+    const ext = new Database(dbPath);
+    try {
+      ext.prepare("UPDATE admin_articles SET title = ? WHERE id = ?").run("External Update", "a1");
+    } finally {
+      ext.close();
+    }
+
+    const afterExternal = await readContentArticles({ dbPath });
+    assert.equal(afterExternal[0].title, "External Update");
+  } finally {
+    closeSharedDatabases();
+    rmSync(dir, { recursive: true, force: true });
   }
 });

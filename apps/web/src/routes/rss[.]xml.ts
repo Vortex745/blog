@@ -1,14 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { readContentArticles, readContentProjects } from "@blog/core";
+import { getContentRevision, readContentArticles, readContentProjects } from "@blog/core";
 
-/**
- * RSS 2.0 feed sourced directly from the SQLite content store.
- * Deviation from the Astro version: the feed is generated from SQLite content
- * (the admin-managed source of truth) instead of the always-empty content
- * collections — the collections source no longer exists after the framework
- * migration. Fields and URL shapes match the previous output.
- */
 const SITE = "https://blog.zijin.online";
+let rssCache: { rev: string; body: string } | null = null;
 
 function escapeXml(value: string): string {
   return value.replace(
@@ -26,6 +20,13 @@ type FeedItem = {
 };
 
 export async function GET(): Promise<Response> {
+  const rev = getContentRevision();
+  if (rssCache && rssCache.rev === rev) {
+    return new Response(rssCache.body, {
+      headers: { "content-type": "application/xml; charset=utf-8" },
+    });
+  }
+
   const [sqliteArticles, sqliteProjects] = await Promise.all([
     readContentArticles().catch(() => []),
     readContentProjects().catch(() => []),
@@ -72,6 +73,7 @@ export async function GET(): Promise<Response> {
     "</rss>",
   ].join("");
 
+  rssCache = { rev, body };
   return new Response(body, {
     headers: { "content-type": "application/xml; charset=utf-8" },
   });

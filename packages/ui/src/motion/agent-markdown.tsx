@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode } from "react";
+import { Fragment, useMemo, type ReactNode } from "react";
 import { cn } from "../lib/utils";
 import {
   Citation,
@@ -162,7 +162,7 @@ export function AgentMarkdown({
   isStreaming,
   className,
 }: AgentMarkdownProps) {
-  const blocks = parseAgentMarkdownBlocks(content);
+  const blocks = useMemo(() => parseAgentMarkdownBlocks(content), [content]);
   const caret = isStreaming ? (
     <span
       aria-hidden="true"

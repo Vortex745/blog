@@ -1,8 +1,7 @@
 import { and, desc, eq, lt, lte, notInArray, sql } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/better-sqlite3";
 import type { ContentStoreOptions } from "./content-store";
 import { visitorChatMessages as messages, visitorChatSessions as sessions } from "./db/schema";
-import { getSharedDatabase } from "./db/sqlite";
+import { asDrizzle, getSharedDatabase } from "./db/sqlite";
 
 export const DEFAULT_VISITOR_SESSION_TTL_DAYS = 7;
 export const DEFAULT_VISITOR_HISTORY_LIMIT = 20;
@@ -10,7 +9,7 @@ export const MAX_STORED_MESSAGES_PER_SESSION = 40;
 export const PRUNE_INTERVAL_MS = 60 * 60 * 1000;
 
 function visitorDatabase(options?: ContentStoreOptions) {
-  return drizzle(options?.db ?? getSharedDatabase({ dbPath: options?.dbPath }));
+  return asDrizzle(options?.db ?? getSharedDatabase({ dbPath: options?.dbPath }));
 }
 
 export function readVisitorChatHistory(

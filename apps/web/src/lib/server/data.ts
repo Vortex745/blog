@@ -4,6 +4,7 @@ import {
   ABOUT_AVATAR_PLACEHOLDER,
   getAdminSession,
   getAssistantAiConfig,
+  getContentRevision,
   hasAnyContent,
   normalizeAbout,
   readContentAbout,
@@ -18,9 +19,6 @@ import {
 import { stripMarkdown } from "@blog/core/markdown";
 import { buildAdminDashboardSummary, type AdminDashboardSummary } from "./admin-dashboard";
 import { readUploadsSummary } from "./uploads";
-
-// All loaders return JSON-safe values (dates as ISO strings) so the SSR data
-// transfer never depends on Date serialization.
 
 export type ArticleListItem = {
   title: string;
@@ -63,7 +61,89 @@ export type ProjectListItem = {
   demoUrl: string;
 };
 
-/** 计算文章去 Markdown 后的字数与预计阅读分钟数。 */
+export type ArticleDetailPayload = {
+  title: string;
+  description: string;
+  cover: string;
+  tags: string[];
+  date: string;
+  updatedAt?: string;
+  readingMinutes: number;
+  html: string;
+  toc: Array<{ depth: number; id: string; text: string }>;
+  prev: { title: string; href: string } | null;
+  next: { title: string; href: string } | null;
+};
+
+export type ProjectDetailPayload = {
+  title: string;
+  description: string;
+  cover: string;
+  tags: string[];
+  date: string;
+  updatedAt?: string;
+  url: string;
+  githubUrl: string;
+  html: string;
+  related: Array<{ title: string; description: string; href: string }>;
+};
+
+type PayloadCache = {
+  rev: string;
+  shell?: PublicShellPayload;
+  home?: { articles: ArticleListItem[]; projects: ProjectListItem[] };
+  archive?: {
+    articleGroups: Array<{
+      year: string;
+      items: Array<{ title: string; date: string; href: string }>;
+    }>;
+    projectGroups: Array<{
+      year: string;
+      items: Array<{ title: string; date: string; href: string }>;
+    }>;
+    articleCount: number;
+    projectCount: number;
+    archiveYearCount: number;
+  };
+  about?: {
+    name: string;
+    role: string;
+    avatar: string;
+    bio: string;
+    description: string;
+    skills: string[];
+    philosophyHtml: string;
+  };
+  gallery?: {
+    images: Array<{
+      id: string;
+      url: string;
+      title: string;
+      filename: string;
+      name: string;
+      date: string;
+      downloadCount: number;
+    }>;
+  };
+  searchStats?: { totalCount: number; allYears: string[] };
+  articleDetails: Map<string, ArticleDetailPayload | null>;
+  projectDetails: Map<string, ProjectDetailPayload | null>;
+};
+
+let payloadCache: PayloadCache | null = null;
+
+function getCache(): PayloadCache {
+  const rev = getContentRevision();
+  if (!payloadCache || payloadCache.rev !== rev) {
+    payloadCache = {
+      rev,
+      articleDetails: new Map(),
+      projectDetails: new Map(),
+    };
+  }
+  return payloadCache;
+}
+
 function computeArticleReadingStats(
   content: string,
   description: string,
@@ -74,9 +154,11 @@ function computeArticleReadingStats(
   return { wordCount, readingMinutes };
 }
 
-/** 公共双栏外壳侧栏 payload：作者名片、标签计数与全站统计。 */
 export const getPublicShellPayload = createServerFn({ method: "GET" }).handler(
   async (): Promise<PublicShellPayload> => {
+    const cache = getCache();
+    if (cache.shell) return cache.shell;
+
     const hasSqlite = hasAnyContent();
     const [about, articles, projects] = hasSqlite
       ? await Promise.all([
@@ -110,7 +192,7 @@ export const getPublicShellPayload = createServerFn({ method: "GET" }).handler(
       .map(([name, count]) => ({ name, count }))
       .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, "zh-CN"));
 
-    return {
+    cache.shell = {
       profile: {
         name: profile.name,
         role: profile.role,
@@ -123,11 +205,14 @@ export const getPublicShellPayload = createServerFn({ method: "GET" }).handler(
         projectCount: projects.length,
       },
     };
+    return cache.shell;
   },
 );
 
-/** 首页 payload：文章与项目流。 */
 export const getHomePayload = createServerFn({ method: "GET" }).handler(async () => {
+  const cache = getCache();
+  if (cache.home) return cache.home;
+
   const hasSqlite = hasAnyContent();
   const [projects, articles] = hasSqlite
     ? await Promise.all([
@@ -136,7 +221,8 @@ export const getHomePayload = createServerFn({ method: "GET" }).handler(async ()
       ])
     : [[], []];
 
-  const sortedArticles = articles
+  const sortedArticles = [...articles]
+    .sort((a, b) => b.date.getTime() - a.date.getTime())
     .map((article) => {
       const { wordCount, readingMinutes } = computeArticleReadingStats(
         article.content,
@@ -145,37 +231,36 @@ export const getHomePayload = createServerFn({ method: "GET" }).handler(async ()
       return {
         title: article.title,
         description: article.description,
-        date: article.date.getTime(),
+        date: article.date.toISOString(),
         tags: article.tags,
         coverImage: article.coverImage || "",
         href: article.href,
         wordCount,
         readingMinutes,
       };
-    })
-    .sort((a, b) => b.date - a.date);
+    });
 
-  const sortedProjects = projects
+  const sortedProjects = [...projects]
+    .sort((a, b) => b.date.getTime() - a.date.getTime())
     .map((project) => ({
       title: project.title,
       description: project.description,
-      date: project.date.getTime(),
+      date: project.date.toISOString(),
       tags: project.tags,
       coverImage: project.coverImage || "",
       href: project.href,
       githubUrl: project.githubUrl || "",
       demoUrl: project.demoUrl || "",
-    }))
-    .sort((a, b) => b.date - a.date);
+    }));
 
-  return {
-    articles: sortedArticles.map((item) => ({ ...item, date: new Date(item.date).toISOString() })),
-    projects: sortedProjects.map((item) => ({ ...item, date: new Date(item.date).toISOString() })),
-  };
+  cache.home = { articles: sortedArticles, projects: sortedProjects };
+  return cache.home;
 });
 
-/** 归档 payload：按年分组的文章与项目。 */
 export const getArchivePayload = createServerFn({ method: "GET" }).handler(async () => {
+  const cache = getCache();
+  if (cache.archive) return cache.archive;
+
   const [sqliteArticles, sqliteProjects] = await Promise.all([
     readContentArticles().catch(() => []),
     readContentProjects().catch(() => []),
@@ -194,11 +279,11 @@ export const getArchivePayload = createServerFn({ method: "GET" }).handler(async
 
   function groupPlainItemsByYear<T extends { date: Date }>(items: T[]) {
     const groups: Record<string, T[]> = {};
-    items.forEach((item) => {
+    for (const item of items) {
       const year = item.date.getFullYear().toString();
       if (!groups[year]) groups[year] = [];
       groups[year].push(item);
-    });
+    }
     return Object.entries(groups).sort(
       (a, b) => Number.parseInt(b[0], 10) - Number.parseInt(a[0], 10),
     );
@@ -212,7 +297,7 @@ export const getArchivePayload = createServerFn({ method: "GET" }).handler(async
     [...articleItems, ...projectItems].map((item) => item.date.getFullYear().toString()),
   ).size;
 
-  return {
+  cache.archive = {
     articleGroups: articleGroups.map(([year, items]) => ({
       year,
       items: items.map((item) => ({
@@ -233,18 +318,19 @@ export const getArchivePayload = createServerFn({ method: "GET" }).handler(async
     projectCount: projectItems.length,
     archiveYearCount,
   };
+  return cache.archive;
 });
 
-/** 关于页 payload：about 数据 + 服务端渲染好的理念 Markdown。 */
 export const getAboutPayload = createServerFn({ method: "GET" }).handler(async () => {
+  const cache = getCache();
+  if (cache.about) return cache.about;
+
   const about = (await readContentAbout().catch(() => null)) ?? normalizeAbout({});
   const initialPhilosophyHtml = renderMarkdown(
     about.philosophy?.filter(Boolean).join("\n\n") ?? "",
-    {
-      emptyHtml: "",
-    },
+    { emptyHtml: "" },
   );
-  return {
+  cache.about = {
     name: about.name,
     role: about.role,
     avatar: about.avatar,
@@ -253,12 +339,15 @@ export const getAboutPayload = createServerFn({ method: "GET" }).handler(async (
     skills: about.skills ?? [],
     philosophyHtml: initialPhilosophyHtml,
   };
+  return cache.about;
 });
 
-/** 图库 payload：SQLite 图库条目。 */
 export const getGalleryPayload = createServerFn({ method: "GET" }).handler(async () => {
+  const cache = getCache();
+  if (cache.gallery) return cache.gallery;
+
   const gallery = await readContentGallery().catch(() => []);
-  return {
+  cache.gallery = {
     images: gallery.map((img) => ({
       id: img.id,
       url: img.imageData || "",
@@ -269,6 +358,7 @@ export const getGalleryPayload = createServerFn({ method: "GET" }).handler(async
       downloadCount: 0,
     })),
   };
+  return cache.gallery;
 });
 
 function localSlugToken(value: string): { decoded: string; encoded: string } {
@@ -284,7 +374,6 @@ function findItemBySlug<T extends { id: string; title: string }>(
   items: T[],
   slug: string,
 ): { item: T; index: number } | null {
-  // 直接 id 命中（非 local- 前缀的裸 slug）或 local- 令牌命中（id/title/序号三种键）。
   const direct = items.findIndex((item) => String(item.id) === slug);
   if (direct >= 0) return { item: items[direct], index: direct };
 
@@ -297,27 +386,18 @@ function findItemBySlug<T extends { id: string; title: string }>(
   return index >= 0 ? { item: items[index], index } : null;
 }
 
-export type ArticleDetailPayload = {
-  title: string;
-  description: string;
-  cover: string;
-  tags: string[];
-  date: string;
-  updatedAt?: string;
-  readingMinutes: number;
-  html: string;
-  toc: Array<{ depth: number; id: string; text: string }>;
-  prev: { title: string; href: string } | null;
-  next: { title: string; href: string } | null;
-};
-
-/** 文章详情 payload：正文 Markdown 服务端渲染，未命中返回 null（路由层转 404）。 */
 export const getArticleDetail = createServerFn({ method: "GET" })
   .validator((slug: string) => slug)
   .handler(async ({ data: slug }): Promise<ArticleDetailPayload | null> => {
+    const cache = getCache();
+    if (cache.articleDetails.has(slug)) return cache.articleDetails.get(slug) ?? null;
+
     const articles = await readContentArticles().catch(() => []);
     const found = findItemBySlug(articles, slug);
-    if (!found) return null;
+    if (!found) {
+      if (cache.articleDetails.size < 256) cache.articleDetails.set(slug, null);
+      return null;
+    }
     const article = found.item;
 
     const content = article.content || article.description || "";
@@ -326,7 +406,10 @@ export const getArticleDetail = createServerFn({ method: "GET" })
       includeToc: true,
       headingIdPrefix: "sqlite-heading",
     });
-    const readingMinutes = Math.max(1, Math.ceil(stripMarkdown(content).split(/\s+/).length / 240));
+    const readingMinutes = Math.max(
+      1,
+      Math.ceil(stripMarkdown(content).split(/\s+/).filter(Boolean).length / 240),
+    );
 
     const sorted = [...articles].sort((a, b) => b.date.getTime() - a.date.getTime());
     const currentIndex = sorted.findIndex((item) => item.id === article.id);
@@ -334,7 +417,7 @@ export const getArticleDetail = createServerFn({ method: "GET" })
     const next =
       currentIndex >= 0 && currentIndex < sorted.length - 1 ? sorted[currentIndex + 1] : null;
 
-    return {
+    const result: ArticleDetailPayload = {
       title: article.title || "未命名文章",
       description: article.description,
       cover: article.coverImage || "",
@@ -347,35 +430,28 @@ export const getArticleDetail = createServerFn({ method: "GET" })
       prev: prev ? { title: prev.title, href: prev.href } : null,
       next: next ? { title: next.title, href: next.href } : null,
     };
+    if (cache.articleDetails.size < 256) cache.articleDetails.set(slug, result);
+    return result;
   });
 
-export type ProjectDetailPayload = {
-  title: string;
-  description: string;
-  cover: string;
-  tags: string[];
-  date: string;
-  updatedAt?: string;
-  url: string;
-  githubUrl: string;
-  html: string;
-  related: Array<{ title: string; description: string; href: string }>;
-};
-
-/** 项目详情 payload：说明 Markdown 服务端渲染，未命中返回 null（路由层转 404）。 */
 export const getProjectDetail = createServerFn({ method: "GET" })
   .validator((slug: string) => slug)
   .handler(async ({ data: slug }): Promise<ProjectDetailPayload | null> => {
+    const cache = getCache();
+    if (cache.projectDetails.has(slug)) return cache.projectDetails.get(slug) ?? null;
+
     const projects = await readContentProjects().catch(() => []);
     const found = findItemBySlug(projects, slug);
-    if (!found) return null;
+    if (!found) {
+      if (cache.projectDetails.size < 256) cache.projectDetails.set(slug, null);
+      return null;
+    }
     const project = found.item;
 
     const html = renderMarkdown(project.description || "", { emptyHtml: "<p>暂无项目说明。</p>" });
+    const projectTagSet = new Set(project.tags);
     const related = projects
-      .filter(
-        (item) => item.id !== project.id && item.tags.some((tag) => project.tags.includes(tag)),
-      )
+      .filter((item) => item.id !== project.id && item.tags.some((tag) => projectTagSet.has(tag)))
       .slice(0, 2)
       .map((item) => ({
         title: item.title,
@@ -383,7 +459,7 @@ export const getProjectDetail = createServerFn({ method: "GET" })
         href: item.href,
       }));
 
-    return {
+    const result: ProjectDetailPayload = {
       title: project.title || "未命名项目",
       description: project.description,
       cover: project.coverImage || "",
@@ -395,10 +471,14 @@ export const getProjectDetail = createServerFn({ method: "GET" })
       html,
       related,
     };
+    if (cache.projectDetails.size < 256) cache.projectDetails.set(slug, result);
+    return result;
   });
 
-/** 搜索页侧栏统计（全部内容条数），结果本身走 /api/search。 */
 export const getSearchStats = createServerFn({ method: "GET" }).handler(async () => {
+  const cache = getCache();
+  if (cache.searchStats) return cache.searchStats;
+
   const [sqliteArticles, sqliteProjects] = await Promise.all([
     readContentArticles().catch(() => []),
     readContentProjects().catch(() => []),
@@ -409,13 +489,13 @@ export const getSearchStats = createServerFn({ method: "GET" }).handler(async ()
       ...sqliteProjects.map((p) => p.date.getFullYear().toString()),
     ]),
   ).sort((a, b) => Number.parseInt(b, 10) - Number.parseInt(a, 10));
-  return {
+  cache.searchStats = {
     totalCount: sqliteArticles.length + sqliteProjects.length,
     allYears,
   };
+  return cache.searchStats;
 });
 
-/** 管理后台仪表盘 payload（需有效管理员会话，聚合真实 SQLite 内容、上传目录与脱敏运行状态）。 */
 export const getAdminDashboardPayload = createServerFn({ method: "GET" }).handler(
   async (): Promise<AdminDashboardSummary | null> => {
     const cookieHeader = getRequestHeader("cookie") ?? "";

@@ -1,12 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/better-sqlite3";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "@better-auth/drizzle-adapter";
 import { username } from "better-auth/plugins";
 import { hashPassword, verifyPassword } from "better-auth/crypto";
 import { readServerEnv } from "./env";
-import { getSharedDatabase } from "./db/sqlite";
+import { asDrizzle, getSharedDatabase } from "./db/sqlite";
 import { account, authTables, user } from "./db/schema";
 import { jsonResponse } from "./api-utils";
 
@@ -63,7 +62,7 @@ function getAuthSecret(): string {
 function buildAuth() {
   return betterAuth({
     secret: getAuthSecret(),
-    database: drizzleAdapter(drizzle(getSharedDatabase()), {
+    database: drizzleAdapter(asDrizzle(getSharedDatabase()), {
       provider: "sqlite",
       schema: authTables,
     }),
@@ -110,7 +109,7 @@ export function getAuth(): AdminAuth {
 const SYNTHETIC_ADMIN_EMAIL = "admin@users.local";
 
 async function seedAdminUser(username: string, password: string): Promise<void> {
-  const db = drizzle(getSharedDatabase());
+  const db = asDrizzle(getSharedDatabase());
   const [existing] = await db.select().from(user).where(eq(user.username, username));
 
   if (!existing) {
