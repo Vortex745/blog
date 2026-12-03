@@ -29,11 +29,16 @@ function normalizeModelIds(value: unknown) {
   return Array.from(new Set(ids));
 }
 
-export async function GET(_input?: RouteHandlerInput): Promise<Response> {
+export async function GET(input?: RouteHandlerInput): Promise<Response> {
+  if (input) {
+    const denied = await requireAdminSession(toRequest(input));
+    if (denied) return denied;
+  }
   const apiKey = readServerEnv("LLM_API_KEY");
+  const baseUrl = readServerEnv("LLM_BASE_URL");
   return jsonResponse({
     configured: Boolean(apiKey),
-    hasBaseUrl: false,
+    hasBaseUrl: Boolean(baseUrl),
   });
 }
 
@@ -76,6 +81,7 @@ export async function POST(input: RouteHandlerInput): Promise<Response> {
       headers: {
         Authorization: `Bearer ${apiKey}`,
       },
+      signal: AbortSignal.timeout(15_000),
     });
 
     const text = await response.text();
@@ -110,7 +116,7 @@ export async function POST(input: RouteHandlerInput): Promise<Response> {
 export const Route = createFileRoute("/api/llm-models")({
   server: {
     handlers: {
-      GET: () => GET(),
+      GET: ({ request }) => GET(request),
       POST: ({ request }) => POST(request),
     },
   },

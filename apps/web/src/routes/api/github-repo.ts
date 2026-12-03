@@ -5,12 +5,16 @@ import {
   githubRepoQuerySchema,
   jsonResponse,
   readServerEnv,
+  requireAdminSession,
 } from "@blog/core";
 import type { RouteHandlerInput } from "../../lib/server/route-utils";
 import { toRequest } from "../../lib/server/route-utils";
 
 export async function GET(input: RouteHandlerInput): Promise<Response> {
   const request = toRequest(input);
+  const denied = await requireAdminSession(request);
+  if (denied) return denied;
+
   const url = new URL(request.url);
   const parsed = githubRepoQuerySchema.safeParse({
     owner: url.searchParams.get("owner") ?? "",
@@ -43,6 +47,7 @@ export async function GET(input: RouteHandlerInput): Promise<Response> {
   try {
     const res = await fetch(`https://api.github.com/repos/${owner}/${repo}`, {
       headers: authHeaders,
+      signal: AbortSignal.timeout(10_000),
     });
 
     if (!res.ok) {
@@ -51,12 +56,12 @@ export async function GET(input: RouteHandlerInput): Promise<Response> {
 
     const data = await res.json();
 
-    // Fetch README for summaries
     let readmeSummary: string | null = null;
     let readmeCleaned: string | null = null;
     try {
       const readmeRes = await fetch(`https://api.github.com/repos/${owner}/${repo}/readme`, {
         headers: { ...authHeaders, Accept: "application/vnd.github.raw" },
+        signal: AbortSignal.timeout(10_000),
       });
       if (readmeRes.ok) {
         const content = await readmeRes.text();

@@ -146,36 +146,36 @@ async function seedAdminUser(username: string, password: string): Promise<void> 
   }
 }
 
-let adminSeed: { password: string | undefined; promise: Promise<void> } | null = null;
+let adminSeed: { key: string; promise: Promise<void> } | null = null;
 
-/**
- * Seeds or rehashes the admin user from ADMIN_USERNAME / ADMIN_PASSWORD.
- * Memoized per password value so concurrent auth requests share one run
- * while a changed .env password still takes effect at the next call.
- */
 export function ensureAdminUser(): Promise<void> {
+  const username = getAdminUsername();
   const password = readServerEnv("ADMIN_PASSWORD");
-  if (adminSeed && adminSeed.password === password) return adminSeed.promise;
+  const key = `${username}\0${password ?? ""}`;
+  if (adminSeed && adminSeed.key === key) return adminSeed.promise;
 
   const promise = (async () => {
     getAuthSecret();
-    await seedAdminUser(getAdminUsername(), getAdminPassword());
+    await seedAdminUser(username, getAdminPassword());
   })();
-  adminSeed = { password, promise };
-  // A failed seed must not stick: the next auth request retries instead of
-  // replaying the same rejection forever.
+  adminSeed = { key, promise };
   promise.catch(() => {
     if (adminSeed?.promise === promise) adminSeed = null;
   });
   return promise;
 }
 
-/**
- * Shared guard for admin-write API routes: resolves to a 401 jsonResponse when
- * the request carries no admin session cookie, or null when it may proceed.
- */
+export async function getAdminSession(headers: Headers) {
+  const session = await getAuth().api.getSession({ headers });
+  if (!session) return null;
+  const sessionUsername = ((session.user as { username?: string | null }).username ?? "")
+    .trim()
+    .toLowerCase();
+  return sessionUsername === getAdminUsername() ? session : null;
+}
+
 export async function requireAdminSession(request: Request): Promise<Response | null> {
-  const session = await getAuth().api.getSession({ headers: request.headers });
+  const session = await getAdminSession(request.headers);
   if (session) return null;
   return jsonResponse({ ok: false, message: "请先登录后台" }, 401);
 }

@@ -12,7 +12,7 @@ import { Card, CardPanel } from "@blog/ui/ui/card";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@blog/ui/ui/empty";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@blog/ui/ui/input-group";
 import { FilterIcon, SearchIcon, XIcon } from "@blog/ui/icons";
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { buildHead } from "../lib/seo";
 import { getSearchStats } from "../lib/server/data";
 
@@ -63,14 +63,29 @@ async function fetchResults(params: {
 
 function SearchPage() {
   const { totalCount, allYears } = Route.useLoaderData();
-  const initialQuery = Route.useSearch().q ?? "";
+  const routeQuery = Route.useSearch().q ?? "";
 
-  const [query, setQuery] = useState(initialQuery);
+  const [prevRouteQuery, setPrevRouteQuery] = useState(routeQuery);
+  const [query, setQuery] = useState(routeQuery);
   const [type, setType] = useState("all");
   const [year, setYear] = useState("all");
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [debounced, setDebounced] = useState(initialQuery);
+  const [debounced, setDebounced] = useState(routeQuery);
   const debounceTimerRef = useRef<number | undefined>(undefined);
+
+  if (prevRouteQuery !== routeQuery) {
+    setPrevRouteQuery(routeQuery);
+    setQuery(routeQuery);
+    setDebounced(routeQuery);
+  }
+
+  const rootRef = useCallback((node: HTMLDivElement | null) => {
+    if (!node) return;
+    return () => {
+      window.clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = undefined;
+    };
+  }, []);
 
   function updateQuery(next: string, immediate = false) {
     setQuery(next);
@@ -98,7 +113,7 @@ function SearchPage() {
       : `${items.length} 条结果`;
 
   return (
-    <div className="flex flex-col gap-4">
+    <div ref={rootRef} className="flex flex-col gap-4">
       <Card>
         <CardPanel className="flex flex-col gap-4 p-5 sm:p-6">
           <h1 className="font-heading text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">

@@ -6,6 +6,7 @@ import { Field, FieldLabel } from "@blog/ui/ui/field";
 import { Input } from "@blog/ui/ui/input";
 import { AlertCircleIcon, ArrowLeftIcon, LogInIcon } from "@blog/ui/icons";
 import { useState } from "react";
+import { adminSessionCheck } from "./route";
 
 export const Route = createFileRoute("/admin/login")({
   head: () => ({
@@ -15,12 +16,12 @@ export const Route = createFileRoute("/admin/login")({
     redirect:
       typeof search.redirect === "string" &&
       search.redirect.startsWith("/admin") &&
-      !search.redirect.startsWith("//")
+      !search.redirect.startsWith("//") &&
+      !search.redirect.startsWith("/\\")
         ? search.redirect
         : undefined,
   }),
   beforeLoad: async ({ search }) => {
-    const { adminSessionCheck } = await import("./route");
     const authed = await adminSessionCheck();
     if (authed) {
       throw redirect({ href: search.redirect || "/admin" });
@@ -30,6 +31,7 @@ export const Route = createFileRoute("/admin/login")({
 });
 
 function AdminLoginPage() {
+  const { redirect: validatedRedirect } = Route.useSearch();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [errorVisible, setErrorVisible] = useState(false);
@@ -51,9 +53,7 @@ function AdminLoginPage() {
       if (res.ok) {
         localStorage.setItem("admin-auth-time", String(Date.now()));
         localStorage.setItem("admin-auth", "1");
-        const redirectTarget =
-          new URLSearchParams(window.location.search).get("redirect") || "/admin";
-        window.location.replace(redirectTarget);
+        window.location.replace(validatedRedirect || "/admin");
       } else {
         setErrorVisible(true);
         setPassword("");

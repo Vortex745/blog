@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 
 import { ensureAdminUser, getAuth } from "@blog/core";
 import { POST as llmPost } from "../routes/api/llm";
-import { POST as llmModelsPost } from "../routes/api/llm-models";
+import { GET as llmModelsGet, POST as llmModelsPost } from "../routes/api/llm-models";
+import { GET as githubRepoGet } from "../routes/api/github-repo";
 import { GET as validateImageUrlGet } from "../routes/api/validate-image-url";
 
 // Admin auth needs deterministic credentials. LLM env vars are cleared so
@@ -105,4 +106,14 @@ test("GET /api/validate-image-url with an admin session cookie reaches the handl
   assert.equal(response.status, 400);
   const data = await response.json();
   assert.match(data.message, /URL/);
+});
+
+test("GET /api/github-repo and GET /api/llm-models reject unauthenticated requests", async () => {
+  const gh = await githubRepoGet(
+    context(new Request("https://example.com/api/github-repo?owner=foo&repo=bar")),
+  );
+  assert.equal(gh.status, 401);
+
+  const models = await llmModelsGet(context(new Request("https://example.com/api/llm-models")));
+  assert.equal(models.status, 401);
 });

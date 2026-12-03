@@ -110,10 +110,12 @@ function unique(values: string[]): string[] {
   return [...new Set(values.filter(Boolean))];
 }
 
-function imageUrl(value: unknown): string {
+function imageUrl(value: unknown, allowDataImage = false): string {
   const raw = String(value ?? "").trim();
   if (!raw) return "";
-  if (raw.startsWith("/") || /^https?:\/\//i.test(raw)) return raw;
+  if (raw.startsWith("/") && !raw.startsWith("//") && !raw.startsWith("/\\")) return raw;
+  if (/^https?:\/\//i.test(raw)) return raw;
+  if (allowDataImage && /^data:image\/(?!svg\+xml)/i.test(raw)) return raw;
   return "";
 }
 
@@ -251,7 +253,7 @@ export function normalizeDomainAbout(about: any, profileFallback: any): DomainAb
 
 export function normalizeDomainGallery(gallery: any, index: number): DomainGallery | null {
   const title = String(gallery.title ?? "").trim();
-  const imageData = String(gallery.imageData ?? gallery.image_data ?? gallery.url ?? "").trim();
+  const imageData = imageUrl(gallery.imageData ?? gallery.image_data ?? gallery.url, true);
   if (!title && !imageData) return null;
 
   const parsedDate = gallery.date ? new Date(String(gallery.date)) : new Date();

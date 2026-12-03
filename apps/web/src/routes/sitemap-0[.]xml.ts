@@ -31,7 +31,7 @@ function escapeXml(value: string): string {
 }
 
 function siteUrl(path: string): string {
-  return `${SITE}${encodeURI(path)}`;
+  return `${SITE}${path}`;
 }
 
 export async function GET(): Promise<Response> {

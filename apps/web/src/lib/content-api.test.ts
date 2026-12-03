@@ -16,6 +16,8 @@ import { GET as projectsGet, PUT as projectsPut } from "../routes/api/projects";
 import { GET as aboutGet, PUT as aboutPut } from "../routes/api/about";
 import { GET as galleryGet, PUT as galleryPut } from "../routes/api/gallery";
 import { POST as uploadContentPost } from "../routes/api/upload/content";
+import { GET as rssGet } from "../routes/rss[.]xml";
+import { GET as sitemapGet } from "../routes/sitemap-0[.]xml";
 
 await ensureAdminUser();
 const { headers } = await getAuth().api.signInUsername({
@@ -284,4 +286,43 @@ test("gallery round-trip and image upload validation", async () => {
   const uploaded = (await accepted.json()) as { ok: boolean; image: { url: string } };
   assert.equal(uploaded.ok, true);
   assert.match(uploaded.image.url, /^\/uploads\/.+\.png$/);
+
+  const spoofedPng = await uploadContentPost(
+    context(
+      new Request("https://example.com/api/upload/content", {
+        method: "POST",
+        body: (() => {
+          const form = new FormData();
+          form.append(
+            "image",
+            new Blob(["<script>alert(1)</script>"], { type: "image/png" }),
+            "evil.png",
+          );
+          return form;
+        })(),
+        headers: { cookie: COOKIE },
+      }),
+    ),
+  );
+  assert.equal(spoofedPng.status, 400);
+});
+
+test("RSS and sitemap do not double-encode non-ASCII slugs", async () => {
+  await articlesPut(
+    context(
+      new Request("https://example.com/api/articles", {
+        method: "PUT",
+        body: JSON.stringify([{ id: "中文标识", title: "中文文章", content: "正文" }]),
+        headers: AUTH,
+      }),
+    ),
+  );
+  const encoded = encodeURIComponent("中文标识");
+  const rss = await (await rssGet()).text();
+  const sitemap = await (await sitemapGet()).text();
+
+  assert.equal(rss.includes(`/articles/local-${encoded}`), true);
+  assert.equal(rss.includes("%25"), false);
+  assert.equal(sitemap.includes(`/articles/local-${encoded}`), true);
+  assert.equal(sitemap.includes("%25"), false);
 });

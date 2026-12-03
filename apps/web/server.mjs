@@ -1,13 +1,5 @@
-// Production server for the built TanStack Start bundle.
-// The Start plugin emits dist/server/server.js as a fetch handler (srvx-era
-// output; there is no self-hosting Nitro entry anymore), so this entry wraps
-// it with static file serving:
-//   - /uploads/**  → UPLOAD_DIR (runtime-written files are served per-request,
-//     no boot-time scan, so admin uploads are visible immediately)
-//   - everything else on disk under dist/client → immutable static assets
-//   - anything else → the Start handler (SSR pages, server routes)
 import { readFile, stat } from "node:fs/promises";
-import { extname, join, resolve, sep } from "node:path";
+import { extname, isAbsolute, join, relative, resolve } from "node:path";
 import { serve } from "srvx/node";
 import entry from "./dist/server/server.js";
 
@@ -36,28 +28,50 @@ const CONTENT_TYPES = new Map([
 ]);
 
 function isPathInside(parent, child) {
-  const relative = child.slice(parent.length);
-  return relative.startsWith(sep) || relative === "";
+  const rel = relative(parent, child);
+  return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
 }
 
-async function serveFile(filePath, options) {
+function matchesIfNoneMatch(headerValue, etag) {
+  if (!headerValue) return false;
+  if (headerValue.trim() === "*") return true;
+  return headerValue.split(",").some((tag) => tag.trim().replace(/^W\//, "") === etag);
+}
+
+async function serveFile(request, filePath, options) {
   try {
     const info = await stat(filePath);
     if (!info.isFile()) return null;
-    const body = await readFile(filePath);
+
     const contentType =
       CONTENT_TYPES.get(extname(filePath).toLowerCase()) || "application/octet-stream";
     const headers = new Headers({
       "Content-Type": contentType,
       "Content-Length": String(info.size),
+      "Cache-Control": "public, max-age=31536000, immutable",
+      "X-Content-Type-Options": "nosniff",
+      "Referrer-Policy": "strict-origin-when-cross-origin",
+      "X-Frame-Options": "DENY",
     });
-    // 与旧 Astro 中间件口径一致：静态资源一律不可变缓存。
-    headers.set("Cache-Control", "public, max-age=31536000, immutable");
-    headers.set("X-Content-Type-Options", "nosniff");
-    headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
-    headers.set("X-Frame-Options", "DENY");
-    if (options.etag !== false)
-      headers.set("ETag", `"${info.size}-${Number(info.mtimeMs).toString(16)}"`);
+
+    if (options.sandbox) {
+      headers.set("Content-Security-Policy", "default-src 'none'; sandbox");
+    }
+
+    if (options.etag !== false) {
+      const etag = `"${info.size}-${Number(info.mtimeMs).toString(16)}"`;
+      headers.set("ETag", etag);
+      if (matchesIfNoneMatch(request.headers.get("if-none-match"), etag)) {
+        headers.delete("Content-Length");
+        return new Response(null, { status: 304, headers });
+      }
+    }
+
+    if (request.method === "HEAD") {
+      return new Response(null, { status: 200, headers });
+    }
+
+    const body = await readFile(filePath);
     return new Response(body, { headers });
   } catch {
     return null;
@@ -66,14 +80,28 @@ async function serveFile(filePath, options) {
 
 async function handler(request) {
   const url = new URL(request.url);
-  const pathname = decodeURIComponent(url.pathname);
+  let pathname;
+  try {
+    pathname = decodeURIComponent(url.pathname);
+  } catch {
+    return new Response("Bad Request", {
+      status: 400,
+      headers: { "Content-Type": "text/plain; charset=utf-8" },
+    });
+  }
+
+  if (pathname.includes("\0")) {
+    return new Response("Bad Request", {
+      status: 400,
+      headers: { "Content-Type": "text/plain; charset=utf-8" },
+    });
+  }
 
   if (request.method === "GET" || request.method === "HEAD") {
     if (pathname.startsWith("/uploads/")) {
-      // 运行时上传目录：逐请求 stat，不预扫描，写入即可访问。
       const target = resolve(UPLOAD_DIR, pathname.slice("/uploads/".length));
-      if (isPathInside(resolve(UPLOAD_DIR), target)) {
-        const response = await serveFile(target, { etag: false });
+      if (isPathInside(UPLOAD_DIR, target)) {
+        const response = await serveFile(request, target, { etag: false, sandbox: true });
         if (response) return response;
       }
       return new Response("Not Found", {
@@ -84,7 +112,7 @@ async function handler(request) {
 
     const staticTarget = resolve(CLIENT_DIR, pathname.slice(1));
     if (isPathInside(CLIENT_DIR, staticTarget)) {
-      const response = await serveFile(staticTarget, {});
+      const response = await serveFile(request, staticTarget, {});
       if (response) return response;
     }
   }

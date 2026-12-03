@@ -23,7 +23,11 @@ export function openBlogDatabase(options: OpenBlogDatabaseOptions = {}): BlogDat
 
   const db = new Database(config.dbPath);
   db.pragma("foreign_keys = ON");
-  if (config.dbPath !== ":memory:") db.pragma("journal_mode = WAL");
+  db.pragma("busy_timeout = 5000");
+  if (config.dbPath !== ":memory:") {
+    db.pragma("journal_mode = WAL");
+    db.pragma("synchronous = NORMAL");
+  }
   initializeBlogDatabase(db);
   return db;
 }
@@ -35,7 +39,7 @@ export function getSharedDatabase(options: OpenBlogDatabaseOptions = {}): BlogDa
   const key = config.dbPath;
 
   const cached = sharedDbCache.get(key);
-  if (cached) return cached;
+  if (cached && cached.open) return cached;
 
   const db = openBlogDatabase(options);
   sharedDbCache.set(key, db);

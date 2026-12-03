@@ -19,35 +19,41 @@ const signInFailureLimiter = new SlidingWindowRateLimiter({
   max: 5,
 });
 
-function isSignInUsername(request: Request): boolean {
-  return new URL(request.url).pathname === "/api/auth/sign-in/username";
+function isSignInRoute(pathname: string): boolean {
+  return pathname === "/api/auth/sign-in/username" || pathname === "/api/auth/sign-in/email";
+}
+
+function isSignUpRoute(pathname: string): boolean {
+  return pathname.startsWith("/api/auth/sign-up");
 }
 
 async function handleSignIn(request: Request): Promise<Response> {
   const key = getClientKeyFromRequest(request);
   if (signInFailureLimiter.count(key) >= signInFailureLimiter.max) {
-    // Blocked attempts count too, so sustained hammering stays blocked until
-    // the key goes quiet for a full window.
     const blocked = signInFailureLimiter.check(key);
     log("warn", "login rate limited", {
       ip: key,
       retryAfterSeconds: blocked.retryAfterSeconds,
     });
-    return jsonResponse(
-      {
+    return new Response(
+      JSON.stringify({
         ok: false,
         message: "尝试次数过多,请稍后再试",
         retryAfterSeconds: blocked.retryAfterSeconds,
+      }),
+      {
+        status: 429,
+        headers: {
+          "content-type": "application/json; charset=utf-8",
+          "retry-after": String(blocked.retryAfterSeconds),
+        },
       },
-      429,
     );
   }
 
   try {
     await ensureAdminUser();
   } catch (error) {
-    // Missing ADMIN_PASSWORD / ADMIN_SECRET: answer with the guidance text so
-    // operators see what to fix instead of an opaque 400.
     return jsonResponse({ error: error instanceof Error ? error.message : "登录失败" }, 500);
   }
 
@@ -63,7 +69,11 @@ async function handleSignIn(request: Request): Promise<Response> {
 
 export async function ALL(input: RouteHandlerInput): Promise<Response> {
   const request = toRequest(input);
-  if (isSignInUsername(request)) return handleSignIn(request);
+  const pathname = new URL(request.url).pathname;
+  if (isSignUpRoute(pathname)) {
+    return jsonResponse({ ok: false, message: "禁止公开注册" }, 403);
+  }
+  if (isSignInRoute(pathname)) return handleSignIn(request);
   return getAuth().handler(request);
 }
 

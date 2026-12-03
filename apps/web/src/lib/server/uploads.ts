@@ -3,27 +3,23 @@ import { join } from "node:path";
 import { readServerEnv } from "@blog/core";
 import { uploadImageFilenameSchema } from "@blog/core";
 
-// ── Local Storage Configuration ───────────────────────────────────────
-// UPLOAD_DIR env var overrides the default path (useful for Docker/custom mounts)
-const UPLOAD_DIR_ENV = readServerEnv("UPLOAD_DIR");
-
-/** Absolute path to the uploads directory (defaults to <cwd>/public/uploads). */
 function getUploadDir(): string {
-  if (UPLOAD_DIR_ENV) return UPLOAD_DIR_ENV;
-  // Use robust absolute path resolution based on the process working directory
+  const configured = readServerEnv("UPLOAD_DIR");
+  if (configured) return configured;
   return join(process.cwd(), "public", "uploads");
 }
 
-/** Count and total byte size of files currently stored in the uploads directory. */
 export async function readUploadsSummary(): Promise<{ fileCount: number; totalBytes: number }> {
   try {
     const uploadDir = getUploadDir();
     const entries = await readdir(uploadDir, { withFileTypes: true });
+    const files = entries.filter((entry) => entry.isFile());
+    const infos = await Promise.all(
+      files.map((entry) => stat(join(uploadDir, entry.name)).catch(() => null)),
+    );
     let fileCount = 0;
     let totalBytes = 0;
-    for (const entry of entries) {
-      if (!entry.isFile()) continue;
-      const info = await stat(join(uploadDir, entry.name)).catch(() => null);
+    for (const info of infos) {
       if (info) {
         fileCount += 1;
         totalBytes += info.size;
@@ -35,8 +31,7 @@ export async function readUploadsSummary(): Promise<{ fileCount: number; totalBy
   }
 }
 
-// ── Validation ───────────────────────────────────────────────────────
-export const MAX_IMAGE_SIZE = 32 * 1024 * 1024; // 32 MB
+export const MAX_IMAGE_SIZE = 32 * 1024 * 1024;
 export const ACCEPTED_IMAGE_TYPES = new Map([
   ["image/jpeg", "jpg"],
   ["image/png", "png"],
@@ -46,7 +41,53 @@ export const ACCEPTED_IMAGE_TYPES = new Map([
   ["image/tiff", "tiff"],
 ]);
 
-// ── JSON Response Helper ─────────────────────────────────────────────
+function matchesImageMagic(bytes: Uint8Array, mimeType: string): boolean {
+  if (bytes.length < 4) return false;
+  switch (mimeType) {
+    case "image/png":
+      return (
+        bytes.length >= 8 &&
+        bytes[0] === 0x89 &&
+        bytes[1] === 0x50 &&
+        bytes[2] === 0x4e &&
+        bytes[3] === 0x47
+      );
+    case "image/jpeg":
+      return bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+    case "image/gif":
+      return (
+        bytes.length >= 6 &&
+        bytes[0] === 0x47 &&
+        bytes[1] === 0x49 &&
+        bytes[2] === 0x46 &&
+        bytes[3] === 0x38 &&
+        (bytes[4] === 0x37 || bytes[4] === 0x39) &&
+        bytes[5] === 0x61
+      );
+    case "image/webp":
+      return (
+        bytes.length >= 12 &&
+        bytes[0] === 0x52 &&
+        bytes[1] === 0x49 &&
+        bytes[2] === 0x46 &&
+        bytes[3] === 0x46 &&
+        bytes[8] === 0x57 &&
+        bytes[9] === 0x45 &&
+        bytes[10] === 0x42 &&
+        bytes[11] === 0x50
+      );
+    case "image/bmp":
+      return bytes[0] === 0x42 && bytes[1] === 0x4d;
+    case "image/tiff":
+      return (
+        (bytes[0] === 0x49 && bytes[1] === 0x49 && bytes[2] === 0x2a && bytes[3] === 0x00) ||
+        (bytes[0] === 0x4d && bytes[1] === 0x4d && bytes[2] === 0x00 && bytes[3] === 0x2a)
+      );
+    default:
+      return false;
+  }
+}
+
 export function validateImageFile(file: File) {
   if (!ACCEPTED_IMAGE_TYPES.has(file.type)) {
     return "仅支持 JPG、PNG、GIF、WebP、BMP、TIFF 格式";
@@ -59,19 +100,16 @@ export function validateImageFile(file: File) {
   return "";
 }
 
-// ── Save to Local Disk ────────────────────────────────────────────────
-export async function saveUploadedImage(file: File, _bucket: string) {
+export async function saveUploadedImage(file: File, _bucket: string, bytes?: Buffer) {
   const uploadDir = getUploadDir();
-
-  // Ensure uploads directory exists
   await mkdir(uploadDir, { recursive: true });
 
   const extension = ACCEPTED_IMAGE_TYPES.get(file.type) || "jpg";
   const filename = `${Date.now()}-${crypto.randomUUID()}.${extension}`;
   const destPath = join(uploadDir, filename);
 
-  const arrayBuffer = await file.arrayBuffer();
-  await writeFile(destPath, Buffer.from(arrayBuffer));
+  const payload = bytes ?? Buffer.from(await file.arrayBuffer());
+  await writeFile(destPath, payload);
 
   const url = `/uploads/${filename}`;
 
@@ -89,7 +127,6 @@ export async function saveUploadedImage(file: File, _bucket: string) {
   };
 }
 
-// ── Read & Validate Form Data ────────────────────────────────────────
 export async function readImageFormData(request: Request) {
   const formData = await request.formData();
   const file = formData.get("image");
@@ -101,11 +138,15 @@ export async function readImageFormData(request: Request) {
   const validationError = validateImageFile(file);
   if (validationError) return { error: validationError } as const;
 
-  // 非 File 字段（文件名字符串）在入口经 zod 定型；MIME/大小检查留在上面。
   const parsedFilename = uploadImageFilenameSchema.safeParse(file.name);
   if (!parsedFilename.success) {
     return { error: "图片文件名无效" } as const;
   }
 
-  return { file, filename: parsedFilename.data } as const;
+  const bytes = Buffer.from(await file.arrayBuffer());
+  if (!matchesImageMagic(bytes, file.type)) {
+    return { error: "文件内容与图片格式不匹配" } as const;
+  }
+
+  return { file, filename: parsedFilename.data, bytes } as const;
 }

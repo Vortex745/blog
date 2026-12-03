@@ -102,6 +102,11 @@ export async function POST(input: RouteHandlerInput): Promise<Response> {
 
   const { sessionId, message, currentPath } = parsed.data;
 
+  const runtime = getPiChatRuntime();
+  if (!runtime) {
+    return jsonResponse({ ok: false, message: VISITOR_CHAT_UNCONFIGURED_MESSAGE }, 503);
+  }
+
   const { items: matchedSources, promptBlock: retrieval } = retrieveSiteMatches(
     await gatherRetrievalContent(),
     message,
@@ -109,11 +114,6 @@ export async function POST(input: RouteHandlerInput): Promise<Response> {
     { currentPath },
   );
   const composed = `${retrieval}\n\n[用户问题]\n${message}`;
-
-  const runtime = getPiChatRuntime();
-  if (!runtime) {
-    return jsonResponse({ ok: false, message: VISITOR_CHAT_UNCONFIGURED_MESSAGE }, 503);
-  }
 
   const ttlDays = Math.max(
     0,
@@ -128,18 +128,27 @@ export async function POST(input: RouteHandlerInput): Promise<Response> {
   const encoder = new TextEncoder();
   const body = new ReadableStream<Uint8Array>({
     async start(controller) {
-      for await (const event of streamVisitorChat({
-        sessionId,
-        userMessage: message,
-        composedMessage: composed,
-        runtime,
-        signal,
-        ttlDays,
-      })) {
-        if (signal.aborted) break;
-        controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
+      try {
+        for await (const event of streamVisitorChat({
+          sessionId,
+          userMessage: message,
+          composedMessage: composed,
+          runtime,
+          signal,
+          ttlDays,
+        })) {
+          if (signal.aborted) break;
+          controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
+        }
+      } catch {
+        streamAbort.abort();
+      } finally {
+        if (!streamAbort.signal.aborted) {
+          try {
+            controller.close();
+          } catch {}
+        }
       }
-      if (!streamAbort.signal.aborted) controller.close();
     },
     cancel() {
       streamAbort.abort();

@@ -2,8 +2,8 @@ import { createServerFn } from "@tanstack/react-start";
 import { getRequestHeader } from "@tanstack/react-start/server";
 import {
   ABOUT_AVATAR_PLACEHOLDER,
+  getAdminSession,
   getAssistantAiConfig,
-  getAuth,
   hasAnyContent,
   normalizeAbout,
   readContentAbout,
@@ -419,9 +419,7 @@ export const getSearchStats = createServerFn({ method: "GET" }).handler(async ()
 export const getAdminDashboardPayload = createServerFn({ method: "GET" }).handler(
   async (): Promise<AdminDashboardSummary | null> => {
     const cookieHeader = getRequestHeader("cookie") ?? "";
-    const session = await getAuth().api.getSession({
-      headers: new Headers({ cookie: cookieHeader }),
-    });
+    const session = await getAdminSession(new Headers({ cookie: cookieHeader }));
     if (!session) return null;
 
     const [articles, projects, gallery, about, uploads] = await Promise.all([

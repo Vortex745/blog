@@ -56,16 +56,18 @@ export async function GET(): Promise<Response> {
     `<link>${SITE}/</link>`,
     `<description>子衿的个人博客 — 技术、设计、生活的思考</description>`,
     "<language>zh-CN</language>",
-    ...items.map(
-      (item) =>
+    ...items.map((item) => {
+      const fullUrl = escapeXml(`${SITE}${item.link}`);
+      return (
         `<item>` +
         `<title>${escapeXml(item.title)}</title>` +
-        `<link>${SITE}${encodeURI(item.link)}</link>` +
+        `<link>${fullUrl}</link>` +
         `<description>${escapeXml(item.description)}</description>` +
         `<pubDate>${item.pubDate.toUTCString()}</pubDate>` +
-        `<guid>${SITE}${encodeURI(item.link)}</guid>` +
-        `</item>`,
-    ),
+        `<guid>${fullUrl}</guid>` +
+        `</item>`
+      );
+    }),
     "</channel>",
     "</rss>",
   ].join("");

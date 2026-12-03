@@ -10,26 +10,26 @@ type RenderMarkdownOptions = {
   headingIdPrefix?: string;
 };
 
+const HTML_ENTITIES: Record<string, string> = {
+  "&": "&amp;",
+  "<": "&lt;",
+  ">": "&gt;",
+  '"': "&quot;",
+  "'": "&#39;",
+};
+
 export function escapeHtml(value: unknown): string {
-  return String(value ?? "").replace(/[&<>"']/g, (char) => {
-    const entities: Record<string, string> = {
-      "&": "&amp;",
-      "<": "&lt;",
-      ">": "&gt;",
-      '"': "&quot;",
-      "'": "&#39;",
-    };
-    return entities[char] ?? char;
-  });
+  return String(value ?? "").replace(/[&<>"']/g, (char) => HTML_ENTITIES[char] ?? char);
 }
 
 function safeUrl(value: string, allowImageData = false): string {
   const raw = value.trim();
   if (!raw) return "";
-  if (raw.startsWith("/") || raw.startsWith("#") || raw.startsWith("./") || raw.startsWith("../")) {
+  if (raw.startsWith("/") && !raw.startsWith("//") && !raw.startsWith("/\\")) return raw;
+  if (raw.startsWith("#") || raw.startsWith("./") || raw.startsWith("../")) {
     return raw;
   }
-  if (allowImageData && /^data:image\//i.test(raw)) return raw;
+  if (allowImageData && /^data:image\/(?!svg\+xml)/i.test(raw)) return raw;
   if (/^(https?:|mailto:|tel:)/i.test(raw)) return raw;
   return "";
 }
@@ -158,12 +158,13 @@ function isHorizontalRule(line: string): boolean {
 function renderInline(value: string): string {
   const placeholders: string[] = [];
   const stash = (html: string) => {
-    const key = `\u0000${placeholders.length}\u0000`;
+    const key = `\uE000${placeholders.length}\uE000`;
     placeholders.push(html);
     return key;
   };
 
   let text = value
+    .replaceAll("\uE000", "")
     .replace(/`([^`]+)`/g, (_match, code) => stash(`<code>${escapeHtml(code)}</code>`))
     .replace(/!\[([^\]]*)]\(([^()]*(?:\([^()]*\)[^()]*)*)\)/g, (match, alt, url) => {
       if (!url) return match;
@@ -187,9 +188,8 @@ function renderInline(value: string): string {
     .replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, "$1<em>$2</em>")
     .replace(/(^|[^_])_([^_\n]+)_(?!_)/g, "$1<em>$2</em>");
 
-  return placeholders.reduce((html, placeholder, index) => {
-    return html.replace(new RegExp(`\\u0000${index}\\u0000`, "g"), () => placeholder);
-  }, text);
+  if (placeholders.length === 0) return text;
+  return text.replace(/\uE000(\d+)\uE000/g, (_, idx) => placeholders[Number(idx)] ?? "");
 }
 
 function findClosingBackticks(text: string, startIndex: number, tickCount: number): number {
@@ -294,15 +294,8 @@ function scanTableLine(line: string): ScannedTableLine {
   };
 }
 
-function hasUnescapedPipe(line: string): boolean {
-  return scanTableLine(line).hasPipe;
-}
-
-function splitTableRow(line: string): string[] {
-  return scanTableLine(line).cells;
-}
-
 function parseTableAlignments(line: string): TableColumnAlign[] | null {
+  if (!line.includes("|")) return null;
   const scanned = scanTableLine(line);
   if (!scanned.hasPipe || scanned.cells.length === 0) return null;
   if (scanned.cells.length === 1 && !(scanned.hasLeadingPipe && scanned.hasTrailingPipe)) {
@@ -334,23 +327,33 @@ function normalizeTableRow(cells: string[], columnCount: number): string[] {
   return [...cells, ...Array.from({ length: columnCount - cells.length }, () => "")];
 }
 
+function parseTableHeader(
+  lines: string[],
+  index: number,
+): { headers: string[]; alignments: TableColumnAlign[] } | null {
+  if (index + 1 >= lines.length) return null;
+  const headerLine = lines[index];
+  if (!headerLine.includes("|")) return null;
+  const dividerLine = lines[index + 1];
+  if (!dividerLine.includes("|")) return null;
+  const scannedHeader = scanTableLine(headerLine);
+  if (!scannedHeader.hasPipe || scannedHeader.cells.length === 0) return null;
+  const alignments = parseTableAlignments(dividerLine);
+  if (!alignments || scannedHeader.cells.length !== alignments.length) return null;
+  return { headers: scannedHeader.cells, alignments };
+}
+
 function isTableStart(lines: string[], index: number): boolean {
-  if (index + 1 >= lines.length) return false;
-  if (!hasUnescapedPipe(lines[index])) return false;
-  const headers = splitTableRow(lines[index]);
-  if (headers.length === 0) return false;
-  const alignments = parseTableAlignments(lines[index + 1]);
-  return alignments !== null && headers.length === alignments.length;
+  return parseTableHeader(lines, index) !== null;
 }
 
 function parseTable(
   lines: string[],
   startIndex: number,
 ): { table: ParsedTable; nextIndex: number } | null {
-  if (!isTableStart(lines, startIndex)) return null;
-  const headers = splitTableRow(lines[startIndex]);
-  const alignments = parseTableAlignments(lines[startIndex + 1]);
-  if (!alignments) return null;
+  const parsedHeader = parseTableHeader(lines, startIndex);
+  if (!parsedHeader) return null;
+  const { headers, alignments } = parsedHeader;
 
   const columnCount = headers.length;
   const rows: string[][] = [];
@@ -358,8 +361,10 @@ function parseTable(
 
   while (index < lines.length) {
     const trimmed = lines[index].trim();
-    if (!trimmed || !hasUnescapedPipe(trimmed)) break;
-    rows.push(normalizeTableRow(splitTableRow(trimmed), columnCount));
+    if (!trimmed || !trimmed.includes("|")) break;
+    const scanned = scanTableLine(trimmed);
+    if (!scanned.hasPipe) break;
+    rows.push(normalizeTableRow(scanned.cells, columnCount));
     index += 1;
   }
 
