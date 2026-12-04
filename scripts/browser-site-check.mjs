@@ -658,20 +658,34 @@ try {
 
   await page.evaluate(() => {
     window.__siteCheckDockToken = "dock-spa-alive";
+    window.__siteCheckPageTransition = { seen: false };
+    new MutationObserver(() => {
+      if (document.documentElement.dataset.pageTransition !== undefined) {
+        window.__siteCheckPageTransition.seen = true;
+      }
+    }).observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-page-transition"],
+    });
   });
   await page.locator('nav[aria-label="主导航"] a', { hasText: "归档" }).click();
   await page.waitForURL((url) => url.pathname === "/archive", { timeout: 5000 });
-  const routeMotion = await page
-    .locator("main [data-transition-dir]")
-    .first()
-    .evaluate((el) => ({
-      dir: el.getAttribute("data-transition-dir"),
-      animationName: getComputedStyle(el).animationName,
-    }));
+  await page.waitForFunction(() => document.documentElement.dataset.pageTransition === undefined, {
+    timeout: 3000,
+  });
+  const routeTransition = await page.evaluate(() => ({
+    seen: window.__siteCheckPageTransition.seen,
+    sidebar: document.querySelector("aside")?.style.viewTransitionName ?? "",
+    dock: document.querySelector('[data-slot="public-dock"]')?.style.viewTransitionName ?? "",
+    staleRouteWrapper: document.querySelectorAll("main [data-transition-dir]").length,
+  }));
   check(
-    "页面切换向下飞入过渡：首页 -> 归档为 down",
-    routeMotion.dir === "down" && routeMotion.animationName === "public-main-enter-down",
-    `dir=${routeMotion.dir}, animation=${routeMotion.animationName}`,
+    "页面切换 View Transition：首页 -> 归档触发过渡、边栏与 Dock 冻结、标记已清理",
+    routeTransition.seen &&
+      routeTransition.sidebar === "public-sidebar" &&
+      routeTransition.dock === "public-dock" &&
+      routeTransition.staleRouteWrapper === 0,
+    `seen=${routeTransition.seen}, sidebar=${routeTransition.sidebar}, dock=${routeTransition.dock}, staleWrapper=${routeTransition.staleRouteWrapper}`,
   );
   await page.mouse.move(10, 10);
   await page.waitForFunction(
@@ -731,6 +745,58 @@ try {
       dockMultiHop.dLeft <= 2 &&
       dockMultiHop.dWidth <= 2,
     `spa=${dockMultiHop.spaAlive}, pending=${dockMultiHop.hydrationPending}, dL=${dockMultiHop.dLeft.toFixed(1)}, dW=${dockMultiHop.dWidth.toFixed(1)}`,
+  );
+
+  // Shared-element morph: 首页卡片 -> 详情主卡 -> Back 收拢
+  await visit("/", "首页");
+  await expectText("首页", "葡萄种植指南");
+  await page.evaluate(() => {
+    window.__siteCheckPageTransition = { seen: false };
+    new MutationObserver(() => {
+      if (document.documentElement.dataset.pageTransition !== undefined) {
+        window.__siteCheckPageTransition.seen = true;
+      }
+    }).observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-page-transition"],
+    });
+  });
+  await page.locator('main a[href="/articles/local-grape"]').first().click();
+  await page.waitForURL((url) => url.pathname === "/articles/local-grape", { timeout: 5000 });
+  await page.waitForFunction(() => document.documentElement.dataset.pageTransition === undefined, {
+    timeout: 3000,
+  });
+  const forwardShared = await page.evaluate(() => ({
+    seen: window.__siteCheckPageTransition.seen,
+    card: document.querySelector("main [data-slot='card']")?.style.viewTransitionName ?? "",
+    cardClass: document.querySelector("main [data-slot='card']")?.style.viewTransitionClass ?? "",
+  }));
+  check(
+    "共享形变：首页点文章卡片进入详情，主卡挂载 pt-card 共享过渡名",
+    forwardShared.seen &&
+      forwardShared.card === "pt-card-article-local-grape" &&
+      forwardShared.cardClass === "pt-card",
+    `seen=${forwardShared.seen}, name=${forwardShared.card}, class=${forwardShared.cardClass}`,
+  );
+
+  await page.evaluate(() => {
+    window.__siteCheckPageTransition = { seen: false };
+  });
+  await page.goBack();
+  await page.waitForURL((url) => url.pathname === "/", { timeout: 5000 });
+  await page.waitForFunction(() => document.documentElement.dataset.pageTransition === undefined, {
+    timeout: 3000,
+  });
+  const backShared = await page.evaluate(() => ({
+    seen: window.__siteCheckPageTransition.seen,
+    namedCards: Array.from(document.querySelectorAll("main [data-slot='card']")).filter(
+      (el) => el.style.viewTransitionName !== "",
+    ).length,
+  }));
+  check(
+    "共享形变：浏览器 Back 回到首页触发反向过渡，且过渡结束后不再残留共享过渡名",
+    backShared.seen && backShared.namedCards === 0,
+    `seen=${backShared.seen}, namedCards=${backShared.namedCards}`,
   );
 
   await visit("/articles", "文章列表");

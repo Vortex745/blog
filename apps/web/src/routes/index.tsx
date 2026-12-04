@@ -16,6 +16,12 @@ import { motion } from "motion/react";
 import { useMemo, useState, type ReactNode } from "react";
 import { ProjectLinks } from "../components/content/ProjectLinks";
 import { buildHead } from "../lib/seo";
+import {
+  parseDetailTargetKey,
+  setSharedTarget,
+  sharedTransitionProps,
+  useSharedTargetKey,
+} from "../lib/route-transition";
 import { getHomePayload } from "../lib/server/data";
 
 type HomeFeedFilter = "all" | "article" | "project";
@@ -75,6 +81,7 @@ function HomePage() {
   const currentType = search.type;
   const currentTag = search.tag;
   const activeFilter: HomeFeedFilter = currentType ?? "all";
+  const sharedTargetKey = useSharedTargetKey();
 
   const filterKey = `${activeFilter}:${currentTag ?? ""}`;
   const [feedMotion, setFeedMotion] = useState<{
@@ -282,6 +289,8 @@ function HomePage() {
             {visibleItems.map((item) => {
               const { excerpt, visibleTags } = item;
               const showCover = hasValidCover(item.coverImage);
+              const cardKey = parseDetailTargetKey(item.href);
+              const sharedKey = cardKey !== null && cardKey === sharedTargetKey ? cardKey : null;
               const projectLinks =
                 item.kind === "project"
                   ? buildProjectLinks({ githubUrl: item.githubUrl, url: item.demoUrl })
@@ -290,11 +299,14 @@ function HomePage() {
               return (
                 <Card
                   key={item.href}
+                  {...sharedTransitionProps(sharedKey, "card")}
                   className="flex flex-col-reverse overflow-hidden transition-colors hover:border-ring/40 md:flex-row md:items-stretch"
                 >
                   <div className="flex min-w-0 flex-1 flex-col gap-3 p-5 sm:px-6 sm:py-5 md:pl-7">
                     <Link
                       to={item.href}
+                      onPointerDown={() => setSharedTarget(cardKey)}
+                      onClick={() => setSharedTarget(cardKey)}
                       className="group relative block font-heading text-lg font-semibold leading-snug tracking-tight text-foreground transition-colors hover:text-muted-foreground sm:text-xl md:before:absolute md:before:top-1 md:before:-left-3.5 md:before:h-5 md:before:w-1 md:before:rounded-full md:before:bg-[var(--public-accent)]"
                     >
                       {item.title}
@@ -388,6 +400,9 @@ function HomePage() {
                     <Link
                       to={item.href}
                       aria-label={`${item.kind === "article" ? "阅读" : "查看"} ${item.title}`}
+                      onPointerDown={() => setSharedTarget(cardKey)}
+                      onClick={() => setSharedTarget(cardKey)}
+                      {...sharedTransitionProps(sharedKey, "cover")}
                       className="group m-2.5 mb-0 aspect-[16/10] shrink-0 overflow-hidden rounded-xl bg-muted/40 md:m-2.5 md:ml-0 md:w-44 md:self-center lg:w-48"
                     >
                       <img
@@ -401,6 +416,8 @@ function HomePage() {
                     <Link
                       to={item.href}
                       aria-label={`${item.kind === "article" ? "阅读" : "查看"} ${item.title}`}
+                      onPointerDown={() => setSharedTarget(cardKey)}
+                      onClick={() => setSharedTarget(cardKey)}
                       className="m-2.5 ml-0 hidden w-11 shrink-0 items-center justify-center rounded-xl bg-secondary/70 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground md:flex"
                     >
                       <ChevronRightIcon className="size-5" />

@@ -1,7 +1,8 @@
-import { Link, createFileRoute, notFound } from "@tanstack/react-router";
+import { Link, createFileRoute, notFound, useRouterState } from "@tanstack/react-router";
 import { ScrollProgress } from "@blog/ui/motion/scroll-progress";
 import { Card, CardPanel } from "@blog/ui/ui/card";
 import { ArticleDetailView } from "../../components/content/ContentDetailViews";
+import { parseDetailTargetKey } from "../../lib/route-transition";
 import { buildHead } from "../../lib/seo";
 import { getArticleDetail, type ArticleDetailPayload } from "../../lib/server/data";
 
@@ -28,12 +29,15 @@ export const Route = createFileRoute("/articles/$slug")({
 
 function ArticleDetailPage() {
   const detail = Route.useLoaderData() as ArticleDetailPayload;
+  const transitionKey = useRouterState({
+    select: (state) => parseDetailTargetKey(state.location.pathname),
+  });
 
   return (
     <>
       <ScrollProgress className="top-0 z-40" />
       <div className="flex flex-col gap-4">
-        <ArticleDetailView detail={detail} />
+        <ArticleDetailView detail={detail} transitionKey={transitionKey} />
 
         {(detail.prev || detail.next) && (
           <nav aria-label="上一篇和下一篇文章" className="grid gap-4 sm:grid-cols-2">

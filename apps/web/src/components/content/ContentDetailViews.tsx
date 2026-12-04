@@ -10,6 +10,7 @@ import {
   BreadcrumbSeparator,
 } from "@blog/ui/ui/breadcrumb";
 import { Card, CardPanel } from "@blog/ui/ui/card";
+import { setSharedTarget, sharedTransitionProps } from "../../lib/route-transition";
 import { ProjectLinks } from "./ProjectLinks";
 
 export type ArticleDetailViewData = {
@@ -44,15 +45,17 @@ function formatDateZh(dateIso: string) {
 export function ArticleDetailView({
   detail,
   preview = false,
+  transitionKey,
 }: {
   detail: ArticleDetailViewData;
   preview?: boolean;
+  transitionKey?: string | null;
 }) {
   const hasToc = detail.toc.length > 0;
   const showCover = Boolean(detail.cover?.trim()) && !detail.cover.includes("placeholder");
 
   return (
-    <Card>
+    <Card {...sharedTransitionProps(transitionKey ?? null, "card")}>
       <CardPanel className="flex flex-col gap-6 p-5 sm:p-8">
         <Breadcrumb>
           <BreadcrumbList>
@@ -60,7 +63,11 @@ export function ArticleDetailView({
               {preview ? (
                 <span>首页</span>
               ) : (
-                <BreadcrumbLink render={<Link to="/" />}>首页</BreadcrumbLink>
+                <BreadcrumbLink
+                  render={<Link to="/" onClick={() => setSharedTarget(transitionKey ?? null)} />}
+                >
+                  首页
+                </BreadcrumbLink>
               )}
             </BreadcrumbItem>
             <BreadcrumbSeparator />
@@ -71,7 +78,10 @@ export function ArticleDetailView({
         </Breadcrumb>
 
         {showCover && (
-          <div className="overflow-hidden rounded-xl bg-muted/40">
+          <div
+            {...sharedTransitionProps(transitionKey ?? null, "cover")}
+            className="overflow-hidden rounded-xl bg-muted/40"
+          >
             <img
               src={detail.cover}
               alt={`${detail.title} 封面`}
@@ -145,16 +155,18 @@ export function ArticleDetailView({
 export function ProjectDetailView({
   detail,
   preview = false,
+  transitionKey,
 }: {
   detail: ProjectDetailViewData;
   preview?: boolean;
+  transitionKey?: string | null;
 }) {
   const showCover = Boolean(detail.cover?.trim()) && !detail.cover.includes("placeholder");
   const projectLinks =
     detail.links ?? buildProjectLinks({ githubUrl: detail.githubUrl, url: detail.url });
 
   return (
-    <Card>
+    <Card {...sharedTransitionProps(transitionKey ?? null, "card")}>
       <CardPanel className="flex flex-col gap-6 p-5 sm:p-8">
         <Breadcrumb>
           <BreadcrumbList>
@@ -162,7 +174,11 @@ export function ProjectDetailView({
               {preview ? (
                 <span>首页</span>
               ) : (
-                <BreadcrumbLink render={<Link to="/" />}>首页</BreadcrumbLink>
+                <BreadcrumbLink
+                  render={<Link to="/" onClick={() => setSharedTarget(transitionKey ?? null)} />}
+                >
+                  首页
+                </BreadcrumbLink>
               )}
             </BreadcrumbItem>
             <BreadcrumbSeparator />
@@ -173,7 +189,10 @@ export function ProjectDetailView({
         </Breadcrumb>
 
         {showCover && (
-          <div className="overflow-hidden rounded-xl bg-muted/40">
+          <div
+            {...sharedTransitionProps(transitionKey ?? null, "cover")}
+            className="overflow-hidden rounded-xl bg-muted/40"
+          >
             <img
               src={detail.cover}
               alt={`${detail.title || "项目"} 封面`}
