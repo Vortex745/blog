@@ -432,14 +432,20 @@ async function expectText(label, text) {
   }
 }
 
-// Records the page-transition marker and every WAAPI animation the router plays on the
-// ::view-transition-* pseudo-elements, so the checks can assert the real stack effect.
+// Records the page-transition marker, the main column's computed view-transition-name while the
+// marker is set, and every WAAPI animation the router plays on the ::view-transition-* pseudo-elements.
 async function installPageTransitionProbe(page) {
   await page.evaluate(() => {
-    const record = { seen: false, animations: [] };
+    const record = { seen: false, mainNameDuring: "", animations: [] };
     window.__siteCheckPageTransition = record;
+    const mainName = () => {
+      const main = document.querySelector('[data-slot="public-main"]');
+      return main ? getComputedStyle(main).viewTransitionName : "";
+    };
     new MutationObserver(() => {
-      if (document.documentElement.dataset.pageTransition !== undefined) record.seen = true;
+      if (document.documentElement.dataset.pageTransition === undefined) return;
+      record.seen = true;
+      record.mainNameDuring = mainName();
     }).observe(document.documentElement, {
       attributes: true,
       attributeFilter: ["data-page-transition"],
@@ -462,9 +468,11 @@ function readPageTransitionProbe(page) {
   return page.evaluate(() => {
     const record = window.__siteCheckPageTransition;
     const pick = (pseudo) => record.animations.find((entry) => entry.pseudo === pseudo) ?? null;
+    const main = document.querySelector('[data-slot="public-main"]');
     return {
       seen: record.seen,
-      mainName: document.querySelector('[data-slot="public-main"]')?.style.viewTransitionName ?? "",
+      mainNameDuring: record.mainNameDuring,
+      mainNameNow: main ? getComputedStyle(main).viewTransitionName : "",
       sidebarName: document.querySelector("aside")?.style.viewTransitionName ?? "",
       dockName: document.querySelector('[data-slot="public-dock"]')?.style.viewTransitionName ?? "",
       staleRouteWrapper: document.querySelectorAll("main [data-transition-dir]").length,
@@ -649,6 +657,25 @@ try {
   );
   await page.screenshot({ path: "screenshots/site-首页项目链接桌面.png" });
 
+  // 回归守卫：circle-blur 只裁剪 ::view-transition-new(root)。主列若仍带 view-transition-name
+  // 就会脱离 root 快照、不受圆形裁剪而提前变色（曾由 stack 提交引入）。
+  await page.evaluate(() => {
+    const record = { mainNameDuring: "", groups: [] };
+    window.__siteCheckThemeTransition = record;
+    const original = document.startViewTransition.bind(document);
+    document.startViewTransition = (arg) => {
+      const vt = original(arg);
+      void vt.ready.then(() => {
+        const main = document.querySelector('[data-slot="public-main"]');
+        record.mainNameDuring = main ? getComputedStyle(main).viewTransitionName : "";
+        record.groups = document
+          .getAnimations()
+          .map((a) => (a.effect && "pseudoElement" in a.effect ? a.effect.pseudoElement : null))
+          .filter(Boolean);
+      });
+      return vt;
+    };
+  });
   await page.click("#theme-toggle");
   await page.waitForFunction(
     () =>
@@ -656,6 +683,15 @@ try {
       !document.documentElement.dataset.beuiVt,
     { timeout: 3000 },
   );
+  const themeTransition = await page.evaluate(() => window.__siteCheckThemeTransition);
+  check(
+    "主题切换 circle-blur：主列不带 view-transition-name，整页随圆形扩散同步变色",
+    themeTransition.mainNameDuring === "none" &&
+      themeTransition.groups.includes("::view-transition-new(root)") &&
+      !themeTransition.groups.some((group) => group.includes("(page-transition)")),
+    `mainName=${themeTransition.mainNameDuring}, groups=${JSON.stringify(themeTransition.groups)}`,
+  );
+
   await page.mouse.move(10, 10);
   const homeProjectDesktopDark = await inspectHomeProjectCard(page, "PI 终端助手");
   check(
@@ -711,7 +747,8 @@ try {
   check(
     "页面切换 stack 过渡：首页 -> 归档只驱动主列，旧页缩小压暗、新页从下方落入",
     routeTransition.seen &&
-      routeTransition.mainName === "page-transition" &&
+      routeTransition.mainNameDuring === "page-transition" &&
+      routeTransition.mainNameNow === "none" &&
       routeTransition.sidebarName === "" &&
       routeTransition.dockName === "" &&
       routeTransition.staleRouteWrapper === 0 &&
@@ -721,7 +758,7 @@ try {
       /^translateY\(\d+(\.\d+)?px\)$/.test(routeTransition.fresh?.first?.transform ?? "") &&
       routeTransition.fresh?.last?.transform === "none" &&
       routeTransition.fresh?.duration === 500,
-    `seen=${routeTransition.seen}, main=${routeTransition.mainName}, sidebar=${routeTransition.sidebarName}, dock=${routeTransition.dockName}, stale=${routeTransition.staleRouteWrapper}, old=${JSON.stringify(routeTransition.old?.last)}, new=${JSON.stringify(routeTransition.fresh?.first)}`,
+    `seen=${routeTransition.seen}, during=${routeTransition.mainNameDuring}, now=${routeTransition.mainNameNow}, sidebar=${routeTransition.sidebarName}, dock=${routeTransition.dockName}, stale=${routeTransition.staleRouteWrapper}, old=${JSON.stringify(routeTransition.old?.last)}, new=${JSON.stringify(routeTransition.fresh?.first)}`,
   );
   await page.mouse.move(10, 10);
   await page.waitForFunction(

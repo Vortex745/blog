@@ -522,7 +522,15 @@
 /*
  * 路由切换（Animate UI `stack`）：只有右侧主列参与过渡，侧栏与底部 Dock 随新页立刻就位。
  * 关键帧由 router.tsx 用 WAAPI 打在下面这两个伪元素上，这里只负责拆掉浏览器默认的交叉淡入。
+ *
+ * 主列的名字只在路由过渡期间存在（router.tsx 在 startViewTransition 之前设好 data-page-transition，
+ * finished 之后删掉）。如果常驻，主题切换的 circle-blur 只裁剪 ::view-transition-new(root)，
+ * 主列会脱离 root 快照、不受圆形裁剪而提前变色。
  */
+:root[data-page-transition] [data-slot="public-main"] {
+  view-transition-name: page-transition;
+}
+
 :root[data-page-transition]::view-transition-old(root) {
   display: none;
 }

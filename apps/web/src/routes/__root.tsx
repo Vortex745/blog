@@ -364,7 +364,6 @@ function PublicDocument({
                 <main
                   data-slot="public-main"
                   className="order-1 min-w-0 overflow-x-clip lg:order-2"
-                  style={{ viewTransitionName: "page-transition" }}
                 >
                   {children}
                 </main>
