@@ -1,7 +1,3 @@
-// Shared upload helpers for the admin pages (articles / projects / gallery / about).
-// Extracted from four inline copies (T8); uploadImageWithProgress follows the
-// articles/projects/gallery wording ("网络错误，上传失败"), which about.astro now adopts too.
-
 export const IMAGE_ACCEPT_TYPES = [
   "image/jpeg",
   "image/png",
@@ -11,9 +7,7 @@ export const IMAGE_ACCEPT_TYPES = [
   "image/tiff",
 ] as const;
 
-/** Limit used by article covers and content images (32MB). */
 export const COVER_IMAGE_MAX_SIZE = 32 * 1024 * 1024;
-/** Limit used by the about-page avatar upload (5MB). */
 export const AVATAR_IMAGE_MAX_SIZE = 5 * 1024 * 1024;
 
 export type UploadedImage = {
@@ -25,11 +19,14 @@ export type ImageFileCheck =
   | { valid: true }
   | { valid: false; reason: "type" | "size"; sizeMb: string; maxSizeMb: string };
 
-/**
- * XHR upload with progress callbacks. `endpoint` is "/api/upload/cover" or
- * "/api/upload/content". Resolves with the `image` object from the server
- * response, rejects with the server-provided message on failure.
- */
+export function formatBytes(bytes?: number): string {
+  const size = bytes ?? 0;
+  if (size <= 0) return "0 B";
+  if (size < 1024) return `${size} B`;
+  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
+  return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 export function uploadImageWithProgress(
   endpoint: string,
   file: File,
@@ -64,10 +61,6 @@ export function uploadImageWithProgress(
   });
 }
 
-/**
- * Shared image-file validation. Returns a discriminated result so each page
- * can render its own (historically worded) error message via its status bar.
- */
 export function validateImageFile(
   file: File,
   maxSizeBytes: number = COVER_IMAGE_MAX_SIZE,
@@ -85,15 +78,22 @@ export function validateImageFile(
 
 export type ImageUrlCheck = { valid: true; type: string } | { valid: false; error: string };
 
-/**
- * Ask /api/validate-image-url whether a remote image URL is usable.
- * Shared verbatim by the articles page and the gallery page.
- */
 export async function validateImageUrl(url: string): Promise<ImageUrlCheck> {
-  const response = await fetch(`/api/validate-image-url?url=${encodeURIComponent(url)}`);
-  const result = await response.json();
-  if (!response.ok || !result.ok) {
-    return { valid: false, error: result.message || "图片链接验证失败" };
+  try {
+    const response = await fetch(`/api/validate-image-url?url=${encodeURIComponent(url)}`);
+    const result = (await response.json().catch(() => ({}))) as {
+      ok?: boolean;
+      message?: string;
+      image?: { type?: string };
+    };
+    if (!response.ok || !result.ok) {
+      return { valid: false, error: result.message || "图片链接验证失败" };
+    }
+    return { valid: true, type: result.image?.type || "图片" };
+  } catch (err) {
+    return {
+      valid: false,
+      error: err instanceof Error ? err.message : "网络错误，验证失败",
+    };
   }
-  return { valid: true, type: result.image?.type || "图片" };
 }

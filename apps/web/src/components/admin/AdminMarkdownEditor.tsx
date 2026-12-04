@@ -43,17 +43,8 @@ export type MarkdownToolbarAction =
   | "ol";
 
 export type MarkdownEditorMode = "edit" | "split" | "preview";
-
-export type MarkdownTableSize = {
-  rows: number;
-  cols: number;
-};
-
-export type TextEditResult = {
-  value: string;
-  selectionStart: number;
-  selectionEnd: number;
-};
+export type MarkdownTableSize = { rows: number; cols: number };
+export type TextEditResult = { value: string; selectionStart: number; selectionEnd: number };
 
 const ACTION_META: Record<
   MarkdownToolbarAction,
@@ -84,6 +75,40 @@ const MODE_OPTIONS: ReadonlyArray<{
   { value: "preview", label: "预览", icon: EyeIcon },
 ];
 
+type FormatAction = Exclude<MarkdownToolbarAction, "table" | "link">;
+type FormatSpec = {
+  before: string;
+  after: string;
+  lineStart?: boolean;
+  placeholder: string;
+};
+
+const INLINE_FORMAT_SPECS: Record<FormatAction, FormatSpec> = {
+  bold: { before: "**", after: "**", placeholder: "粗体文字" },
+  italic: { before: "*", after: "*", placeholder: "斜体文字" },
+  heading: { before: "### ", after: "\n", lineStart: true, placeholder: "标题" },
+  code: { before: "```\n", after: "\n```\n", lineStart: true, placeholder: "代码" },
+  quote: { before: "> ", after: "\n", lineStart: true, placeholder: "引用文字" },
+  ul: { before: "- ", after: "\n", lineStart: true, placeholder: "列表项" },
+  ol: { before: "1. ", after: "\n", lineStart: true, placeholder: "列表项" },
+};
+
+const BLOCK_FORMAT_SPECS: Record<FormatAction, Omit<FormatSpec, "placeholder">> = {
+  bold: { before: "**", after: "**" },
+  italic: { before: "*", after: "*" },
+  heading: { before: "## ", after: "", lineStart: true },
+  code: { before: "```\n", after: "\n```\n", lineStart: true },
+  quote: { before: "> ", after: "", lineStart: true },
+  ul: { before: "- ", after: "", lineStart: true },
+  ol: { before: "1. ", after: "", lineStart: true },
+};
+
+const SHORTCUT_ACTIONS: Record<string, MarkdownToolbarAction> = {
+  b: "bold",
+  i: "italic",
+  k: "link",
+};
+
 export function buildMarkdownTable(rows: number, cols: number): string {
   const safeRows = Math.max(1, Math.floor(rows));
   const safeCols = Math.max(1, Math.floor(cols));
@@ -97,44 +122,42 @@ export function buildMarkdownTable(rows: number, cols: number): string {
 }
 
 export function convertTsvToMarkdownTable(text: string): string | null {
-  const normalized = text.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
-  const nonEmptyLines = normalized.split("\n").filter((line) => line.trim().length > 0);
-  if (nonEmptyLines.length < 2) return null;
-  if (/^[ \t]/.test(nonEmptyLines[0])) return null;
+  const nonEmptyLines = text
+    .replace(/\r\n?/g, "\n")
+    .split("\n")
+    .filter((line) => line.trim().length > 0);
+  if (nonEmptyLines.length < 2 || /^[ \t]/.test(nonEmptyLines[0])) return null;
   if (nonEmptyLines.some((line) => !line.includes("\t"))) return null;
 
   const rows = nonEmptyLines.map((line) =>
     line.split("\t").map((cell) => cell.trim().replace(/\|/g, "\\|")),
   );
   const colCount = rows[0].length;
-  if (colCount < 2) return null;
-  if (rows.some((row) => row.length !== colCount)) return null;
+  if (colCount < 2 || rows.some((row) => row.length !== colCount)) return null;
 
   const header = `| ${rows[0].join(" | ")} |`;
   const divider = `| ${Array.from({ length: colCount }, () => "---").join(" | ")} |`;
-  const body = rows.slice(1).map((row) => `| ${row.join(" | ")} |`);
-  return [header, divider, ...body].join("\n");
+  return [header, divider, ...rows.slice(1).map((row) => `| ${row.join(" | ")} |`)].join("\n");
 }
 
 function blockSurroundingBreaks(text: string, start: number, end: number) {
-  const beforeText = text.slice(0, start);
-  const afterText = text.slice(end);
+  const before = text.slice(0, start);
+  const after = text.slice(end);
   const prefix =
-    start === 0 ? "" : beforeText.endsWith("\n\n") ? "" : beforeText.endsWith("\n") ? "\n" : "\n\n";
+    start === 0 ? "" : before.endsWith("\n\n") ? "" : before.endsWith("\n") ? "\n" : "\n\n";
   const suffix =
     end === text.length
       ? "\n"
-      : afterText.startsWith("\n\n")
+      : after.startsWith("\n\n")
         ? ""
-        : afterText.startsWith("\n")
+        : after.startsWith("\n")
           ? "\n"
           : "\n\n";
   return { prefix, suffix };
 }
 
 function linePrefixBreak(text: string, start: number): string {
-  if (start === 0 || text[start - 1] === "\n") return "";
-  return "\n";
+  return start === 0 || text[start - 1] === "\n" ? "" : "\n";
 }
 
 export function computeMarkdownToolbarEdit(
@@ -152,145 +175,45 @@ export function computeMarkdownToolbarEdit(
   if (action === "table") {
     const table = buildMarkdownTable(tableSize?.rows ?? 2, tableSize?.cols ?? 2);
     const { prefix, suffix } = blockSurroundingBreaks(text, safeStart, safeEnd);
-    const replacement = `${prefix}${table}${suffix}`;
     const firstCellStart = safeStart + prefix.length + 2;
-    const firstCellEnd = firstCellStart + "列 1".length;
     return {
-      value: text.slice(0, safeStart) + replacement + text.slice(safeEnd),
+      value: text.slice(0, safeStart) + prefix + table + suffix + text.slice(safeEnd),
       selectionStart: firstCellStart,
-      selectionEnd: firstCellEnd,
+      selectionEnd: firstCellStart + "列 1".length,
     };
   }
 
-  if (variant === "inline-placeholders") {
-    let replacement = selected;
-    let nextStart = safeStart;
-    let nextEnd = safeStart + selected.length;
-
-    switch (action) {
-      case "bold": {
-        const inner = selected || "粗体文字";
-        replacement = `**${inner}**`;
-        nextStart = safeStart + 2;
-        nextEnd = nextStart + inner.length;
-        break;
-      }
-      case "italic": {
-        const inner = selected || "斜体文字";
-        replacement = `*${inner}*`;
-        nextStart = safeStart + 1;
-        nextEnd = nextStart + inner.length;
-        break;
-      }
-      case "heading": {
-        const prefix = `${linePrefixBreak(text, safeStart)}### `;
-        const inner = selected || "标题";
-        replacement = `${prefix}${inner}\n`;
-        nextStart = safeStart + prefix.length;
-        nextEnd = nextStart + inner.length;
-        break;
-      }
-      case "code": {
-        const prefix = `${linePrefixBreak(text, safeStart)}\`\`\`\n`;
-        const inner = selected || "代码";
-        replacement = `${prefix}${inner}\n\`\`\`\n`;
-        nextStart = safeStart + prefix.length;
-        nextEnd = nextStart + inner.length;
-        break;
-      }
-      case "quote": {
-        const prefix = `${linePrefixBreak(text, safeStart)}> `;
-        const inner = selected || "引用文字";
-        replacement = `${prefix}${inner}\n`;
-        nextStart = safeStart + prefix.length;
-        nextEnd = nextStart + inner.length;
-        break;
-      }
-      case "link": {
-        const label = selected || "链接文字";
-        replacement = `[${label}](https://)`;
-        nextStart = safeStart + label.length + 3;
-        nextEnd = nextStart + "https://".length;
-        break;
-      }
-      case "ul": {
-        const prefix = `${linePrefixBreak(text, safeStart)}- `;
-        const inner = selected || "列表项";
-        replacement = `${prefix}${inner}\n`;
-        nextStart = safeStart + prefix.length;
-        nextEnd = nextStart + inner.length;
-        break;
-      }
-      case "ol": {
-        const prefix = `${linePrefixBreak(text, safeStart)}1. `;
-        const inner = selected || "列表项";
-        replacement = `${prefix}${inner}\n`;
-        nextStart = safeStart + prefix.length;
-        nextEnd = nextStart + inner.length;
-        break;
-      }
-    }
-
-    return {
-      value: text.slice(0, safeStart) + replacement + text.slice(safeEnd),
-      selectionStart: nextStart,
-      selectionEnd: nextEnd,
-    };
-  }
-
-  let before = "";
-  let after = "";
-  switch (action) {
-    case "bold":
-      before = "**";
-      after = "**";
-      break;
-    case "italic":
-      before = "*";
-      after = "*";
-      break;
-    case "heading":
-      before = `${linePrefixBreak(text, safeStart)}## `;
-      break;
-    case "code":
-      before = `${linePrefixBreak(text, safeStart)}\`\`\`\n`;
-      after = "\n```\n";
-      break;
-    case "link": {
-      const replacement = `[${selected}](url)`;
-      const nextValue = text.slice(0, safeStart) + replacement + text.slice(safeEnd);
-      if (selected.length > 0) {
-        const urlStart = safeStart + 1 + selected.length + 2;
-        return {
-          value: nextValue,
-          selectionStart: urlStart,
-          selectionEnd: urlStart + 3,
-        };
-      }
+  if (action === "link") {
+    if (variant === "inline-placeholders") {
+      const label = selected || "链接文字";
+      const urlStart = safeStart + label.length + 3;
       return {
-        value: nextValue,
-        selectionStart: safeStart + 1,
-        selectionEnd: safeStart + 1,
+        value: `${text.slice(0, safeStart)}[${label}](https://)${text.slice(safeEnd)}`,
+        selectionStart: urlStart,
+        selectionEnd: urlStart + "https://".length,
       };
     }
-    case "quote":
-      before = `${linePrefixBreak(text, safeStart)}> `;
-      break;
-    case "ul":
-      before = `${linePrefixBreak(text, safeStart)}- `;
-      break;
-    case "ol":
-      before = `${linePrefixBreak(text, safeStart)}1. `;
-      break;
+    const nextValue = `${text.slice(0, safeStart)}[${selected}](url)${text.slice(safeEnd)}`;
+    if (selected.length > 0) {
+      const urlStart = safeStart + selected.length + 3;
+      return { value: nextValue, selectionStart: urlStart, selectionEnd: urlStart + 3 };
+    }
+    return { value: nextValue, selectionStart: safeStart + 1, selectionEnd: safeStart + 1 };
   }
 
-  const replacement = `${before}${selected}${after}`;
-  const nextStart = safeStart + before.length;
-  const nextEnd = nextStart + selected.length;
+  const spec =
+    variant === "inline-placeholders" ? INLINE_FORMAT_SPECS[action] : BLOCK_FORMAT_SPECS[action];
+  const prefix = `${spec.lineStart ? linePrefixBreak(text, safeStart) : ""}${spec.before}`;
+  const inner =
+    variant === "inline-placeholders"
+      ? selected || INLINE_FORMAT_SPECS[action].placeholder
+      : selected;
+  const nextStart = safeStart + prefix.length;
+
   return {
-    value: text.slice(0, safeStart) + replacement + text.slice(safeEnd),
+    value: `${text.slice(0, safeStart)}${prefix}${inner}${spec.after}${text.slice(safeEnd)}`,
     selectionStart: nextStart,
-    selectionEnd: nextEnd,
+    selectionEnd: nextStart + inner.length,
   };
 }
 
@@ -312,13 +235,14 @@ export function computeIndentEdit(
   }
 
   const lineStart = safeStart === 0 ? 0 : text.lastIndexOf("\n", safeStart - 1) + 1;
-  const selectedBlock = text.slice(lineStart, safeEnd);
-  const lines = selectedBlock.split("\n");
+  const lines = text.slice(lineStart, safeEnd).split("\n");
 
   if (!outdent) {
-    const indented = lines.map((line) => `  ${line}`).join("\n");
     return {
-      value: text.slice(0, lineStart) + indented + text.slice(safeEnd),
+      value:
+        text.slice(0, lineStart) +
+        lines.map((line) => `  ${line}`).join("\n") +
+        text.slice(safeEnd),
       selectionStart: safeStart + 2,
       selectionEnd: safeEnd + lines.length * 2,
     };
@@ -327,23 +251,21 @@ export function computeIndentEdit(
   let firstLineRemoved = 0;
   let totalRemoved = 0;
   const outdentedLines = lines.map((line, index) => {
-    let removeCount = 0;
-    if (line.startsWith("  ")) {
-      removeCount = 2;
-    } else if (line.startsWith("\t") || line.startsWith(" ")) {
-      removeCount = 1;
-    }
+    const removeCount = line.startsWith("  ")
+      ? 2
+      : line.startsWith("\t") || line.startsWith(" ")
+        ? 1
+        : 0;
     if (index === 0) firstLineRemoved = removeCount;
     totalRemoved += removeCount;
     return line.slice(removeCount);
   });
 
   const nextStart = Math.max(lineStart, safeStart - firstLineRemoved);
-  const nextEnd = Math.max(nextStart, safeEnd - totalRemoved);
   return {
     value: text.slice(0, lineStart) + outdentedLines.join("\n") + text.slice(safeEnd),
     selectionStart: nextStart,
-    selectionEnd: nextEnd,
+    selectionEnd: Math.max(nextStart, safeEnd - totalRemoved),
   };
 }
 
@@ -355,10 +277,7 @@ function commitTextareaEdit(
 ) {
   onCommit(result.value, {
     previousSelection,
-    nextSelection: {
-      start: result.selectionStart,
-      end: result.selectionEnd,
-    },
+    nextSelection: { start: result.selectionStart, end: result.selectionEnd },
   });
   requestAnimationFrame(() => {
     if (!textarea.isConnected || textarea.readOnly) return;
@@ -377,8 +296,12 @@ export function applyMarkdownToolbarAction(
   if (!textarea || textarea.readOnly) return;
   const start = textarea.selectionStart ?? textarea.value.length;
   const end = textarea.selectionEnd ?? textarea.value.length;
-  const result = computeMarkdownToolbarEdit(textarea.value, start, end, action, variant, tableSize);
-  commitTextareaEdit(textarea, result, onCommit, { start, end });
+  commitTextareaEdit(
+    textarea,
+    computeMarkdownToolbarEdit(textarea.value, start, end, action, variant, tableSize),
+    onCommit,
+    { start, end },
+  );
 }
 
 type AdminMarkdownToolbarProps = {
@@ -406,12 +329,12 @@ export function AdminMarkdownToolbar({
   const [tableHover, setTableHover] = useState<MarkdownTableSize>({ rows: 3, cols: 3 });
   const pickedTableRef = useRef(false);
   const isPreview = mode === "preview";
+  const disabledClass =
+    "aria-disabled:cursor-not-allowed aria-disabled:opacity-45 aria-disabled:hover:bg-transparent aria-disabled:active:scale-100";
 
   function handleTableCellPick(totalRows: number, totalCols: number) {
-    const safeRows = Math.max(2, totalRows);
-    const safeCols = Math.max(1, totalCols);
     pickedTableRef.current = true;
-    onAction("table", { rows: safeRows - 1, cols: safeCols });
+    onAction("table", { rows: Math.max(2, totalRows) - 1, cols: Math.max(1, totalCols) });
     setTablePickerOpen(false);
   }
 
@@ -443,7 +366,7 @@ export function AdminMarkdownToolbar({
                               data-action="table"
                               aria-label={label}
                               disabled={isPreview}
-                              className="aria-disabled:cursor-not-allowed aria-disabled:opacity-45 aria-disabled:hover:bg-transparent aria-disabled:active:scale-100"
+                              className={disabledClass}
                               onMouseDown={(event) => event.preventDefault()}
                               render={<Button type="button" variant="ghost" size="icon-xs" />}
                             >
@@ -460,11 +383,9 @@ export function AdminMarkdownToolbar({
                     align="start"
                     sideOffset={6}
                     finalFocus={() => {
-                      if (pickedTableRef.current) {
-                        pickedTableRef.current = false;
-                        return false;
-                      }
-                      return true;
+                      if (!pickedTableRef.current) return true;
+                      pickedTableRef.current = false;
+                      return false;
                     }}
                     className="w-auto rounded-xl p-2.5"
                   >
@@ -472,40 +393,34 @@ export function AdminMarkdownToolbar({
                       {tableHover.rows} × {tableHover.cols} 表格
                     </div>
                     <div className="grid grid-cols-5 gap-1">
-                      {TABLE_PICKER_COLS.map((col) => {
-                        const highlighted = col <= tableHover.cols;
-                        return (
-                          <div
-                            key={`header-${col}`}
-                            aria-hidden="true"
+                      {TABLE_PICKER_COLS.map((col) => (
+                        <div
+                          key={`header-${col}`}
+                          aria-hidden="true"
+                          className={
+                            col <= tableHover.cols
+                              ? "size-5 rounded-xs border border-foreground/70 bg-foreground/20 transition-colors"
+                              : "size-5 rounded-xs border border-border bg-muted/40 transition-colors"
+                          }
+                        />
+                      ))}
+                      {TABLE_PICKER_BODY_ROWS.flatMap((row) =>
+                        TABLE_PICKER_COLS.map((col) => (
+                          <button
+                            key={`${row}-${col}`}
+                            type="button"
+                            aria-label={`插入 ${row} × ${col} 表格`}
+                            onMouseDown={(event) => event.preventDefault()}
+                            onMouseEnter={() => setTableHover({ rows: row, cols: col })}
+                            onFocus={() => setTableHover({ rows: row, cols: col })}
+                            onClick={() => handleTableCellPick(row, col)}
                             className={
-                              highlighted
-                                ? "size-5 rounded-xs border border-foreground/70 bg-foreground/20 transition-colors"
-                                : "size-5 rounded-xs border border-border bg-muted/40 transition-colors"
+                              row <= tableHover.rows && col <= tableHover.cols
+                                ? "size-5 cursor-pointer rounded-xs border border-foreground/45 bg-accent transition-colors"
+                                : "size-5 cursor-pointer rounded-xs border border-border bg-background transition-colors hover:border-foreground/40"
                             }
                           />
-                        );
-                      })}
-                      {TABLE_PICKER_BODY_ROWS.flatMap((row) =>
-                        TABLE_PICKER_COLS.map((col) => {
-                          const highlighted = row <= tableHover.rows && col <= tableHover.cols;
-                          return (
-                            <button
-                              key={`${row}-${col}`}
-                              type="button"
-                              aria-label={`插入 ${row} × ${col} 表格`}
-                              onMouseDown={(event) => event.preventDefault()}
-                              onMouseEnter={() => setTableHover({ rows: row, cols: col })}
-                              onFocus={() => setTableHover({ rows: row, cols: col })}
-                              onClick={() => handleTableCellPick(row, col)}
-                              className={
-                                highlighted
-                                  ? "size-5 cursor-pointer rounded-xs border border-foreground/45 bg-accent transition-colors"
-                                  : "size-5 cursor-pointer rounded-xs border border-border bg-background transition-colors hover:border-foreground/40"
-                              }
-                            />
-                          );
-                        }),
+                        )),
                       )}
                     </div>
                   </PopoverPopup>
@@ -521,7 +436,7 @@ export function AdminMarkdownToolbar({
                       data-action={action}
                       aria-label={label}
                       disabled={isPreview}
-                      className="aria-disabled:cursor-not-allowed aria-disabled:opacity-45 aria-disabled:hover:bg-transparent aria-disabled:active:scale-100"
+                      className={disabledClass}
                       onMouseDown={(event) => event.preventDefault()}
                       onClick={() => onAction(action)}
                       render={<Button type="button" variant="ghost" size="icon-xs" />}
@@ -586,9 +501,7 @@ export function AdminMarkdownToolbar({
                     aria-pressed={active}
                     className={option.className}
                     onClick={() => {
-                      if (option.value === "preview") {
-                        setTablePickerOpen(false);
-                      }
+                      if (option.value === "preview") setTablePickerOpen(false);
                       onModeChange(option.value);
                     }}
                     render={
@@ -612,9 +525,8 @@ type AdminMarkdownEditorProps = {
   id: string;
   name: string;
   value: string;
-  onValueChange?: (next: string) => void;
-  onChange?: ChangeEventHandler<HTMLTextAreaElement>;
-  onDiscreteChange?: DiscreteTextCommit;
+  onChange: ChangeEventHandler<HTMLTextAreaElement>;
+  onDiscreteChange: DiscreteTextCommit;
   onKeyDown?: KeyboardEventHandler<HTMLTextAreaElement>;
   textareaRef: React.RefObject<HTMLTextAreaElement | null>;
   mode?: MarkdownEditorMode;
@@ -622,17 +534,18 @@ type AdminMarkdownEditorProps = {
   rows?: number;
   placeholder?: string;
   required?: boolean;
-  minHeightClassName?: string;
   editorMinHeight?: string;
   editorMaxHeight?: string;
   onPaste?: ClipboardEventHandler<HTMLTextAreaElement>;
 };
 
+const TEXTAREA_BASE_CLASS =
+  "w-full rounded-lg border border-input bg-background px-3 py-2 font-mono text-sm leading-relaxed text-foreground outline-none transition-colors placeholder:text-muted-foreground/72 focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/24 dark:bg-input/32";
+
 export function AdminMarkdownEditor({
   id,
   name,
   value,
-  onValueChange,
   onChange,
   onDiscreteChange,
   onKeyDown,
@@ -642,15 +555,10 @@ export function AdminMarkdownEditor({
   rows = 10,
   placeholder,
   required,
-  minHeightClassName = "min-h-48",
-  editorMinHeight,
-  editorMaxHeight,
+  editorMinHeight = "12rem",
+  editorMaxHeight = "22rem",
   onPaste,
 }: AdminMarkdownEditorProps) {
-  const commitDiscrete: DiscreteTextCommit = onDiscreteChange ?? ((next) => onValueChange?.(next));
-  const handleTextareaChange: ChangeEventHandler<HTMLTextAreaElement> =
-    onChange ?? ((event) => onValueChange?.(event.target.value));
-
   const previewHtml = useMemo(() => {
     if (mode === "edit") return "";
     return renderMarkdownDocument(value, {
@@ -659,72 +567,73 @@ export function AdminMarkdownEditor({
   }, [mode, value]);
 
   const editorStyle = {
-    "--markdown-editor-min-h": editorMinHeight ?? "12rem",
-    "--markdown-editor-max-h": editorMaxHeight ?? "22rem",
+    "--markdown-editor-min-h": editorMinHeight,
+    "--markdown-editor-max-h": editorMaxHeight,
   } as CSSProperties;
-
-  const heightClass = editorMinHeight ? "min-h-(--markdown-editor-min-h)" : minHeightClassName;
 
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     onKeyDown?.(event);
-    if (event.defaultPrevented) return;
-    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (event.defaultPrevented || event.nativeEvent.isComposing || event.keyCode === 229) return;
     const textarea = event.currentTarget;
+    const liveValue = textarea.value;
+    const start = textarea.selectionStart ?? liveValue.length;
+    const end = textarea.selectionEnd ?? liveValue.length;
 
     if (event.key === "Tab") {
       event.preventDefault();
-      const start = textarea.selectionStart ?? value.length;
-      const end = textarea.selectionEnd ?? value.length;
-      const result = computeIndentEdit(value, start, end, event.shiftKey);
-      commitTextareaEdit(textarea, result, commitDiscrete, { start, end });
+      commitTextareaEdit(
+        textarea,
+        computeIndentEdit(liveValue, start, end, event.shiftKey),
+        onDiscreteChange,
+        {
+          start,
+          end,
+        },
+      );
       return;
     }
 
     if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey) {
-      const key = event.key.toLowerCase();
-      let action: MarkdownToolbarAction | null = null;
-      if (key === "b") action = "bold";
-      else if (key === "i") action = "italic";
-      else if (key === "k") action = "link";
-
+      const action = SHORTCUT_ACTIONS[event.key.toLowerCase()];
       if (action) {
         event.preventDefault();
-        const start = textarea.selectionStart ?? value.length;
-        const end = textarea.selectionEnd ?? value.length;
-        const result = computeMarkdownToolbarEdit(value, start, end, action, toolbarVariant);
-        commitTextareaEdit(textarea, result, commitDiscrete, { start, end });
+        commitTextareaEdit(
+          textarea,
+          computeMarkdownToolbarEdit(liveValue, start, end, action, toolbarVariant),
+          onDiscreteChange,
+          { start, end },
+        );
       }
     }
   }
 
   function handlePaste(event: ClipboardEvent<HTMLTextAreaElement>) {
     const items = event.clipboardData?.items;
-    const hasImage = items
-      ? Array.from(items).some((item) => item.type.startsWith("image/"))
-      : false;
-    if (hasImage) {
+    if (items && Array.from(items).some((item) => item.type.startsWith("image/"))) {
       onPaste?.(event);
       return;
     }
 
-    const plainText = event.clipboardData?.getData("text/plain") ?? "";
-    const markdownTable = convertTsvToMarkdownTable(plainText);
+    const markdownTable = convertTsvToMarkdownTable(
+      event.clipboardData?.getData("text/plain") ?? "",
+    );
     if (markdownTable) {
       event.preventDefault();
       const textarea = event.currentTarget;
-      const start = textarea.selectionStart ?? value.length;
-      const end = textarea.selectionEnd ?? value.length;
-      const { prefix, suffix } = blockSurroundingBreaks(value, start, end);
+      const liveValue = textarea.value;
+      const start = textarea.selectionStart ?? liveValue.length;
+      const end = textarea.selectionEnd ?? liveValue.length;
+      const { prefix, suffix } = blockSurroundingBreaks(liveValue, start, end);
       const insertion = `${prefix}${markdownTable}${suffix}`;
       const caret = start + insertion.length;
       commitTextareaEdit(
         textarea,
         {
-          value: value.slice(0, start) + insertion + value.slice(end),
+          value: liveValue.slice(0, start) + insertion + liveValue.slice(end),
           selectionStart: caret,
           selectionEnd: caret,
         },
-        commitDiscrete,
+        onDiscreteChange,
         { start, end },
       );
       return;
@@ -733,71 +642,47 @@ export function AdminMarkdownEditor({
     onPaste?.(event);
   }
 
-  const textareaBaseClass =
-    "w-full rounded-lg border border-input bg-background px-3 py-2 font-mono text-sm leading-relaxed text-foreground outline-none transition-colors placeholder:text-muted-foreground/72 focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/24 dark:bg-input/32";
-
-  if (mode === "preview") {
-    return (
-      <div style={editorStyle} className="w-full">
-        <textarea
-          ref={textareaRef}
-          id={id}
-          name={name}
-          value={value}
-          readOnly
-          tabIndex={-1}
-          aria-hidden="true"
-          className="sr-only"
-        />
-        <div
-          data-markdown-preview
-          className={`${heightClass} max-h-(--markdown-editor-max-h) w-full overflow-auto rounded-lg border border-input bg-background p-3 prose prose-coss prose-sm max-w-none`}
-          dangerouslySetInnerHTML={{ __html: previewHtml }}
-        />
-      </div>
-    );
-  }
-
-  if (mode === "split") {
-    return (
-      <div style={editorStyle} className="grid w-full min-w-0 grid-cols-1 gap-2.5 md:grid-cols-2">
-        <textarea
-          ref={textareaRef}
-          id={id}
-          name={name}
-          rows={rows}
-          placeholder={placeholder}
-          required={required}
-          value={value}
-          onChange={handleTextareaChange}
-          onKeyDown={handleKeyDown}
-          onPaste={handlePaste}
-          className={`${textareaBaseClass} ${heightClass} min-w-0 max-h-(--markdown-editor-max-h) resize-none overflow-auto md:h-(--markdown-editor-max-h)`}
-        />
-        <div
-          data-markdown-preview
-          className={`${heightClass} min-w-0 max-h-(--markdown-editor-max-h) w-full overflow-auto rounded-lg border border-input bg-background p-3 prose prose-coss prose-sm max-w-none md:h-(--markdown-editor-max-h)`}
-          dangerouslySetInnerHTML={{ __html: previewHtml }}
-        />
-      </div>
-    );
-  }
+  const isPreview = mode === "preview";
+  const isSplit = mode === "split";
 
   return (
-    <div style={editorStyle} className="w-full">
+    <div
+      style={editorStyle}
+      className={
+        isSplit ? "grid w-full min-w-0 grid-cols-1 gap-2.5 md:grid-cols-2" : "w-full min-w-0"
+      }
+    >
       <textarea
         ref={textareaRef}
         id={id}
         name={name}
-        rows={rows}
-        placeholder={placeholder}
-        required={required}
         value={value}
-        onChange={handleTextareaChange}
-        onKeyDown={handleKeyDown}
-        onPaste={handlePaste}
-        className={`${textareaBaseClass} ${heightClass} max-h-(--markdown-editor-max-h) resize-y`}
+        readOnly={isPreview}
+        tabIndex={isPreview ? -1 : undefined}
+        aria-hidden={isPreview || undefined}
+        rows={isPreview ? undefined : rows}
+        placeholder={isPreview ? undefined : placeholder}
+        required={isPreview ? undefined : required}
+        onChange={isPreview ? undefined : onChange}
+        onKeyDown={isPreview ? undefined : handleKeyDown}
+        onPaste={isPreview ? undefined : handlePaste}
+        className={
+          isPreview
+            ? "sr-only"
+            : isSplit
+              ? `${TEXTAREA_BASE_CLASS} min-h-(--markdown-editor-min-h) min-w-0 max-h-(--markdown-editor-max-h) resize-none overflow-auto md:h-(--markdown-editor-max-h)`
+              : `${TEXTAREA_BASE_CLASS} min-h-(--markdown-editor-min-h) max-h-(--markdown-editor-max-h) resize-y`
+        }
       />
+      {mode !== "edit" && (
+        <div
+          data-markdown-preview
+          className={`min-h-(--markdown-editor-min-h) max-h-(--markdown-editor-max-h) w-full min-w-0 overflow-auto rounded-lg border border-input bg-background p-3 prose prose-coss prose-sm max-w-none [overflow-wrap:anywhere] [&_pre]:[overflow-wrap:normal] [&_.markdown-table-wrap]:[overflow-wrap:normal] ${
+            isSplit ? "md:h-(--markdown-editor-max-h)" : ""
+          }`}
+          dangerouslySetInnerHTML={{ __html: previewHtml }}
+        />
+      )}
     </div>
   );
 }

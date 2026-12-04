@@ -64,10 +64,11 @@ export async function POST(input: RouteHandlerInput): Promise<Response> {
   const runtime = createOpenAiCompatibleRuntime({ baseUrl, apiKey, model }, "admin-llm");
 
   try {
+    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(120_000)]);
     const message = await runtime.models.complete(
       runtime.model,
       { messages: toPiSimpleMessages(messages.data) },
-      { temperature, maxTokens },
+      { temperature, maxTokens, signal },
     );
 
     const content = piResponseText(message);

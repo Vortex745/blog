@@ -1,7 +1,7 @@
 import { Link, Outlet, createFileRoute, redirect, useRouterState } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import { getRequestHeader } from "@tanstack/react-start/server";
-import { getAuth } from "@blog/core";
+import { getAdminSession } from "@blog/core";
 import { AdminConfirmDialogHost, confirmDialog } from "@blog/ui";
 import {
   AnimatedSidebar,
@@ -36,11 +36,8 @@ import {
 import { useEffect } from "react";
 
 export const adminSessionCheck = createServerFn({ method: "GET" }).handler(async () => {
-  // 服务端守卫：无会话直接重定向登录页。
   const cookieHeader = getRequestHeader("cookie") ?? "";
-  const session = await getAuth().api.getSession({
-    headers: new Headers({ cookie: cookieHeader }),
-  });
+  const session = await getAdminSession(new Headers({ cookie: cookieHeader }));
   return Boolean(session);
 });
 
@@ -148,7 +145,13 @@ function AdminLayout() {
     window.fetch = function (...args: Parameters<typeof fetch>) {
       return originalFetch.apply(this, args).then((response) => {
         if (response.status === 401) {
-          const url = args[0] ? args[0].toString() : "";
+          const input = args[0];
+          const url =
+            typeof input === "string"
+              ? input
+              : input instanceof Request
+                ? input.url
+                : String(input ?? "");
           if (!url.includes("/api/auth/")) {
             clearAdminAuth();
             redirectToLogin("unauthorized");

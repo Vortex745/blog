@@ -14,6 +14,8 @@ export type SlidingWindowRateLimiterOptions = {
   windowMs: number;
   /** Maximum number of allowed checks per key within the window. */
   max: number;
+  /** Upper bound on distinct tracked keys to prevent unbounded memory growth. */
+  maxKeys?: number;
 };
 
 export type RateLimitResult = {
@@ -33,17 +35,17 @@ export function getClientKeyFromRequest(request: Request): string {
 
 export class SlidingWindowRateLimiter {
   private readonly windowMs: number;
-  /** Maximum number of allowed checks per key within the window. */
   readonly max: number;
+  private readonly maxKeys: number;
   private readonly buckets = new Map<string, number[]>();
   private lastSweptAt = 0;
 
   constructor(options: SlidingWindowRateLimiterOptions) {
     this.windowMs = options.windowMs;
     this.max = options.max;
+    this.maxKeys = options.maxKeys ?? 10_000;
   }
 
-  /** Record one attempt for `key` and decide whether it is allowed. */
   check(key: string, now: number = Date.now()): RateLimitResult {
     const fresh = (this.buckets.get(key) ?? []).filter(
       (timestamp) => now - timestamp < this.windowMs,
@@ -54,19 +56,25 @@ export class SlidingWindowRateLimiter {
       const oldest = fresh[0];
       const retryAfterMs = oldest + this.windowMs - now;
       const retryAfterSeconds = Math.max(1, Math.ceil(retryAfterMs / 1000));
-      // Bound memory under retry storms: keep only the newest entries, the
-      // key stays blocked either way while attempts keep arriving.
       fresh.splice(0, fresh.length - this.max);
       this.buckets.set(key, fresh);
+      this.sweepExpiredBuckets(now, false);
       return { allowed: false, retryAfterSeconds };
     }
 
     this.buckets.set(key, fresh);
-    this.sweepExpiredBuckets(now);
+    this.sweepExpiredBuckets(now, false);
+    if (this.buckets.size > this.maxKeys) {
+      this.sweepExpiredBuckets(now, true);
+      while (this.buckets.size > this.maxKeys) {
+        const oldestKey = this.buckets.keys().next().value;
+        if (oldestKey === undefined || oldestKey === key) break;
+        this.buckets.delete(oldestKey);
+      }
+    }
     return { allowed: true, retryAfterSeconds: 0 };
   }
 
-  /** Drop recorded attempts: one key, or every key when omitted. */
   reset(key?: string): void {
     if (key === undefined) {
       this.buckets.clear();
@@ -75,19 +83,17 @@ export class SlidingWindowRateLimiter {
     }
   }
 
-  /** Attempts currently recorded for `key` inside the window, without recording a new one. */
   count(key: string, now: number = Date.now()): number {
     return (this.buckets.get(key) ?? []).filter((timestamp) => now - timestamp < this.windowMs)
       .length;
   }
 
-  /** Number of keys currently tracked (diagnostics). */
   get size(): number {
     return this.buckets.size;
   }
 
-  private sweepExpiredBuckets(now: number): void {
-    if (now - this.lastSweptAt < this.windowMs) return;
+  private sweepExpiredBuckets(now: number, force: boolean): void {
+    if (!force && now - this.lastSweptAt < this.windowMs) return;
     this.lastSweptAt = now;
 
     for (const [key, timestamps] of this.buckets) {

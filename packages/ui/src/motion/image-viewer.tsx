@@ -16,6 +16,7 @@ import {
   useCallback,
   useContext,
   useId,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -43,21 +44,13 @@ export const imageViewerMessages = {
 export type ImageViewerMessages = typeof imageViewerMessages;
 
 export interface LightboxImage {
-  /** Unique key used as the open value. */
   id: string;
-  /** Image URL for thumbnail and lightbox view. */
   src: string;
-  /** Accessible alt text and fallback caption. */
   alt: string;
-  /** Optional intrinsic width; defaults to 4:3 until image loads naturalWidth. */
   width?: number;
-  /** Optional intrinsic height; defaults to 4:3 until image loads naturalHeight. */
   height?: number;
-  /** Optional caption shown under the open image. */
   caption?: string;
 }
-
-export type ImageViewerImage = LightboxImage;
 
 export interface ImageViewerProps {
   images: LightboxImage[];
@@ -65,32 +58,17 @@ export interface ImageViewerProps {
   defaultValue?: string | null;
   onValueChange?: (id: string | null) => void;
   label?: string;
-  className?: string;
-  thumbnailClassName?: string;
   renderCaption?: (image: LightboxImage) => ReactNode;
   children?: ReactNode;
   labels?: Partial<ImageViewerMessages>;
 }
 
-export type MorphingLightboxProps = ImageViewerProps;
-
 type ImageDimensions = { width: number; height: number };
-
-const DEFAULT_IMAGE_DIMENSIONS: ImageDimensions = { width: 1200, height: 900 };
-
 type ImageSwap = { direction: -1 | 1; reduce: boolean };
 
-const IMAGE_SLIDE_TRANSITION = {
-  type: "tween",
-  duration: 0.28,
-  ease: EASE_DRAWER,
-} as const;
-
-const IMAGE_MORPH_TRANSITION = {
-  type: "tween",
-  duration: 0.3,
-  ease: EASE_DRAWER,
-} as const;
+const DEFAULT_IMAGE_DIMENSIONS: ImageDimensions = { width: 1200, height: 900 };
+const IMAGE_SLIDE_TRANSITION = { type: "tween", duration: 0.28, ease: EASE_DRAWER } as const;
+const IMAGE_MORPH_TRANSITION = { type: "tween", duration: 0.3, ease: EASE_DRAWER } as const;
 
 const imageSwapVariants: Variants = {
   enter: ({ direction, reduce }: ImageSwap) => ({
@@ -112,37 +90,25 @@ const imageSwapVariants: Variants = {
 const controlClass =
   "inline-flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-full bg-white/10 text-white transition-colors hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white disabled:cursor-not-allowed disabled:opacity-30";
 
-const FOCUSABLE_SELECTOR = [
-  "a[href]",
-  "button:not([disabled])",
-  "input:not([disabled]):not([type='hidden'])",
-  "select:not([disabled])",
-  "textarea:not([disabled])",
-  "[tabindex]:not([tabindex='-1'])",
-].join(", ");
+const FOCUSABLE_SELECTOR =
+  "a[href], button:not([disabled]), input:not([disabled]):not([type='hidden']), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex='-1'])";
 
 const inertOwners = new Map<HTMLElement, { count: number; previous: boolean }>();
 let scrollLockOwners = 0;
 let restoreScrollLock: (() => void) | null = null;
 
-function applyScrollLock(): () => void {
-  const root = document.documentElement;
-  const body = document.body;
-  const previous = {
-    rootOverflow: root.style.overflow,
-    bodyOverflow: body.style.overflow,
-  };
-  root.style.overflow = "hidden";
-  body.style.overflow = "hidden";
-  return () => {
-    root.style.overflow = previous.rootOverflow;
-    body.style.overflow = previous.bodyOverflow;
-  };
-}
-
 function lockDocumentScroll(): () => void {
   if (scrollLockOwners++ === 0) {
-    restoreScrollLock = applyScrollLock();
+    const root = document.documentElement;
+    const body = document.body;
+    const prevRoot = root.style.overflow;
+    const prevBody = body.style.overflow;
+    root.style.overflow = "hidden";
+    body.style.overflow = "hidden";
+    restoreScrollLock = () => {
+      root.style.overflow = prevRoot;
+      body.style.overflow = prevBody;
+    };
   }
   let released = false;
   return () => {
@@ -162,8 +128,7 @@ function getFocusableElements(container: HTMLElement): HTMLElement[] {
 }
 
 function focusFirstIn(container: HTMLElement): void {
-  const first = getFocusableElements(container)[0] ?? container;
-  first.focus({ preventScroll: true });
+  (getFocusableElements(container)[0] ?? container).focus({ preventScroll: true });
 }
 
 function cycleTab(event: KeyboardEvent, container: HTMLElement | null): void {
@@ -200,20 +165,8 @@ function useIsMounted(): boolean {
 
 function formatMessage(template: string, values?: Record<string, string | number>): string {
   if (!values) return template;
-  return template.replace(/\{(\w+)\}/g, (match, key: string) => {
-    const value = values[key];
-    return value === undefined ? match : String(value);
-  });
-}
-
-function hasPositiveDimensions(image: LightboxImage): boolean {
-  return (
-    typeof image.width === "number" &&
-    typeof image.height === "number" &&
-    Number.isFinite(image.width) &&
-    Number.isFinite(image.height) &&
-    image.width > 0 &&
-    image.height > 0
+  return template.replace(/\{(\w+)\}/g, (match, key: string) =>
+    values[key] === undefined ? match : String(values[key]),
   );
 }
 
@@ -221,14 +174,45 @@ function resolveDimensions(
   image: LightboxImage,
   naturalSizes: Record<string, ImageDimensions>,
 ): ImageDimensions {
-  if (hasPositiveDimensions(image)) {
-    return { width: image.width!, height: image.height! };
+  if (
+    typeof image.width === "number" &&
+    typeof image.height === "number" &&
+    Number.isFinite(image.width) &&
+    Number.isFinite(image.height) &&
+    image.width > 0 &&
+    image.height > 0
+  ) {
+    return { width: image.width, height: image.height };
   }
   return naturalSizes[image.id] ?? DEFAULT_IMAGE_DIMENSIONS;
 }
 
+function useNaturalSizeRef(
+  imageId: string,
+  reportImageSize: (id: string, width: number, height: number) => void,
+) {
+  return useCallback(
+    (node: HTMLImageElement | null) => {
+      if (node?.complete && node.naturalWidth > 0 && node.naturalHeight > 0) {
+        reportImageSize(imageId, node.naturalWidth, node.naturalHeight);
+      }
+    },
+    [imageId, reportImageSize],
+  );
+}
+
+function fadeMotion(reduce: boolean, duration = 0.2) {
+  return {
+    initial: { opacity: 0 },
+    animate: { opacity: 1 },
+    exit: { opacity: 0 },
+    transition: { duration: reduce ? 0.12 : duration, ease: EASE_OUT },
+  } as const;
+}
+
 type ViewerContextValue = {
   images: LightboxImage[];
+  imageById: Map<string, LightboxImage>;
   value: string | null;
   image: LightboxImage | undefined;
   index: number;
@@ -251,55 +235,39 @@ function useViewerContext(part: string): ViewerContextValue {
   return ctx;
 }
 
-export function useImageViewer() {
-  const { images, value, image, index, select, move } = useViewerContext("useImageViewer");
-  return {
-    images,
-    value,
-    image,
-    index,
-    hasPrevious: index > 0,
-    hasNext: index >= 0 && index < images.length - 1,
-    select,
-    close: () => select(null),
-    previous: () => move(-1),
-    next: () => move(1),
-  };
-}
-
-/**
- * Composable thumbnail-morphing image viewer adapted from beui.dev/components/motion/image-viewer
- * (React 19 ref cleanup + useSyncExternalStore, zero useEffect, adaptive natural dimensions).
- */
 export function ImageViewer({
   images,
   value: controlledValue,
   defaultValue = null,
   onValueChange,
   label: labelProp,
-  className,
-  thumbnailClassName,
   renderCaption,
   children,
   labels,
 }: ImageViewerProps) {
   const [internalValue, setInternalValue] = useState(defaultValue);
   const [naturalSizes, setNaturalSizes] = useState<Record<string, ImageDimensions>>({});
-  const value = controlledValue === undefined ? internalValue : controlledValue;
+  const isControlled = controlledValue !== undefined;
+  const value = isControlled ? controlledValue : internalValue;
   const index = images.findIndex((item) => item.id === value);
   const image = images[index];
   const groupId = useId();
   const reduce = useReducedMotion() ?? false;
 
-  if (new Set(images.map((item) => item.id)).size !== images.length) {
-    throw new Error("ImageViewer requires unique image ids.");
-  }
+  const imageById = useMemo(() => {
+    const map = new Map<string, LightboxImage>();
+    for (const item of images) {
+      if (map.has(item.id)) {
+        throw new Error("ImageViewer requires unique image ids.");
+      }
+      map.set(item.id, item);
+    }
+    return map;
+  }, [images]);
 
   const t = useCallback(
-    (key: keyof ImageViewerMessages, values?: Record<string, string | number>) => {
-      const template = labels?.[key] ?? imageViewerMessages[key];
-      return formatMessage(template, values);
-    },
+    (key: keyof ImageViewerMessages, values?: Record<string, string | number>) =>
+      formatMessage(labels?.[key] ?? imageViewerMessages[key], values),
     [labels],
   );
 
@@ -307,13 +275,13 @@ export function ImageViewer({
 
   const select = useCallback(
     (id: string | null) => {
-      if (controlledValue === undefined) setInternalValue(id);
+      if (!isControlled) setInternalValue(id);
       onValueChange?.(id);
     },
-    [controlledValue, onValueChange],
+    [isControlled, onValueChange],
   );
 
-  if (controlledValue === undefined && internalValue !== null && index < 0) {
+  if (!isControlled && internalValue !== null && index < 0) {
     setInternalValue(null);
   }
 
@@ -326,59 +294,55 @@ export function ImageViewer({
   );
 
   const reportImageSize = useCallback((id: string, width: number, height: number) => {
-    if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
-      return;
-    }
+    if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return;
     setNaturalSizes((prev) => {
       const existing = prev[id];
-      if (existing && existing.width === width && existing.height === height) {
-        return prev;
-      }
+      if (existing && existing.width === width && existing.height === height) return prev;
       return { ...prev, [id]: { width, height } };
     });
   }, []);
 
+  const contextValue = useMemo<ViewerContextValue>(
+    () => ({
+      images,
+      imageById,
+      value,
+      image,
+      index,
+      label,
+      t,
+      groupId,
+      reduce,
+      naturalSizes,
+      reportImageSize,
+      renderCaption,
+      select,
+      move,
+    }),
+    [
+      groupId,
+      image,
+      imageById,
+      images,
+      index,
+      label,
+      move,
+      naturalSizes,
+      reduce,
+      renderCaption,
+      reportImageSize,
+      select,
+      t,
+      value,
+    ],
+  );
+
   return (
-    <ViewerContext.Provider
-      value={{
-        images,
-        value,
-        image,
-        index,
-        label,
-        t,
-        groupId,
-        reduce,
-        naturalSizes,
-        reportImageSize,
-        renderCaption,
-        select,
-        move,
-      }}
-    >
-      <LayoutGroup id={groupId}>
-        {children === undefined ? (
-          <>
-            <ImageViewerGallery className={className}>
-              {images.map((item) => (
-                <ImageViewerThumbnail
-                  key={item.id}
-                  imageId={item.id}
-                  className={thumbnailClassName}
-                />
-              ))}
-            </ImageViewerGallery>
-            <ImageViewerContent />
-          </>
-        ) : (
-          children
-        )}
-      </LayoutGroup>
+    <ViewerContext.Provider value={contextValue}>
+      <LayoutGroup id={groupId}>{children}</LayoutGroup>
     </ViewerContext.Provider>
   );
 }
-
-export { ImageViewer as MorphingLightbox };
 
 export function ImageViewerGallery({ className, ...props }: ComponentPropsWithRef<"section">) {
   const { label } = useViewerContext("ImageViewerGallery");
@@ -408,21 +372,13 @@ export function ImageViewerThumbnail({
   disabled,
   ...props
 }: ImageViewerThumbnailProps) {
-  const { images, value, t, groupId, reduce, naturalSizes, reportImageSize, select } =
+  const { imageById, value, t, groupId, reduce, naturalSizes, reportImageSize, select } =
     useViewerContext("ImageViewerThumbnail");
-  const image = images.find((item) => item.id === imageId);
-  if (!image) {
-    throw new Error(`ImageViewerThumbnail: unknown image id "${imageId}".`);
-  }
+  const image = imageById.get(imageId);
+  if (!image) throw new Error(`ImageViewerThumbnail: unknown image id "${imageId}".`);
+
   const dims = resolveDimensions(image, naturalSizes);
-  const syncNaturalSize = useCallback(
-    (node: HTMLImageElement | null) => {
-      if (node && node.complete && node.naturalWidth > 0 && node.naturalHeight > 0) {
-        reportImageSize(image.id, node.naturalWidth, node.naturalHeight);
-      }
-    },
-    [image.id, reportImageSize],
-  );
+  const syncNaturalSize = useNaturalSizeRef(image.id, reportImageSize);
 
   const imgEl = (
     <motion.img
@@ -459,9 +415,7 @@ export function ImageViewerThumbnail({
       aria-expanded={image.id === value}
       onClick={(event) => {
         onClick?.(event);
-        if (!event.defaultPrevented && !disabled) {
-          select(image.id);
-        }
+        if (!event.defaultPrevented && !disabled) select(image.id);
       }}
       className={cn(
         "relative overflow-hidden rounded-2xl bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
@@ -528,9 +482,7 @@ function ViewerButton({
   return (
     <button
       type="button"
-      aria-label={
-        action === "close" ? t("close") : action === "previous" ? t("previous") : t("next")
-      }
+      aria-label={t(action)}
       {...props}
       disabled={disabled || unavailable}
       onClick={(event) => {
@@ -550,11 +502,9 @@ function ViewerButton({
 export function ImageViewerClose(props: ViewerButtonProps) {
   return <ViewerButton {...props} action="close" />;
 }
-
 export function ImageViewerPrevious(props: ViewerButtonProps) {
   return <ViewerButton {...props} action="previous" />;
 }
-
 export function ImageViewerNext(props: ViewerButtonProps) {
   return <ViewerButton {...props} action="next" />;
 }
@@ -566,50 +516,45 @@ export interface ImageViewerContentProps {
   children?: ReactNode;
 }
 
-interface ModalScopeProps {
-  portalRef: RefObject<HTMLDivElement | null>;
+function ImageViewerModalScope({
+  panelRef,
+  onClose,
+  children,
+}: {
   panelRef: RefObject<HTMLDivElement | null>;
   onClose: () => void;
   children: (state: {
     isPresent: boolean;
     gate: { inert: boolean; style: { pointerEvents: "auto" | "none" } };
   }) => ReactNode;
-}
-
-function ImageViewerModalScope({ portalRef, panelRef, onClose, children }: ModalScopeProps) {
+}) {
   const isPresent = useIsPresent();
 
   const scopeRef = useCallback(
     (node: HTMLDivElement | null) => {
-      if (!node || !isPresent || !portalRef.current) return;
+      const portalEl = node?.parentElement;
+      if (!node || !isPresent || !portalEl) return;
 
       const returnFocus =
         document.activeElement instanceof HTMLElement ? document.activeElement : null;
-      const portalEl = portalRef.current;
       const siblings = Array.from(document.body.children).filter(
         (element): element is HTMLElement => element instanceof HTMLElement && element !== portalEl,
       );
 
       for (const element of siblings) {
-        const owner = inertOwners.get(element) ?? {
-          count: 0,
-          previous: element.inert,
-        };
+        const owner = inertOwners.get(element) ?? { count: 0, previous: element.inert };
         owner.count += 1;
         inertOwners.set(element, owner);
         element.inert = true;
       }
 
       const unlockScroll = lockDocumentScroll();
-      if (panelRef.current) {
-        focusFirstIn(panelRef.current);
-      }
+      if (panelRef.current) focusFirstIn(panelRef.current);
 
       const onFocusIn = (event: FocusEvent) => {
         const target = event.target;
         if (!(target instanceof Node) || portalEl.inert || !panelRef.current) return;
-        if (panelRef.current.contains(target)) return;
-        focusFirstIn(panelRef.current);
+        if (!panelRef.current.contains(target)) focusFirstIn(panelRef.current);
       };
 
       const onKeyDown = (event: KeyboardEvent) => {
@@ -621,9 +566,7 @@ function ImageViewerModalScope({ portalRef, panelRef, onClose, children }: Modal
           onClose();
           return;
         }
-        if (!event.defaultPrevented) {
-          cycleTab(event, panelRef.current);
-        }
+        if (!event.defaultPrevented) cycleTab(event, panelRef.current);
       };
 
       document.addEventListener("focusin", onFocusIn);
@@ -645,17 +588,14 @@ function ImageViewerModalScope({ portalRef, panelRef, onClose, children }: Modal
         }
       };
     },
-    [isPresent, onClose, panelRef, portalRef],
+    [isPresent, onClose, panelRef],
   );
 
   return (
     <div ref={scopeRef}>
       {children({
         isPresent,
-        gate: {
-          inert: !isPresent,
-          style: { pointerEvents: isPresent ? "auto" : "none" },
-        },
+        gate: { inert: !isPresent, style: { pointerEvents: isPresent ? "auto" : "none" } },
       })}
     </div>
   );
@@ -665,7 +605,6 @@ export function ImageViewerContent({ id, className, header, children }: ImageVie
   const context = useViewerContext("ImageViewerContent");
   const { image, index, label, groupId, reduce, select, move } = context;
   const mounted = useIsMounted();
-  const portalRef = useRef<HTMLDivElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
   const previousSelectedIdRef = useRef<string | undefined>(undefined);
   const selectedId = image?.id;
@@ -692,22 +631,19 @@ export function ImageViewerContent({ id, className, header, children }: ImageVie
   if (!mounted) return null;
 
   return createPortal(
-    <div ref={portalRef}>
+    <div>
       <AnimatePresence>
         {image && (
-          <ImageViewerModalScope portalRef={portalRef} panelRef={panelRef} onClose={closeViewer}>
+          <ImageViewerModalScope panelRef={panelRef} onClose={closeViewer}>
             {({ isPresent, gate }) => (
               <ViewerContext.Provider value={context}>
                 <motion.button
                   {...gate}
+                  {...fadeMotion(reduce, 0.22)}
                   type="button"
                   tabIndex={-1}
                   aria-hidden="true"
-                  onClick={() => select(null)}
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  transition={{ duration: reduce ? 0.12 : 0.22, ease: EASE_OUT }}
+                  onClick={closeViewer}
                   className="fixed inset-0 z-[100] h-full w-full cursor-default bg-black/96 backdrop-blur-sm"
                 />
                 <div
@@ -758,19 +694,14 @@ export function ImageViewerContent({ id, className, header, children }: ImageVie
                   >
                     <motion.div
                       data-lightbox-content=""
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: 1 }}
-                      exit={{ opacity: 0 }}
-                      transition={{ duration: reduce ? 0.12 : 0.2, ease: EASE_OUT }}
+                      {...fadeMotion(reduce)}
                       className="flex items-center justify-between gap-3 pb-3 text-white"
                     >
-                      {header === undefined ? (
+                      {header ?? (
                         <>
                           <ImageViewerCounter />
                           <ImageViewerClose />
                         </>
-                      ) : (
-                        header
                       )}
                     </motion.div>
 
@@ -784,20 +715,15 @@ export function ImageViewerContent({ id, className, header, children }: ImageVie
 
                     <motion.div
                       data-lightbox-content=""
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: 1 }}
-                      exit={{ opacity: 0 }}
-                      transition={{ duration: reduce ? 0.12 : 0.2, ease: EASE_OUT }}
+                      {...fadeMotion(reduce)}
                       className="flex items-center justify-between gap-3 pt-3 text-white"
                     >
-                      {children === undefined ? (
+                      {children ?? (
                         <>
                           <ImageViewerPrevious />
                           <ImageViewerCaption />
                           <ImageViewerNext />
                         </>
-                      ) : (
-                        children
                       )}
                     </motion.div>
                   </div>
@@ -854,15 +780,7 @@ function LightboxFrame({
     setFailed(false);
   }
 
-  const syncNaturalSize = useCallback(
-    (node: HTMLImageElement | null) => {
-      if (node && node.complete && node.naturalWidth > 0 && node.naturalHeight > 0) {
-        reportImageSize(image.id, node.naturalWidth, node.naturalHeight);
-      }
-    },
-    [image.id, reportImageSize],
-  );
-
+  const syncNaturalSize = useNaturalSizeRef(image.id, reportImageSize);
   const dims = resolveDimensions(image, naturalSizes);
   const swipe = useRef<{ x: number; y: number } | null>(null);
   const present = useIsPresent();
@@ -886,6 +804,34 @@ function LightboxFrame({
     y.set(Math.max(-next.y, Math.min(next.y, y.get())));
   }, [x, y]);
 
+  const observeResize = useCallback(
+    (node: HTMLDivElement | null) => {
+      if (!node) return;
+      recomputePan();
+      if (typeof ResizeObserver === "undefined") return;
+      const observer = new ResizeObserver(recomputePan);
+      observer.observe(node);
+      return () => observer.disconnect();
+    },
+    [recomputePan],
+  );
+
+  const attachBoundsRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      boundsRef.current = node;
+      return observeResize(node);
+    },
+    [observeResize],
+  );
+
+  const attachImageBoxRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      imageBoxRef.current = node;
+      return observeResize(node);
+    },
+    [observeResize],
+  );
+
   const resetPositionRef = useCallback(
     (node: HTMLDivElement | null) => {
       if (!node) return;
@@ -896,33 +842,6 @@ function LightboxFrame({
       recomputePan();
     },
     [recomputePan, session, x, y],
-  );
-
-  const attachBoundsRef = useCallback(
-    (node: HTMLDivElement | null) => {
-      boundsRef.current = node;
-      if (!node) return;
-      recomputePan();
-      if (typeof ResizeObserver === "undefined") return;
-      const observer = new ResizeObserver(recomputePan);
-      observer.observe(node);
-      if (imageBoxRef.current) observer.observe(imageBoxRef.current);
-      return () => observer.disconnect();
-    },
-    [recomputePan],
-  );
-
-  const attachImageBoxRef = useCallback(
-    (node: HTMLDivElement | null) => {
-      imageBoxRef.current = node;
-      if (!node) return;
-      recomputePan();
-      if (typeof ResizeObserver === "undefined") return;
-      const observer = new ResizeObserver(recomputePan);
-      observer.observe(node);
-      return () => observer.disconnect();
-    },
-    [recomputePan],
   );
 
   return (
@@ -1046,10 +965,7 @@ function LightboxFrame({
         aria-label={zoom ? t("zoomOut") : t("zoomIn")}
         aria-pressed={zoom}
         aria-describedby={panHelp}
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        transition={{ duration: reduce ? 0.12 : 0.2, ease: EASE_OUT }}
+        {...fadeMotion(reduce)}
         onKeyDown={(event) => {
           if (!zoom) return;
           const dx = event.key === "ArrowLeft" ? -40 : event.key === "ArrowRight" ? 40 : 0;

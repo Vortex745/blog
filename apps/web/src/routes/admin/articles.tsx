@@ -1,11 +1,7 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import { readContentArticles } from "@blog/core";
-import { ADMIN_IMAGE_PLACEHOLDER } from "@blog/core/placeholder-images";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { confirmDialog, toastManager } from "@blog/ui";
-import { Alert, AlertDescription } from "@blog/ui/ui/alert";
-import { Badge } from "@blog/ui/ui/badge";
 import { Button } from "@blog/ui/ui/button";
 import {
   Dialog,
@@ -15,23 +11,15 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@blog/ui/ui/dialog";
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@blog/ui/ui/empty";
 import { Field, FieldLabel } from "@blog/ui/ui/field";
 import { Input } from "@blog/ui/ui/input";
-import {
-  ExternalLinkIcon,
-  EyeIcon,
-  ImagesIcon,
-  NewspaperIcon,
-  PencilIcon,
-  PlusIcon,
-  Trash2Icon,
-} from "@blog/ui/icons";
+import { EyeIcon, ImagesIcon, NewspaperIcon } from "@blog/ui/icons";
 import { useRef, useState } from "react";
 import {
   AdminAiPolishPanel,
   type PolishPresetItem,
 } from "../../components/admin/AdminAiPolishPanel";
+import { AdminCollectionPage } from "../../components/admin/AdminCollectionPage";
 import {
   AdminContentImagePanel,
   useAdminContentImages,
@@ -49,6 +37,7 @@ import {
   type MarkdownToolbarAction,
 } from "../../components/admin/AdminMarkdownEditor";
 import { AdminTagInput } from "../../components/admin/AdminTagInput";
+import { useAdminListResource, type StatusBanner } from "../../components/admin/useAdminResource";
 import { buildPublicArticleHref, formatDate, type AdminArticle } from "../../lib/admin-content";
 import { useUndoableTags, useUndoableText } from "../../lib/admin-undo";
 import { buildHead } from "../../lib/seo";
@@ -77,16 +66,6 @@ const getAdminArticles = createServerFn({ method: "GET" }).handler(async () => {
   };
 });
 
-type ArticlesResponse = {
-  ok: boolean;
-  articles?: AdminArticle[];
-  storage?: string;
-  message?: string;
-};
-type ArticlesPayload = { articles: AdminArticle[] };
-
-type StatusBanner = { text: string; variant: "info" | "success" | "error" };
-
 const ARTICLE_TOOLBAR_ACTIONS: readonly MarkdownToolbarAction[] = [
   "bold",
   "italic",
@@ -107,28 +86,24 @@ const ARTICLE_POLISH_PRESETS: readonly PolishPresetItem[] = [
 ];
 
 function AdminArticlesPage() {
-  const queryClient = useQueryClient();
   const navigate = useNavigate();
   const titleInputRef = useRef<HTMLInputElement | null>(null);
   const tagInputRef = useRef<HTMLInputElement | null>(null);
   const contentTextareaRef = useRef<HTMLTextAreaElement | null>(null);
-
-  const articlesQuery = useQuery({
-    queryKey: ["admin-articles"],
-    queryFn: async (): Promise<ArticlesPayload> => {
-      const response = await fetch("/api/articles", { cache: "no-store" });
-      const data = (await response.json()) as ArticlesResponse;
-      return { articles: Array.isArray(data.articles) ? data.articles : [] };
-    },
-    initialData: Route.useLoaderData() as ArticlesPayload,
-    staleTime: 0,
-  });
-
-  const articles = articlesQuery.data?.articles ?? [];
+  const loaderData = Route.useLoaderData() as { articles: AdminArticle[] };
 
   const [status, setStatus] = useState<StatusBanner | null>(null);
+  const resource = useAdminListResource<AdminArticle, "articles">({
+    endpoint: "/api/articles",
+    queryKey: "admin-articles",
+    field: "articles",
+    initialItems: loaderData.articles,
+    onSaveError: (text) => setStatus({ text, variant: "error" }),
+  });
+  const articles = resource.items;
+
   const [dialogOpen, setDialogOpen] = useState(false);
-  const [editIndex, setEditIndex] = useState<number | null>(null);
+  const [editId, setEditId] = useState<string | null>(null);
   const titleField = useUndoableText("");
   const [coverImage, setCoverImage] = useState("");
   const tagsField = useUndoableTags([]);
@@ -141,7 +116,7 @@ function AdminArticlesPage() {
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewInitialTheme, setPreviewInitialTheme] = useState<PreviewTheme>("light");
   const [saving, setSaving] = useState(false);
-  const currentArticle = editIndex !== null ? articles[editIndex] : undefined;
+  const currentArticle = editId !== null ? articles.find((a) => a.id === editId) : undefined;
 
   const contentImages = useAdminContentImages({
     textareaRef: contentTextareaRef,
@@ -149,32 +124,8 @@ function AdminArticlesPage() {
     onValueChange: contentField.commitDiscrete,
   });
 
-  async function saveArticles(next: AdminArticle[]): Promise<boolean> {
-    try {
-      const response = await fetch("/api/articles", {
-        method: "PUT",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ articles: next }),
-      });
-      const result = (await response.json().catch(() => ({}))) as ArticlesResponse;
-      if (!response.ok || !result.ok) {
-        throw new Error(result.message || "云端同步失败");
-      }
-      if (Array.isArray(result.articles)) {
-        queryClient.setQueryData(["admin-articles"], { articles: result.articles });
-      }
-      await queryClient.invalidateQueries({ queryKey: ["admin-articles"] });
-      return true;
-    } catch (err) {
-      const message = err instanceof Error ? err.message : "云端同步失败";
-      toastManager.add({ title: `云端同步失败：${message}`, type: "error" });
-      setStatus({ text: `云端同步失败：${message}`, variant: "error" });
-      return false;
-    }
-  }
-
   function resetModalState() {
-    setEditIndex(null);
+    setEditId(null);
     titleField.reset("");
     setCoverImage("");
     tagsField.reset([]);
@@ -196,11 +147,9 @@ function AdminArticlesPage() {
     setDialogOpen(true);
   }
 
-  function openEditDialog(index: number) {
-    const article = articles[index];
-    if (!article) return;
+  function openEditDialog(article: AdminArticle) {
     resetModalState();
-    setEditIndex(index);
+    setEditId(article.id ?? null);
     titleField.reset(article.title || "");
     setCoverImage(article.coverImage || "");
     tagsField.reset(
@@ -228,20 +177,20 @@ function AdminArticlesPage() {
         "尚未配置大模型 API，无法使用 AI 润色功能。\n\n是否现在前往 API 管理页面进行配置？",
         { title: "提示", confirmText: "前往配置", cancelText: "稍后再说" },
       );
-      if (go) {
-        void navigate({ to: "/admin/api" });
-      }
+      if (go) void navigate({ to: "/admin/api" });
       return;
     }
     setPolishOpen((prev) => !prev);
   }
 
-  async function handleDelete(index: number) {
+  async function handleDelete(article: AdminArticle, index: number) {
     if (!(await confirmDialog("确定要删除这篇文章吗？"))) return;
-    const next = articles.slice();
-    next.splice(index, 1);
-    const synced = await saveArticles(next);
-    if (synced) {
+    const latest = resource.getLatest();
+    const targetIdx = article.id ? latest.findIndex((item) => item.id === article.id) : index;
+    if (targetIdx < 0) return;
+    const next = latest.slice();
+    next.splice(targetIdx, 1);
+    if (await resource.save(next)) {
       setStatus({ text: "文章已删除并同步", variant: "success" });
       toastManager.add({ title: "文章已删除", type: "success" });
     }
@@ -249,7 +198,6 @@ function AdminArticlesPage() {
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
-
     const trimmedTitle = title.trim();
     const trimmedContent = content.trim();
 
@@ -279,6 +227,7 @@ function AdminArticlesPage() {
     }
 
     setSaving(true);
+    const now = new Date().toISOString();
     const article: AdminArticle = {
       id: Date.now().toString(36),
       title: trimmedTitle,
@@ -291,25 +240,27 @@ function AdminArticlesPage() {
         .slice(0, 140),
       coverImage,
       tags: [...tags],
-      date: new Date().toISOString(),
+      date: now,
     };
 
-    const next = articles.slice();
+    const next = resource.getLatest().slice();
+    const targetIdx = editId !== null ? next.findIndex((item) => item.id === editId) : -1;
     let successMessage = "文章已添加并同步";
-    if (editIndex !== null && editIndex >= 0 && editIndex < next.length) {
-      next[editIndex] = {
-        ...next[editIndex],
+    if (targetIdx >= 0) {
+      const existing = next[targetIdx];
+      next[targetIdx] = {
+        ...existing,
         ...article,
-        id: next[editIndex].id,
-        date: next[editIndex].date || article.date,
-        updatedAt: new Date().toISOString(),
+        id: existing.id,
+        date: existing.date || now,
+        updatedAt: now,
       };
       successMessage = "文章已更新并同步";
     } else {
       next.unshift(article);
     }
 
-    const synced = await saveArticles(next);
+    const synced = await resource.save(next);
     setSaving(false);
     if (synced) {
       toastManager.add({ title: successMessage, type: "success" });
@@ -319,111 +270,29 @@ function AdminArticlesPage() {
   }
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <h1 className="font-heading text-2xl font-semibold tracking-tight text-foreground">
-            文章管理
-          </h1>
-          <Badge id="article-count" variant="secondary">
-            {articles.length} 篇文章
-          </Badge>
-        </div>
-
-        <Button type="button" id="btn-add" onClick={openCreateDialog}>
-          <PlusIcon />
-          <span>添加文章</span>
-        </Button>
-      </div>
-
-      {status && (
-        <Alert id="status-msg" variant={status.variant}>
-          <AlertDescription>{status.text}</AlertDescription>
-        </Alert>
-      )}
-
-      {articles.length === 0 ? (
-        <div className="rounded-2xl border bg-card py-12">
-          <Empty>
-            <EmptyMedia variant="icon">
-              <NewspaperIcon />
-            </EmptyMedia>
-            <EmptyHeader>
-              <EmptyTitle>暂无文章</EmptyTitle>
-              <EmptyDescription>点击右上角“添加文章”按钮开始写作。</EmptyDescription>
-            </EmptyHeader>
-          </Empty>
-        </div>
-      ) : (
-        <div id="article-list" className="divide-y divide-border rounded-2xl border bg-card">
-          {articles.map((article, index) => {
-            const articleTags = Array.isArray(article.tags) ? article.tags : [];
-            return (
-              <div
-                key={article.id ?? `${article.title}-${index}`}
-                className="flex flex-col gap-3 p-4 sm:flex-row sm:items-start sm:justify-between sm:p-5"
-              >
-                <div className="flex min-w-0 flex-1 flex-col gap-2">
-                  <div className="flex flex-wrap items-center gap-2 text-muted-foreground text-xs">
-                    <time dateTime={article.date || ""}>{formatDate(article.date, "iso")}</time>
-                    {articleTags.map((tag, tagIdx) => (
-                      <Badge key={`${tag}-${tagIdx}`} variant="outline" size="sm">
-                        {tag}
-                      </Badge>
-                    ))}
-                  </div>
-                  <div className="font-semibold text-base text-foreground">{article.title}</div>
-                  <p className="line-clamp-2 text-muted-foreground text-sm">
-                    {(article.content?.substring(0, 140) || "").replace(/\n/g, " ")}
-                  </p>
-                </div>
-
-                <div className="flex shrink-0 items-center gap-1.5">
-                  <Button
-                    variant="outline"
-                    size="icon-sm"
-                    data-action="view-public"
-                    title="查看前台"
-                    aria-label={`查看前台 ${article.title}`}
-                    render={
-                      <a
-                        href={buildPublicArticleHref(article, index)}
-                        target="_blank"
-                        rel="noreferrer"
-                      />
-                    }
-                  >
-                    <ExternalLinkIcon className="size-4" />
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="icon-sm"
-                    data-action="edit"
-                    title="编辑"
-                    aria-label={`编辑 ${article.title}`}
-                    onClick={() => openEditDialog(index)}
-                  >
-                    <PencilIcon className="size-4" />
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="destructive-outline"
-                    size="icon-sm"
-                    data-action="delete"
-                    title="删除"
-                    aria-label={`删除 ${article.title}`}
-                    onClick={() => void handleDelete(index)}
-                  >
-                    <Trash2Icon className="size-4" />
-                  </Button>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
-
+    <AdminCollectionPage
+      heading="文章管理"
+      countId="article-count"
+      countLabel={`${articles.length} 篇文章`}
+      addLabel="添加文章"
+      onAdd={openCreateDialog}
+      status={status}
+      emptyIcon={<NewspaperIcon />}
+      emptyTitle="暂无文章"
+      emptyDescription="点击右上角“添加文章”按钮开始写作。"
+      listId="article-list"
+      rows={articles.map((article, index) => ({
+        key: article.id ?? `${article.title}-${index}`,
+        dateAttr: article.date || "",
+        dateLabel: formatDate(article.date, "iso"),
+        tags: Array.isArray(article.tags) ? article.tags : [],
+        title: article.title || "",
+        excerpt: (article.content?.substring(0, 140) || "").replace(/\n/g, " "),
+        publicHref: buildPublicArticleHref(article, index),
+        onEdit: () => openEditDialog(article),
+        onDelete: () => void handleDelete(article, index),
+      }))}
+    >
       <Dialog
         open={dialogOpen}
         onOpenChange={(open) => {
@@ -436,7 +305,7 @@ function AdminArticlesPage() {
         >
           <DialogHeader className="px-5 py-3.5">
             <DialogTitle id="modal-title" className="text-lg">
-              {editIndex !== null ? "编辑文章" : "添加文章"}
+              {editId !== null ? "编辑文章" : "添加文章"}
             </DialogTitle>
           </DialogHeader>
 
@@ -505,7 +374,6 @@ function AdminArticlesPage() {
                     <AdminImageUploadField
                       id="cover-image-input"
                       previewUrl={coverImage}
-                      placeholderUrl={ADMIN_IMAGE_PLACEHOLDER}
                       onChangeUrl={setCoverImage}
                       endpoint="/api/upload/cover"
                       maxSize={COVER_IMAGE_MAX_SIZE}
@@ -567,7 +435,6 @@ function AdminArticlesPage() {
                     onKeyDown={contentField.onKeyDown}
                     placeholder="Markdown 正文，支持直接粘贴图片或表格"
                     required
-                    minHeightClassName="min-h-48"
                     editorMinHeight="12rem"
                     editorMaxHeight="22rem"
                     onPaste={(event) => void contentImages.handleClipboardPaste(event)}
@@ -648,6 +515,6 @@ function AdminArticlesPage() {
           />
         </DialogPopup>
       </Dialog>
-    </div>
+    </AdminCollectionPage>
   );
 }

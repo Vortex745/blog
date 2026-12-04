@@ -265,7 +265,7 @@ Runner 应以 `blog-ci` 标签上线，工作流使用相同的 `runs-on` 标签
 
 ### 已实现的 CI 与后续集成选项
 
-CI 工作流在**分支 push、pull request、手动触发**时运行，先构建 Dockerfile 的 `test` 阶段执行 vitest + oxlint + oxfmt + typecheck，再构建 `runtime` 阶段执行生产构建，并验证 `better-sqlite3` 可以加载。分支和 PR 的镜像只保留在 CI 主机，以提交 SHA 标记。`v*` 标签由 CD 工作流处理：测试、构建、推送到 Gitea Container Registry，然后部署。Runner 容量为 1，同一 ref 上的新推送会取消仍在进行的旧运行（concurrency），并会清理不再被引用的悬空镜像。
+CI 工作流在**分支 push、pull request、手动触发**时运行，先构建 Dockerfile 的 `test` 阶段执行 vitest + oxlint + oxfmt + typecheck，再构建 `runtime` 阶段执行生产构建，并验证 `better-sqlite3` 可以加载。分支和 PR 构建均使用 `--output=type=cacheonly`，只在 CI 主机保留 BuildKit 构建缓存，不导出或保留带提交 SHA 标签的镜像。`v*` 标签由 CD 工作流处理：测试、构建、推送到 Gitea Container Registry，然后部署。Runner 容量为 1，同一 ref 上的新推送会取消仍在进行的旧运行（concurrency），并会清理不再被引用的悬空镜像。
 
 | 选项                         | 功能与接入方式                                                          | 状态 / 建议                                                   |
 | ---------------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------- |

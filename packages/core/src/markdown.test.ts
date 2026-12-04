@@ -198,3 +198,12 @@ test("escapes raw HTML and strips unsafe URLs inside table cells", () => {
       "</tr></tbody></table></div>",
   );
 });
+
+test("blocks protocol-relative URLs and resists sentinel placeholder collisions", () => {
+  const html = renderMarkdown(
+    "[phish](//evil.example/a) ![x](//evil.example/p.png) `a` \u00000\u0000 \uE0000\uE000",
+  );
+  assert.equal(html.includes("//evil.example"), false);
+  assert.equal(html.includes("<code>a</code>"), true);
+  assert.equal(html.match(/<code>a<\/code>/g)?.length, 1);
+});

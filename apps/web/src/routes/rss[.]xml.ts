@@ -1,14 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { readContentArticles, readContentProjects } from "@blog/core";
+import { getContentRevision, readContentArticles, readContentProjects } from "@blog/core";
 
-/**
- * RSS 2.0 feed sourced directly from the SQLite content store.
- * Deviation from the Astro version: the feed is generated from SQLite content
- * (the admin-managed source of truth) instead of the always-empty content
- * collections — the collections source no longer exists after the framework
- * migration. Fields and URL shapes match the previous output.
- */
 const SITE = "https://blog.zijin.online";
+let rssCache: { rev: string; body: string } | null = null;
 
 function escapeXml(value: string): string {
   return value.replace(
@@ -26,6 +20,13 @@ type FeedItem = {
 };
 
 export async function GET(): Promise<Response> {
+  const rev = getContentRevision();
+  if (rssCache && rssCache.rev === rev) {
+    return new Response(rssCache.body, {
+      headers: { "content-type": "application/xml; charset=utf-8" },
+    });
+  }
+
   const [sqliteArticles, sqliteProjects] = await Promise.all([
     readContentArticles().catch(() => []),
     readContentProjects().catch(() => []),
@@ -56,20 +57,23 @@ export async function GET(): Promise<Response> {
     `<link>${SITE}/</link>`,
     `<description>子衿的个人博客 — 技术、设计、生活的思考</description>`,
     "<language>zh-CN</language>",
-    ...items.map(
-      (item) =>
+    ...items.map((item) => {
+      const fullUrl = escapeXml(`${SITE}${item.link}`);
+      return (
         `<item>` +
         `<title>${escapeXml(item.title)}</title>` +
-        `<link>${SITE}${encodeURI(item.link)}</link>` +
+        `<link>${fullUrl}</link>` +
         `<description>${escapeXml(item.description)}</description>` +
         `<pubDate>${item.pubDate.toUTCString()}</pubDate>` +
-        `<guid>${SITE}${encodeURI(item.link)}</guid>` +
-        `</item>`,
-    ),
+        `<guid>${fullUrl}</guid>` +
+        `</item>`
+      );
+    }),
     "</channel>",
     "</rss>",
   ].join("");
 
+  rssCache = { rev, body };
   return new Response(body, {
     headers: { "content-type": "application/xml; charset=utf-8" },
   });

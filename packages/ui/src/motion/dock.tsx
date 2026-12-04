@@ -12,19 +12,20 @@ import {
   createContext,
   type ComponentProps,
   type FocusEvent,
+  type FormEvent,
   type KeyboardEvent,
   type MouseEvent,
   type PointerEvent,
   type ReactNode,
   useCallback,
   useContext,
+  useMemo,
   useRef,
   useState,
 } from "react";
 import { cn } from "../lib/utils";
 import { EASE_OUT, SPRING_DOCK } from "./ease";
 
-const DOCK_LABEL_SPRING = SPRING_DOCK;
 const DOCK_PILL_SPRING = {
   stiffness: SPRING_DOCK.stiffness,
   damping: SPRING_DOCK.damping,
@@ -46,14 +47,31 @@ function matchesFocusVisible(el: HTMLElement): boolean {
   }
 }
 
+function useDelayedCollapse(delayMs: number, onCollapse: () => void) {
+  const timerRef = useRef<number | null>(null);
+
+  const clear = useCallback(() => {
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+  }, []);
+
+  const schedule = useCallback(() => {
+    clear();
+    timerRef.current = window.setTimeout(() => {
+      timerRef.current = null;
+      onCollapse();
+    }, delayMs);
+  }, [clear, delayMs, onCollapse]);
+
+  return useMemo(() => ({ clear, schedule }), [clear, schedule]);
+}
+
 export interface DockProps extends HTMLMotionProps<"div"> {
   children?: ReactNode;
 }
 
-/**
- * Floating bottom Dock surface adapted from beui.dev/components/motion/dock,
- * constrained to monochrome semantic tokens per docs/DESIGN.md.
- */
 export function Dock({ className, children, ...props }: DockProps) {
   return (
     <motion.div
@@ -70,25 +88,7 @@ export function Dock({ className, children, ...props }: DockProps) {
   );
 }
 
-export interface DockItemProps extends HTMLMotionProps<"div"> {
-  children?: ReactNode;
-}
-
-export function DockItem({ className, children, ...props }: DockItemProps) {
-  return (
-    <motion.div
-      data-slot="dock-item"
-      className={cn("inline-flex shrink-0 items-center", className)}
-      {...props}
-    >
-      {children}
-    </motion.div>
-  );
-}
-
-export interface DockSeparatorProps extends ComponentProps<"span"> {}
-
-export function DockSeparator({ className, ...props }: DockSeparatorProps) {
+export function DockSeparator({ className, ...props }: ComponentProps<"span">) {
   return (
     <span
       aria-hidden="true"
@@ -99,10 +99,7 @@ export function DockSeparator({ className, ...props }: DockSeparatorProps) {
   );
 }
 
-export type DockNavIconsMode = "always" | "selected";
-
 interface DockNavTabsContextValue {
-  icons: DockNavIconsMode;
   reduce: boolean;
   hoveredValue: string | null;
   focusedValue: string | null;
@@ -116,23 +113,18 @@ const DockNavTabsContext = createContext<DockNavTabsContextValue | null>(null);
 
 function useDockNavTabsContext(): DockNavTabsContextValue {
   const ctx = useContext(DockNavTabsContext);
-  if (!ctx) {
-    throw new Error("DockNavTab must be used within DockNavTabs");
-  }
+  if (!ctx) throw new Error("DockNavTab must be used within DockNavTabs");
   return ctx;
 }
 
 function measureLabelWidths(list: HTMLElement): Record<string, number> {
   const next: Record<string, number> = {};
-  const tabs = list.querySelectorAll<HTMLElement>('[data-slot="dock-nav-tab"]');
-  for (const tab of tabs) {
+  for (const tab of list.querySelectorAll<HTMLElement>('[data-slot="dock-nav-tab"]')) {
     const key = tab.dataset.tabValue;
     const measure = tab.querySelector<HTMLElement>("[data-tabs-label-measure]");
     if (!key || !measure) continue;
     const width = measure.getBoundingClientRect().width;
-    if (width > 0) {
-      next[key] = width;
-    }
+    if (width > 0) next[key] = width;
   }
   return next;
 }
@@ -141,28 +133,17 @@ function labelWidthsChanged(
   prev: Readonly<Record<string, number>>,
   next: Readonly<Record<string, number>>,
 ): boolean {
-  const prevKeys = Object.keys(prev);
   const nextKeys = Object.keys(next);
-  if (prevKeys.length !== nextKeys.length) return true;
+  if (Object.keys(prev).length !== nextKeys.length) return true;
   return nextKeys.some((key) => Math.abs((prev[key] ?? 0) - (next[key] ?? 0)) > 0.25);
 }
 
-interface SettledPillBox {
-  x: number;
-  width: number;
-}
-
-/**
- * Compute the active tab's exact settled (x, width) inside the tab list without
- * mutating DOM styles, so the gliding pill targets the final settled box rather
- * than chasing mid-animation sibling widths.
- */
 function computeSettledActiveBox(
   list: HTMLElement,
   activeValue: string,
   hoveredValue: string | null,
   focusedValue: string | null,
-): SettledPillBox | null {
+): { x: number; width: number } | null {
   if (!activeValue) return null;
   const tabs = list.querySelectorAll<HTMLElement>('[data-slot="dock-nav-tab"]');
   if (tabs.length === 0) return null;
@@ -187,9 +168,7 @@ function computeSettledActiveBox(
     const willExpand = key === activeValue || key === hoveredValue || key === focusedValue;
     const settledW = padX + iconW + (willExpand ? labelW : 0);
 
-    if (key === activeValue) {
-      return { x: cursorX, width: settledW };
-    }
+    if (key === activeValue) return { x: cursorX, width: settledW };
     cursorX += settledW + gap;
   }
 
@@ -197,19 +176,16 @@ function computeSettledActiveBox(
 }
 
 function applyStaticClipPaths(list: HTMLElement): void {
-  const labels = list.querySelectorAll<HTMLElement>("[data-tabs-label]");
-  for (const label of labels) {
-    const isActiveTab = label.closest("[data-active]") !== null;
-    label.style.clipPath = isActiveTab ? "inset(0)" : "inset(0 100% 0 0)";
+  for (const label of list.querySelectorAll<HTMLElement>("[data-tabs-label]")) {
+    label.style.clipPath =
+      label.closest("[data-active]") !== null ? "inset(0)" : "inset(0 100% 0 0)";
   }
 }
 
 function syncDynamicClipPaths(list: HTMLElement, indicator: HTMLElement | null): string | null {
   const labels = list.querySelectorAll<HTMLElement>("[data-tabs-label]");
   if (!indicator || indicator.style.opacity === "0") {
-    for (const label of labels) {
-      label.style.clipPath = "inset(0 100% 0 0)";
-    }
+    for (const label of labels) label.style.clipPath = "inset(0 100% 0 0)";
     return null;
   }
 
@@ -219,7 +195,6 @@ function syncDynamicClipPaths(list: HTMLElement, indicator: HTMLElement | null):
     return null;
   }
 
-  // Read all geometry before writing inline clip-path to avoid interleaved layout flushes.
   const clips: string[] = [];
   let keyParts = `${indRect.left.toFixed(1)},${indRect.right.toFixed(1)}`;
   for (const label of labels) {
@@ -233,18 +208,16 @@ function syncDynamicClipPaths(list: HTMLElement, indicator: HTMLElement | null):
     const right = Math.max(0, rect.right - indRect.right);
     const top = Math.max(0, indRect.top - rect.top);
     const bottom = Math.max(0, rect.bottom - indRect.bottom);
-    if (left + right >= rect.width - 0.5 || top + bottom >= rect.height - 0.5) {
-      clips.push("inset(0 100% 0 0)");
-    } else {
-      clips.push(`inset(${top}px ${right}px ${bottom}px ${left}px)`);
-    }
+    clips.push(
+      left + right >= rect.width - 0.5 || top + bottom >= rect.height - 0.5
+        ? "inset(0 100% 0 0)"
+        : `inset(${top}px ${right}px ${bottom}px ${left}px)`,
+    );
   }
 
   labels.forEach((label, index) => {
     const nextClip = clips[index];
-    if (nextClip && label.style.clipPath !== nextClip) {
-      label.style.clipPath = nextClip;
-    }
+    if (nextClip && label.style.clipPath !== nextClip) label.style.clipPath = nextClip;
   });
 
   return keyParts;
@@ -252,22 +225,11 @@ function syncDynamicClipPaths(list: HTMLElement, indicator: HTMLElement | null):
 
 export interface DockNavTabsProps {
   activeValue: string;
-  icons?: DockNavIconsMode;
   className?: string;
   children: ReactNode;
 }
 
-/**
- * Expandable icon pill strip combining pre-measured numeric label widths
- * (beui.dev/components/blocks/expandable-tabs) with a spring-tracked indicator
- * pill and clip-path color sweep (beui.dev/components/motion/tabs), zero useEffect.
- */
-export function DockNavTabs({
-  activeValue,
-  icons = "always",
-  className,
-  children,
-}: DockNavTabsProps) {
+export function DockNavTabs({ activeValue, className, children }: DockNavTabsProps) {
   const reduce = useReducedMotion() ?? false;
   const [hoveredValue, setHoveredValue] = useState<string | null>(null);
   const [focusedValue, setFocusedValue] = useState<string | null>(null);
@@ -279,49 +241,39 @@ export function DockNavTabs({
   const listElRef = useRef<HTMLDivElement | null>(null);
   const indicatorElRef = useRef<HTMLSpanElement | null>(null);
   const hasPlacedRef = useRef(false);
-  const collapseTimerRef = useRef<number | null>(null);
+  const labelWidthsRef = useRef<Record<string, number>>({});
   const stateRef = useRef({ activeValue, hoveredValue, focusedValue, reduce });
 
-  const clearCollapseTimer = useCallback(() => {
-    if (collapseTimerRef.current !== null) {
-      window.clearTimeout(collapseTimerRef.current);
-      collapseTimerRef.current = null;
-    }
-  }, []);
+  const clearHover = useCallback(() => setHoveredValue(null), []);
+  const hoverCollapse = useDelayedCollapse(HOVER_COLLAPSE_DELAY_MS, clearHover);
 
   const onTabHoverStart = useCallback(
     (value: string) => {
-      clearCollapseTimer();
+      hoverCollapse.clear();
       setHoveredValue(value);
     },
-    [clearCollapseTimer],
+    [hoverCollapse],
   );
 
   const onListPointerLeave = useCallback(
     (event: PointerEvent<HTMLDivElement>) => {
-      if (event.pointerType !== "mouse") return;
-      clearCollapseTimer();
-      collapseTimerRef.current = window.setTimeout(() => {
-        collapseTimerRef.current = null;
-        setHoveredValue(null);
-      }, HOVER_COLLAPSE_DELAY_MS);
+      if (event.pointerType === "mouse") hoverCollapse.schedule();
     },
-    [clearCollapseTimer],
+    [hoverCollapse],
   );
 
-  const onTabFocus = useCallback((value: string) => {
-    setFocusedValue(value);
-  }, []);
-
+  const onTabFocus = useCallback((value: string) => setFocusedValue(value), []);
   const onTabBlur = useCallback((value: string) => {
     setFocusedValue((current) => (current === value ? null : current));
   }, []);
 
-  const refreshLabelMeasurements = useCallback((list: HTMLElement) => {
+  const refreshLabelMeasurements = useCallback((list: HTMLElement): boolean => {
     const measured = measureLabelWidths(list);
-    if (Object.keys(measured).length > 0) {
-      setLabelWidths((prev) => (labelWidthsChanged(prev, measured) ? measured : prev));
-    }
+    if (Object.keys(measured).length === 0) return false;
+    if (!labelWidthsChanged(labelWidthsRef.current, measured)) return false;
+    labelWidthsRef.current = measured;
+    setLabelWidths(measured);
+    return true;
   }, []);
 
   const snapPillToCurrent = useCallback(
@@ -344,7 +296,6 @@ export function DockNavTabs({
     [pillW, pillX],
   );
 
-  // Stable outer ref: owns ResizeObserver, font-ready resync, and unmount cleanup (never churns on tab switches).
   const attachObserverRef = useCallback(
     (wrapper: HTMLDivElement | null) => {
       if (!wrapper) return;
@@ -353,8 +304,10 @@ export function DockNavTabs({
       if (typeof document !== "undefined" && document.fonts?.ready) {
         void document.fonts.ready.then(() => {
           if (cancelled || !listElRef.current) return;
-          refreshLabelMeasurements(listElRef.current);
-          snapPillToCurrent(listElRef.current);
+          const widthsChanged = refreshLabelMeasurements(listElRef.current);
+          if (widthsChanged || !hasPlacedRef.current || stateRef.current.reduce) {
+            snapPillToCurrent(listElRef.current);
+          }
         });
       }
 
@@ -367,8 +320,8 @@ export function DockNavTabs({
             return;
           }
           if (!listElRef.current) return;
-          refreshLabelMeasurements(listElRef.current);
-          if (stateRef.current.reduce) {
+          const widthsChanged = refreshLabelMeasurements(listElRef.current);
+          if (widthsChanged || !hasPlacedRef.current || stateRef.current.reduce) {
             snapPillToCurrent(listElRef.current);
           }
         });
@@ -377,16 +330,14 @@ export function DockNavTabs({
 
       return () => {
         cancelled = true;
-        clearCollapseTimer();
+        hoverCollapse.clear();
         observer?.disconnect();
         hasPlacedRef.current = false;
       };
     },
-    [clearCollapseTimer, refreshLabelMeasurements, snapPillToCurrent],
+    [hoverCollapse, refreshLabelMeasurements, snapPillToCurrent],
   );
 
-  // Commit-phase indicator sync on native <div> (React 19 ref callback, zero useEffect):
-  // unlike motion.* wrappers, native DOM elements always run ref cleanup + callback when deps change.
   const syncIndicatorRef = useCallback(
     (list: HTMLDivElement | null) => {
       listElRef.current = list;
@@ -429,41 +380,37 @@ export function DockNavTabs({
         const now = typeof performance !== "undefined" ? performance.now() : Date.now();
         const elapsed = now - startedAt;
 
-        if (key === lastKey) {
-          stableFrames += 1;
-        } else {
+        if (key === lastKey) stableFrames += 1;
+        else {
           lastKey = key;
           stableFrames = 0;
         }
 
-        if ((elapsed >= 80 && stableFrames >= 3) || elapsed >= 650) {
-          cancelFrame(tick);
-        }
+        if ((elapsed >= 120 && stableFrames >= 4) || elapsed >= 1200) cancelFrame(tick);
       };
 
       syncDynamicClipPaths(list, indicator);
       frame.postRender(tick, true);
-
-      return () => {
-        cancelFrame(tick);
-      };
+      return () => cancelFrame(tick);
     },
     [activeValue, focusedValue, hoveredValue, pillW, pillX, reduce, refreshLabelMeasurements],
   );
 
+  const contextValue = useMemo<DockNavTabsContextValue>(
+    () => ({
+      reduce,
+      hoveredValue,
+      focusedValue,
+      labelWidths,
+      onTabHoverStart,
+      onTabFocus,
+      onTabBlur,
+    }),
+    [focusedValue, hoveredValue, labelWidths, onTabBlur, onTabFocus, onTabHoverStart, reduce],
+  );
+
   return (
-    <DockNavTabsContext.Provider
-      value={{
-        icons,
-        reduce,
-        hoveredValue,
-        focusedValue,
-        labelWidths,
-        onTabHoverStart,
-        onTabFocus,
-        onTabBlur,
-      }}
-    >
+    <DockNavTabsContext.Provider value={contextValue}>
       <div ref={attachObserverRef} className="inline-flex">
         <div
           ref={syncIndicatorRef}
@@ -506,7 +453,6 @@ export interface DockNavTabProps {
 
 export function DockNavTab({ value, active, icon, label, renderLink, className }: DockNavTabProps) {
   const {
-    icons,
     reduce,
     hoveredValue,
     focusedValue,
@@ -516,24 +462,38 @@ export function DockNavTab({ value, active, icon, label, renderLink, className }
     onTabBlur,
   } = useDockNavTabsContext();
   const tabKey = value ?? label;
-  const showIcon = icons === "always" || active;
   const isExpanded = active || hoveredValue === tabKey || focusedValue === tabKey;
-  const measuredWidth = labelWidths[tabKey];
-  const targetWidth = isExpanded ? (measuredWidth ?? "auto") : 0;
+  const labelAnimate = {
+    width: isExpanded ? (labelWidths[tabKey] ?? "auto") : 0,
+    opacity: isExpanded ? 1 : 0,
+    x: reduce || isExpanded ? 0 : -4,
+  };
+  const labelTransition = reduce ? DOCK_LABEL_REDUCED : SPRING_DOCK;
 
-  const labelAnimate = reduce
-    ? {
-        width: targetWidth,
-        opacity: isExpanded ? 1 : 0,
-        x: 0,
-      }
-    : {
-        width: targetWidth,
-        opacity: isExpanded ? 1 : 0,
-        x: isExpanded ? 0 : -4,
-      };
-
-  const labelTransition = reduce ? DOCK_LABEL_REDUCED : DOCK_LABEL_SPRING;
+  const renderContent = (measured: boolean) => (
+    <>
+      <span
+        data-tabs-icon={measured ? "" : undefined}
+        className="inline-flex size-4 shrink-0 items-center justify-center"
+      >
+        {icon}
+      </span>
+      <motion.span
+        data-tabs-text={measured ? "" : undefined}
+        initial={false}
+        animate={labelAnimate}
+        transition={labelTransition}
+        className="inline-flex overflow-hidden whitespace-nowrap"
+      >
+        <span
+          data-tabs-label-measure={measured ? "" : undefined}
+          className="inline-block shrink-0 pl-1.5 pr-1"
+        >
+          {label}
+        </span>
+      </motion.span>
+    </>
+  );
 
   return (
     <div
@@ -542,9 +502,7 @@ export function DockNavTab({ value, active, icon, label, renderLink, className }
       data-active={active ? "" : undefined}
       data-expanded={isExpanded ? "" : undefined}
       onPointerEnter={(event: PointerEvent<HTMLDivElement>) => {
-        if (event.pointerType === "mouse") {
-          onTabHoverStart(tabKey);
-        }
+        if (event.pointerType === "mouse") onTabHoverStart(tabKey);
       }}
       className={cn("relative shrink-0", className)}
     >
@@ -560,36 +518,10 @@ export function DockNavTab({ value, active, icon, label, renderLink, className }
         "aria-current": active ? "page" : undefined,
         "data-expanded": isExpanded ? "" : undefined,
         onFocus: (event) => {
-          if (matchesFocusVisible(event.currentTarget)) {
-            onTabFocus(tabKey);
-          }
+          if (matchesFocusVisible(event.currentTarget)) onTabFocus(tabKey);
         },
-        onBlur: () => {
-          onTabBlur(tabKey);
-        },
-        children: (
-          <>
-            {showIcon ? (
-              <span
-                data-tabs-icon=""
-                className="inline-flex size-4 shrink-0 items-center justify-center"
-              >
-                {icon}
-              </span>
-            ) : null}
-            <motion.span
-              data-tabs-text=""
-              initial={false}
-              animate={labelAnimate}
-              transition={labelTransition}
-              className="inline-flex overflow-hidden whitespace-nowrap"
-            >
-              <span data-tabs-label-measure="" className="inline-block shrink-0 pl-1.5 pr-1">
-                {label}
-              </span>
-            </motion.span>
-          </>
-        ),
+        onBlur: () => onTabBlur(tabKey),
+        children: renderContent(true),
       })}
 
       <span
@@ -599,17 +531,7 @@ export function DockNavTab({ value, active, icon, label, renderLink, className }
         className="pointer-events-none absolute inset-0 z-20 inline-flex items-center justify-center px-2.5 text-sm font-medium whitespace-nowrap text-primary-foreground [&_svg]:size-4 [&_svg]:shrink-0"
         style={{ clipPath: active ? "inset(0)" : "inset(0 100% 0 0)" }}
       >
-        {showIcon ? (
-          <span className="inline-flex size-4 shrink-0 items-center justify-center">{icon}</span>
-        ) : null}
-        <motion.span
-          initial={false}
-          animate={labelAnimate}
-          transition={labelTransition}
-          className="inline-flex overflow-hidden whitespace-nowrap"
-        >
-          <span className="inline-block shrink-0 pl-1.5 pr-1">{label}</span>
-        </motion.span>
+        {renderContent(false)}
       </span>
     </div>
   );
@@ -623,13 +545,10 @@ export interface DockSearchProps {
   ariaLabel?: string;
   submitLabel?: string;
   icon: ReactNode;
+  onSearch?: (query: string) => void;
   className?: string;
 }
 
-/**
- * Icon-collapsed Dock search pill that expands smoothly on hover, click, or keyboard focus
- * and stays open while focused or carrying a query (zero useEffect).
- */
 export function DockSearch({
   active = false,
   action = "/search",
@@ -638,6 +557,7 @@ export function DockSearch({
   ariaLabel = "搜索内容",
   submitLabel = "搜索",
   icon,
+  onSearch,
   className,
 }: DockSearchProps) {
   const reduce = useReducedMotion() ?? false;
@@ -645,48 +565,22 @@ export function DockSearch({
   const [focused, setFocused] = useState(false);
   const [pinned, setPinned] = useState(false);
   const [query, setQuery] = useState("");
-
-  const formRef = useRef<HTMLFormElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
-  const collapseTimerRef = useRef<number | null>(null);
 
   const isExpanded = hovered || focused || pinned || query.trim().length > 0;
-
-  const clearCollapseTimer = useCallback(() => {
-    if (collapseTimerRef.current !== null) {
-      window.clearTimeout(collapseTimerRef.current);
-      collapseTimerRef.current = null;
-    }
-  }, []);
+  const clearHover = useCallback(() => setHovered(false), []);
+  const searchCollapse = useDelayedCollapse(SEARCH_COLLAPSE_DELAY_MS, clearHover);
 
   const attachFormRef = useCallback(
     (node: HTMLFormElement | null) => {
-      formRef.current = node;
-      return () => {
-        clearCollapseTimer();
-        formRef.current = null;
-      };
+      if (!node) return;
+      return () => searchCollapse.clear();
     },
-    [clearCollapseTimer],
+    [searchCollapse],
   );
 
-  const handlePointerEnter = (event: PointerEvent<HTMLFormElement>) => {
-    if (event.pointerType !== "mouse") return;
-    clearCollapseTimer();
-    setHovered(true);
-  };
-
-  const handlePointerLeave = (event: PointerEvent<HTMLFormElement>) => {
-    if (event.pointerType !== "mouse") return;
-    clearCollapseTimer();
-    collapseTimerRef.current = window.setTimeout(() => {
-      collapseTimerRef.current = null;
-      setHovered(false);
-    }, SEARCH_COLLAPSE_DELAY_MS);
-  };
-
   const handleFocus = (event: FocusEvent<HTMLFormElement>) => {
-    clearCollapseTimer();
+    searchCollapse.clear();
     const target: EventTarget = event.target;
     if (
       target === inputRef.current ||
@@ -706,7 +600,7 @@ export function DockSearch({
   const handleButtonClick = (event: MouseEvent<HTMLButtonElement>) => {
     if (!isExpanded || query.trim().length === 0) {
       event.preventDefault();
-      clearCollapseTimer();
+      searchCollapse.clear();
       setPinned(true);
       setFocused(true);
       inputRef.current?.focus();
@@ -716,7 +610,7 @@ export function DockSearch({
   const handleInputKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === "Escape") {
       event.preventDefault();
-      clearCollapseTimer();
+      searchCollapse.clear();
       setQuery("");
       setPinned(false);
       setFocused(false);
@@ -725,19 +619,18 @@ export function DockSearch({
     }
   };
 
-  const fieldAnimate = reduce
-    ? {
-        width: isExpanded ? "auto" : 0,
-        opacity: isExpanded ? 1 : 0,
-        x: 0,
-      }
-    : {
-        width: isExpanded ? "auto" : 0,
-        opacity: isExpanded ? 1 : 0,
-        x: isExpanded ? 0 : -4,
-      };
-
-  const fieldTransition = reduce ? DOCK_LABEL_REDUCED : DOCK_LABEL_SPRING;
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+    if (!onSearch) return;
+    event.preventDefault();
+    const trimmed = query.trim();
+    searchCollapse.clear();
+    setQuery("");
+    setPinned(false);
+    setFocused(false);
+    setHovered(false);
+    inputRef.current?.blur();
+    onSearch(trimmed);
+  };
 
   return (
     <form
@@ -747,8 +640,16 @@ export function DockSearch({
       role="search"
       data-slot="dock-search"
       data-expanded={isExpanded ? "" : undefined}
-      onPointerEnter={handlePointerEnter}
-      onPointerLeave={handlePointerLeave}
+      onSubmit={handleSubmit}
+      onPointerEnter={(event) => {
+        if (event.pointerType === "mouse") {
+          searchCollapse.clear();
+          setHovered(true);
+        }
+      }}
+      onPointerLeave={(event) => {
+        if (event.pointerType === "mouse") searchCollapse.schedule();
+      }}
       onFocus={handleFocus}
       onBlur={handleBlur}
       className={cn("shrink-0", className)}
@@ -781,8 +682,12 @@ export function DockSearch({
         <motion.div
           data-slot="dock-search-field"
           initial={false}
-          animate={fieldAnimate}
-          transition={fieldTransition}
+          animate={{
+            width: isExpanded ? "auto" : 0,
+            opacity: isExpanded ? 1 : 0,
+            x: reduce || isExpanded ? 0 : -4,
+          }}
+          transition={reduce ? DOCK_LABEL_REDUCED : SPRING_DOCK}
           className="inline-flex overflow-hidden"
         >
           <div className="flex w-32 items-center pr-3 sm:w-36 lg:w-40">

@@ -39,10 +39,10 @@ export async function GET(input: RouteHandlerInput): Promise<Response> {
   const imageUrl = new URL(withProtocol.data);
 
   try {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 8000);
-    const response = await fetch(imageUrl, { method: "HEAD", signal: controller.signal });
-    clearTimeout(timeout);
+    const response = await fetch(imageUrl, {
+      method: "HEAD",
+      signal: AbortSignal.timeout(8000),
+    });
 
     if (!response.ok) {
       return jsonResponse(
@@ -65,13 +65,12 @@ export async function GET(input: RouteHandlerInput): Promise<Response> {
       },
     });
   } catch (error) {
+    const isTimeout =
+      error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError");
     return jsonResponse(
       {
         ok: false,
-        message:
-          error instanceof Error && error.name === "AbortError"
-            ? "链接验证超时"
-            : "图片链接验证失败",
+        message: isTimeout ? "链接验证超时" : "图片链接验证失败",
       },
       400,
     );

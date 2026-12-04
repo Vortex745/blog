@@ -80,3 +80,11 @@ test("expired buckets are swept so idle keys do not accumulate", () => {
   assert.equal(limiter.check("ip-new", 1000).allowed, true);
   assert.equal(limiter.size, 1);
 });
+
+test("maxKeys caps memory under unique-key floods", () => {
+  const limiter = new SlidingWindowRateLimiter({ windowMs: 60_000, max: 1, maxKeys: 5 });
+  for (let i = 0; i < 20; i += 1) {
+    limiter.check(`flood-${i}`, 1000);
+  }
+  assert.ok(limiter.size <= 5);
+});

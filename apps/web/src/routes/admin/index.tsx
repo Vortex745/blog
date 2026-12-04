@@ -55,6 +55,7 @@ import type {
   AdminDashboardSummary,
 } from "../../lib/server/admin-dashboard";
 import { getAdminDashboardPayload } from "../../lib/server/data";
+import { formatBytes } from "../../scripts/admin-upload";
 
 export const Route = createFileRoute("/admin/")({
   head: () => ({ meta: [{ title: "子衿的个人博客后台" }] }),
@@ -68,9 +69,9 @@ const SCOPE_OPTIONS: ReadonlyArray<{ id: AdminDashboardScope; label: string }> =
   { id: "last30Days", label: "近 30 天" },
 ];
 
-const CHART_WINDOW_OPTIONS = [
-  { id: 6 as const, label: "近 6 个月" },
-  { id: 12 as const, label: "近 12 个月" },
+const CHART_WINDOW_OPTIONS: ReadonlyArray<{ id: 6 | 12; label: string }> = [
+  { id: 6, label: "近 6 个月" },
+  { id: 12, label: "近 12 个月" },
 ];
 
 const ACTIVITY_FILTER_OPTIONS: ReadonlyArray<{ id: "all" | AdminDashboardKind; label: string }> = [
@@ -94,11 +95,51 @@ const KIND_META: Record<AdminDashboardKind, { label: string; color: string }> = 
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
-function formatBytes(bytes: number): string {
-  if (bytes <= 0) return "0 B";
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+function SegmentedPillTabs<T extends string | number>({
+  groupId,
+  ariaLabel,
+  options,
+  value,
+  onChange,
+  compact = false,
+}: {
+  groupId: string;
+  ariaLabel: string;
+  options: ReadonlyArray<{ id: T; label: string }>;
+  value: T;
+  onChange: (next: T) => void;
+  compact?: boolean;
+}) {
+  return (
+    <MotionPillGroup id={groupId}>
+      <div
+        role="tablist"
+        aria-label={ariaLabel}
+        className="inline-flex items-center gap-0.5 rounded-lg border bg-muted/60 p-0.5"
+      >
+        {options.map((option) => {
+          const active = option.id === value;
+          return (
+            <button
+              key={String(option.id)}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => onChange(option.id)}
+              className={`relative isolate cursor-pointer rounded-md font-medium text-xs transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                compact ? "px-2 py-1" : "px-2.5 py-1.5"
+              } ${active ? "text-foreground" : "text-muted-foreground hover:text-foreground"}`}
+            >
+              {active && (
+                <MotionPill className="rounded-md bg-background shadow-xs dark:bg-input" />
+              )}
+              <span className="relative z-10">{option.label}</span>
+            </button>
+          );
+        })}
+      </div>
+    </MotionPillGroup>
+  );
 }
 
 function DashboardLoadingSkeleton() {
@@ -141,9 +182,7 @@ function AdminDashboardPage() {
     queryKey: ["admin-dashboard"],
     queryFn: async () => {
       const payload = await getAdminDashboardPayload();
-      if (!payload) {
-        throw new Error("未获取到仪表盘数据，请重新登录后重试");
-      }
+      if (!payload) throw new Error("未获取到仪表盘数据，请重新登录后重试");
       return payload;
     },
     initialData: initialData ?? undefined,
@@ -152,14 +191,14 @@ function AdminDashboardPage() {
 
   const data = dashboardQuery.data;
 
-  const [healthDetailsOpen, setHealthDetailsOpen] = useState(() => {
-    if (!initialData) return false;
-    return (
-      initialData.health.articlesMissingCover > 0 ||
-      initialData.health.articlesMissingTags > 0 ||
-      initialData.health.projectsMissingUrl > 0
-    );
-  });
+  const [healthDetailsOpen, setHealthDetailsOpen] = useState(() =>
+    Boolean(
+      initialData &&
+      (initialData.health.articlesMissingCover > 0 ||
+        initialData.health.articlesMissingTags > 0 ||
+        initialData.health.projectsMissingUrl > 0),
+    ),
+  );
 
   const scopeCounts = data ? data.ranges[scope] : null;
 
@@ -235,14 +274,10 @@ function AdminDashboardPage() {
   async function handleRefresh() {
     setManualRefreshed(false);
     const result = await dashboardQuery.refetch();
-    if (result.isSuccess) {
-      setManualRefreshed(true);
-    }
+    if (result.isSuccess) setManualRefreshed(true);
   }
 
-  if (dashboardQuery.isPending && !data) {
-    return <DashboardLoadingSkeleton />;
-  }
+  if (dashboardQuery.isPending && !data) return <DashboardLoadingSkeleton />;
 
   if (dashboardQuery.isError && !data) {
     return (
@@ -267,9 +302,43 @@ function AdminDashboardPage() {
     );
   }
 
-  if (!data || !scopeCounts) {
-    return <DashboardLoadingSkeleton />;
-  }
+  if (!data || !scopeCounts) return <DashboardLoadingSkeleton />;
+
+  const kpiCards = [
+    {
+      label: "文章数",
+      icon: NewspaperIcon,
+      value: scopeCounts.articles,
+      description:
+        data.health.articlesMissingCover > 0
+          ? `${data.health.articlesMissingCover} 篇待补充封面`
+          : `全站累计 ${data.counts.articles} 篇`,
+      to: "/admin/articles" as const,
+    },
+    {
+      label: "项目数",
+      icon: FolderKanbanIcon,
+      value: scopeCounts.projects,
+      description:
+        data.health.projectsMissingUrl > 0
+          ? `${data.health.projectsMissingUrl} 个待补项目链接`
+          : `全站累计 ${data.counts.projects} 个`,
+      to: "/admin/projects" as const,
+    },
+    {
+      label: "图库资源",
+      icon: ImagesIcon,
+      value: scopeCounts.gallery,
+      description: `上传目录 ${data.health.uploadsFileCount} 文件 · ${formatBytes(data.health.uploadsTotalBytes)}`,
+      to: "/admin/gallery" as const,
+    },
+    {
+      label: "创作字数",
+      icon: TagIcon,
+      value: scopeCounts.totalWords,
+      description: `覆盖 ${scopeCounts.uniqueTags} 个独立标签 · 同步于 ${data.syncedTimeLabel}`,
+    },
+  ];
 
   const readinessChecks = [
     {
@@ -336,41 +405,19 @@ function AdminDashboardPage() {
 
   return (
     <div id="admin-dashboard" className="flex flex-col gap-6">
-      {/* Header & scope controls */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <h1 className="font-heading text-2xl font-semibold tracking-tight text-foreground">
           站点仪表盘
         </h1>
 
         <div className="flex flex-wrap items-center gap-2">
-          <MotionPillGroup id="dashboard-scope">
-            <div
-              role="tablist"
-              aria-label="统计时间范围"
-              className="inline-flex items-center gap-0.5 rounded-lg border bg-muted/60 p-0.5"
-            >
-              {SCOPE_OPTIONS.map((option) => {
-                const active = scope === option.id;
-                return (
-                  <button
-                    key={option.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    onClick={() => setScope(option.id)}
-                    className={`relative isolate cursor-pointer rounded-md px-2.5 py-1.5 font-medium text-xs transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                      active ? "text-foreground" : "text-muted-foreground hover:text-foreground"
-                    }`}
-                  >
-                    {active && (
-                      <MotionPill className="rounded-md bg-background shadow-xs dark:bg-input" />
-                    )}
-                    <span className="relative z-10">{option.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </MotionPillGroup>
+          <SegmentedPillTabs
+            groupId="dashboard-scope"
+            ariaLabel="统计时间范围"
+            options={SCOPE_OPTIONS}
+            value={scope}
+            onChange={setScope}
+          />
 
           <Button
             id="btn-refresh-dashboard"
@@ -402,117 +449,47 @@ function AdminDashboardPage() {
         </Alert>
       )}
 
-      {/* Real KPI summary cards with DigitSwap */}
       <section aria-label="核心内容指标" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Card
-          render={<Link to="/admin/articles" />}
-          className="group min-w-0 transition-colors hover:border-ring/40 hover:bg-accent/25"
-        >
-          <CardHeader className="gap-2 pb-4">
-            <div className="flex items-center justify-between text-muted-foreground text-xs">
-              <span>文章数</span>
-              <NewspaperIcon className="size-4 text-muted-foreground/80" />
-            </div>
-            <div className="font-heading text-3xl font-semibold tracking-tight text-foreground">
-              <RollingNumber value={scopeCounts.articles} />
-            </div>
-            <CardDescription className="text-xs">
-              {data.health.articlesMissingCover > 0
-                ? `${data.health.articlesMissingCover} 篇待补充封面`
-                : `全站累计 ${data.counts.articles} 篇`}
-            </CardDescription>
-          </CardHeader>
-        </Card>
-
-        <Card
-          render={<Link to="/admin/projects" />}
-          className="group min-w-0 transition-colors hover:border-ring/40 hover:bg-accent/25"
-        >
-          <CardHeader className="gap-2 pb-4">
-            <div className="flex items-center justify-between text-muted-foreground text-xs">
-              <span>项目数</span>
-              <FolderKanbanIcon className="size-4 text-muted-foreground/80" />
-            </div>
-            <div className="font-heading text-3xl font-semibold tracking-tight text-foreground">
-              <RollingNumber value={scopeCounts.projects} />
-            </div>
-            <CardDescription className="text-xs">
-              {data.health.projectsMissingUrl > 0
-                ? `${data.health.projectsMissingUrl} 个待补项目链接`
-                : `全站累计 ${data.counts.projects} 个`}
-            </CardDescription>
-          </CardHeader>
-        </Card>
-
-        <Card
-          render={<Link to="/admin/gallery" />}
-          className="group min-w-0 transition-colors hover:border-ring/40 hover:bg-accent/25"
-        >
-          <CardHeader className="gap-2 pb-4">
-            <div className="flex items-center justify-between text-muted-foreground text-xs">
-              <span>图库资源</span>
-              <ImagesIcon className="size-4 text-muted-foreground/80" />
-            </div>
-            <div className="font-heading text-3xl font-semibold tracking-tight text-foreground">
-              <RollingNumber value={scopeCounts.gallery} />
-            </div>
-            <CardDescription className="text-xs">
-              上传目录 {data.health.uploadsFileCount} 文件 ·{" "}
-              {formatBytes(data.health.uploadsTotalBytes)}
-            </CardDescription>
-          </CardHeader>
-        </Card>
-
-        <Card className="min-w-0">
-          <CardHeader className="gap-2 pb-4">
-            <div className="flex items-center justify-between text-muted-foreground text-xs">
-              <span>创作字数</span>
-              <TagIcon className="size-4 text-muted-foreground/80" />
-            </div>
-            <div className="font-heading text-3xl font-semibold tracking-tight text-foreground">
-              <RollingNumber value={scopeCounts.totalWords} />
-            </div>
-            <CardDescription className="text-xs">
-              覆盖 {scopeCounts.uniqueTags} 个独立标签 · 同步于 {data.syncedTimeLabel}
-            </CardDescription>
-          </CardHeader>
-        </Card>
+        {kpiCards.map((item) => {
+          const Icon = item.icon;
+          return (
+            <Card
+              key={item.label}
+              render={item.to ? <Link to={item.to} /> : undefined}
+              className={
+                item.to
+                  ? "group min-w-0 transition-colors hover:border-ring/40 hover:bg-accent/25"
+                  : "min-w-0"
+              }
+            >
+              <CardHeader className="gap-2 pb-4">
+                <div className="flex items-center justify-between text-muted-foreground text-xs">
+                  <span>{item.label}</span>
+                  <Icon className="size-4 text-muted-foreground/80" />
+                </div>
+                <div className="font-heading text-3xl font-semibold tracking-tight text-foreground">
+                  <RollingNumber value={item.value} />
+                </div>
+                <CardDescription className="text-xs">{item.description}</CardDescription>
+              </CardHeader>
+            </Card>
+          );
+        })}
       </section>
 
-      {/* Visual analytics row: publishing rhythm bar chart + content composition donut */}
       <section aria-label="内容趋势与构成" className="grid gap-6 lg:grid-cols-12">
         <Card className="min-w-0 lg:col-span-7">
           <CardHeader className="flex flex-col gap-3 sm:grid">
             <CardTitle className="text-base">内容发布节奏</CardTitle>
             <CardAction className="self-start justify-self-start sm:justify-self-end">
-              <MotionPillGroup id="chart-window">
-                <div
-                  role="tablist"
-                  aria-label="图表时间跨度"
-                  className="inline-flex items-center gap-0.5 rounded-lg border bg-muted/60 p-0.5"
-                >
-                  {CHART_WINDOW_OPTIONS.map((option) => {
-                    const active = chartMonths === option.id;
-                    return (
-                      <button
-                        key={option.id}
-                        type="button"
-                        role="tab"
-                        aria-selected={active}
-                        onClick={() => setChartMonths(option.id)}
-                        className={`relative isolate cursor-pointer rounded-md px-2 py-1 font-medium text-xs transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                          active ? "text-foreground" : "text-muted-foreground hover:text-foreground"
-                        }`}
-                      >
-                        {active && (
-                          <MotionPill className="rounded-md bg-background shadow-xs dark:bg-input" />
-                        )}
-                        <span className="relative z-10">{option.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </MotionPillGroup>
+              <SegmentedPillTabs
+                groupId="chart-window"
+                ariaLabel="图表时间跨度"
+                options={CHART_WINDOW_OPTIONS}
+                value={chartMonths}
+                onChange={setChartMonths}
+                compact
+              />
             </CardAction>
           </CardHeader>
           <CardPanel>
@@ -554,7 +531,6 @@ function AdminDashboardPage() {
         </Card>
       </section>
 
-      {/* Operational readiness + Recent activity */}
       <section aria-label="运行状态与最近更新" className="grid gap-6 lg:grid-cols-12">
         <Card className="min-w-0 lg:col-span-5">
           <CardHeader>
@@ -642,35 +618,14 @@ function AdminDashboardPage() {
           <CardHeader className="flex flex-col gap-3 sm:grid">
             <CardTitle className="text-base">最近更新动态</CardTitle>
             <CardAction className="self-start justify-self-start sm:justify-self-end">
-              <MotionPillGroup id="activity-filter">
-                <div
-                  role="tablist"
-                  aria-label="筛选动态类型"
-                  className="inline-flex items-center gap-0.5 rounded-lg border bg-muted/60 p-0.5"
-                >
-                  {ACTIVITY_FILTER_OPTIONS.map((option) => {
-                    const active =
-                      option.id === "all" ? selectedKind === null : selectedKind === option.id;
-                    return (
-                      <button
-                        key={option.id}
-                        type="button"
-                        role="tab"
-                        aria-selected={active}
-                        onClick={() => setSelectedKind(option.id === "all" ? null : option.id)}
-                        className={`relative isolate cursor-pointer rounded-md px-2 py-1 font-medium text-xs transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                          active ? "text-foreground" : "text-muted-foreground hover:text-foreground"
-                        }`}
-                      >
-                        {active && (
-                          <MotionPill className="rounded-md bg-background shadow-xs dark:bg-input" />
-                        )}
-                        <span className="relative z-10">{option.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </MotionPillGroup>
+              <SegmentedPillTabs
+                groupId="activity-filter"
+                ariaLabel="筛选动态类型"
+                options={ACTIVITY_FILTER_OPTIONS}
+                value={selectedKind ?? "all"}
+                onChange={(next) => setSelectedKind(next === "all" ? null : next)}
+                compact
+              />
             </CardAction>
           </CardHeader>
 

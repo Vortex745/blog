@@ -4,18 +4,11 @@ export const UNDO_MAX_DEPTH = 100;
 export const UNDO_COALESCE_WINDOW_MS = 400;
 
 export type UndoEditSource = "typing" | "discrete";
-
-export type SelectionRange = {
-  start: number;
-  end: number;
-};
+export type SelectionRange = { start: number; end: number };
 
 export type DiscreteTextCommit = (
   nextValue: string,
-  options?: {
-    previousSelection?: SelectionRange;
-    nextSelection?: SelectionRange;
-  },
+  options?: { previousSelection?: SelectionRange; nextSelection?: SelectionRange },
 ) => void;
 
 export type UndoSnapshot<T> = {
@@ -32,11 +25,7 @@ export type UndoStack<T> = {
   future: UndoSnapshot<T>[];
 };
 
-export type TagInputState = {
-  tags: string[];
-  draft: string;
-};
-
+export type TagInputState = { tags: string[]; draft: string };
 export type UndoShortcutIntent = "undo" | "redo" | null;
 
 export type UndoShortcutEvent = {
@@ -49,7 +38,7 @@ export type UndoShortcutEvent = {
   keyCode?: number;
 };
 
-export type PushTextOptions = {
+export type PushUndoOptions = {
   source?: UndoEditSource;
   previousSelection?: SelectionRange;
   selection?: SelectionRange;
@@ -57,26 +46,18 @@ export type PushTextOptions = {
   maxDepth?: number;
 };
 
-export type PushTagOptions = {
-  source?: UndoEditSource;
-  previousSelection?: SelectionRange;
-  selection?: SelectionRange;
-  now?: number;
-  maxDepth?: number;
-};
+export type PushTextOptions = PushUndoOptions;
+export type PushTagOptions = PushUndoOptions;
+
+export type RevisionedStack<T> = { stack: UndoStack<T>; rev: number };
 
 export function matchUndoShortcut(event: UndoShortcutEvent): UndoShortcutIntent {
-  if (event.isComposing || event.keyCode === 229) return null;
-  if (event.altKey) return null;
+  if (event.isComposing || event.keyCode === 229 || event.altKey) return null;
   if (!event.ctrlKey && !event.metaKey) return null;
 
   const key = event.key.toLowerCase();
-  if (key === "z") {
-    return event.shiftKey ? "redo" : "undo";
-  }
-  if (key === "y" && event.ctrlKey && !event.metaKey && !event.shiftKey) {
-    return "redo";
-  }
+  if (key === "z") return event.shiftKey ? "redo" : "undo";
+  if (key === "y" && event.ctrlKey && !event.metaKey && !event.shiftKey) return "redo";
   return null;
 }
 
@@ -119,12 +100,8 @@ function isContiguousCaretMove(
   nextSelection: SelectionRange | undefined,
   delta: number,
 ): boolean {
-  if (prevStart === undefined || prevEnd === undefined || !nextSelection) {
-    return true;
-  }
-  if (prevStart !== prevEnd || nextSelection.start !== nextSelection.end) {
-    return false;
-  }
+  if (prevStart === undefined || prevEnd === undefined || !nextSelection) return true;
+  if (prevStart !== prevEnd || nextSelection.start !== nextSelection.end) return false;
   return nextSelection.start === prevStart + delta;
 }
 
@@ -132,12 +109,10 @@ function shouldCoalesceTextBurst(
   prevText: string,
   lastPastText: string | undefined,
   nextText: string,
-  prevSnapshot: {
-    timestamp: number;
-    source: UndoEditSource;
-    selectionStart?: number;
-    selectionEnd?: number;
-  },
+  prevSnapshot: Pick<
+    UndoSnapshot<unknown>,
+    "timestamp" | "source" | "selectionStart" | "selectionEnd"
+  >,
   nextSelection: SelectionRange | undefined,
   now: number,
 ): boolean {
@@ -158,12 +133,9 @@ function shouldCoalesceTextBurst(
   ) {
     return false;
   }
-
   if (lastPastText !== undefined) {
     const prevDelta = prevText.length - lastPastText.length;
-    if ((prevDelta > 0 && nextDelta < 0) || (prevDelta < 0 && nextDelta > 0)) {
-      return false;
-    }
+    if ((prevDelta > 0 && nextDelta < 0) || (prevDelta < 0 && nextDelta > 0)) return false;
   }
   return true;
 }
@@ -174,37 +146,42 @@ function inferBaselineSelection(
   nextSelection: SelectionRange | undefined,
 ): SelectionRange | undefined {
   if (!nextSelection) return undefined;
-  const delta = nextText.length - prevText.length;
-  const start = Math.max(0, Math.min(nextSelection.start - delta, prevText.length));
+  const start = Math.max(
+    0,
+    Math.min(nextSelection.start - (nextText.length - prevText.length), prevText.length),
+  );
   return { start, end: start };
 }
 
 function appendBounded<T>(items: UndoSnapshot<T>[], entry: UndoSnapshot<T>, maxDepth: number) {
   const safeMax = Math.max(1, maxDepth);
-  if (items.length < safeMax) {
-    return [...items, entry];
-  }
-  return [...items.slice(items.length - safeMax + 1), entry];
+  return items.length < safeMax
+    ? [...items, entry]
+    : [...items.slice(items.length - safeMax + 1), entry];
 }
 
-export function pushUndoText(
-  stack: UndoStack<string>,
-  nextValue: string,
-  options?: PushTextOptions,
-): UndoStack<string> {
-  if (nextValue === stack.present.value) return stack;
-
-  const requestedSource = options?.source ?? "typing";
+function pushUndoEntry<T>(
+  stack: UndoStack<T>,
+  nextValue: T,
+  prevText: string,
+  nextText: string,
+  lastPastText: string | undefined,
+  canCoalesce: boolean,
+  requestedSource: UndoEditSource,
+  options?: PushUndoOptions,
+): UndoStack<T> {
   const now = options?.now ?? Date.now();
   const maxDepth = options?.maxDepth ?? UNDO_MAX_DEPTH;
-  const lastPastValue = stack.past.length > 0 ? stack.past[stack.past.length - 1].value : undefined;
+  const selectionStart = options?.selection?.start;
+  const selectionEnd = options?.selection?.end;
 
   if (
+    canCoalesce &&
     requestedSource === "typing" &&
     shouldCoalesceTextBurst(
-      stack.present.value,
-      lastPastValue,
-      nextValue,
+      prevText,
+      lastPastText,
+      nextText,
       stack.present,
       options?.selection,
       now,
@@ -212,29 +189,23 @@ export function pushUndoText(
   ) {
     return {
       past: stack.past,
-      present: {
-        value: nextValue,
-        selectionStart: options?.selection?.start,
-        selectionEnd: options?.selection?.end,
-        timestamp: now,
-        source: "typing",
-      },
+      present: { value: nextValue, selectionStart, selectionEnd, timestamp: now, source: "typing" },
       future: [],
     };
   }
 
   const effectiveSource: UndoEditSource =
-    requestedSource === "typing" && isSingleCharTypingDelta(stack.present.value, nextValue)
+    canCoalesce && requestedSource === "typing" && isSingleCharTypingDelta(prevText, nextText)
       ? "typing"
       : "discrete";
 
   const previousSelection =
     options?.previousSelection ??
-    (stack.present.selectionStart === undefined
-      ? inferBaselineSelection(stack.present.value, nextValue, options?.selection)
+    (canCoalesce && stack.present.selectionStart === undefined
+      ? inferBaselineSelection(prevText, nextText, options?.selection)
       : undefined);
 
-  const archivedPresent: UndoSnapshot<string> = previousSelection
+  const archivedPresent = previousSelection
     ? {
         ...stack.present,
         selectionStart: previousSelection.start,
@@ -246,8 +217,8 @@ export function pushUndoText(
     past: appendBounded(stack.past, archivedPresent, maxDepth),
     present: {
       value: nextValue,
-      selectionStart: options?.selection?.start,
-      selectionEnd: options?.selection?.end,
+      selectionStart,
+      selectionEnd,
       timestamp: now,
       source: effectiveSource,
     },
@@ -255,12 +226,27 @@ export function pushUndoText(
   };
 }
 
+export function pushUndoText(
+  stack: UndoStack<string>,
+  nextValue: string,
+  options?: PushTextOptions,
+): UndoStack<string> {
+  if (nextValue === stack.present.value) return stack;
+  const lastPastText = stack.past.at(-1)?.value;
+  return pushUndoEntry(
+    stack,
+    nextValue,
+    stack.present.value,
+    nextValue,
+    lastPastText,
+    true,
+    options?.source ?? "typing",
+    options,
+  );
+}
+
 function areStringArraysEqual(a: readonly string[], b: readonly string[]): boolean {
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i += 1) {
-    if (a[i] !== b[i]) return false;
-  }
-  return true;
+  return a.length === b.length && a.every((item, i) => item === b[i]);
 }
 
 export function pushUndoTagState(
@@ -270,78 +256,23 @@ export function pushUndoTagState(
 ): UndoStack<TagInputState> {
   const prevState = stack.present.value;
   const sameTags = areStringArraysEqual(prevState.tags, nextState.tags);
-  if (sameTags && prevState.draft === nextState.draft) {
-    return stack;
-  }
+  if (sameTags && prevState.draft === nextState.draft) return stack;
 
-  const normalizedNext: TagInputState = {
-    tags: [...nextState.tags],
-    draft: nextState.draft,
-  };
-  const requestedSource = options?.source ?? (sameTags ? "typing" : "discrete");
-  const now = options?.now ?? Date.now();
-  const maxDepth = options?.maxDepth ?? UNDO_MAX_DEPTH;
-  const lastPast = stack.past.length > 0 ? stack.past[stack.past.length - 1].value : undefined;
+  const normalizedNext: TagInputState = { tags: [...nextState.tags], draft: nextState.draft };
+  const lastPast = stack.past.at(-1)?.value;
   const lastPastDraft =
     lastPast && areStringArraysEqual(lastPast.tags, prevState.tags) ? lastPast.draft : undefined;
 
-  if (
-    sameTags &&
-    requestedSource === "typing" &&
-    shouldCoalesceTextBurst(
-      prevState.draft,
-      lastPastDraft,
-      normalizedNext.draft,
-      stack.present,
-      options?.selection,
-      now,
-    )
-  ) {
-    return {
-      past: stack.past,
-      present: {
-        value: normalizedNext,
-        selectionStart: options?.selection?.start,
-        selectionEnd: options?.selection?.end,
-        timestamp: now,
-        source: "typing",
-      },
-      future: [],
-    };
-  }
-
-  const effectiveSource: UndoEditSource =
-    sameTags &&
-    requestedSource === "typing" &&
-    isSingleCharTypingDelta(prevState.draft, normalizedNext.draft)
-      ? "typing"
-      : "discrete";
-
-  const previousSelection =
-    options?.previousSelection ??
-    (sameTags && stack.present.selectionStart === undefined
-      ? inferBaselineSelection(prevState.draft, normalizedNext.draft, options?.selection)
-      : undefined);
-
-  const archivedPresent: UndoSnapshot<TagInputState> = previousSelection
-    ? {
-        ...stack.present,
-        selectionStart: previousSelection.start,
-        selectionEnd: previousSelection.end,
-      }
-    : stack.present;
-
-  return {
-    past: appendBounded(stack.past, archivedPresent, maxDepth),
-    present: {
-      value: normalizedNext,
-      selectionStart: options?.selection?.start,
-      selectionEnd: options?.selection?.end,
-      timestamp: now,
-      source: effectiveSource,
-    },
-    future: [],
-  };
+  return pushUndoEntry(
+    stack,
+    normalizedNext,
+    prevState.draft,
+    normalizedNext.draft,
+    lastPastDraft,
+    sameTags,
+    options?.source ?? (sameTags ? "typing" : "discrete"),
+    options,
+  );
 }
 
 export function undoStack<T>(stack: UndoStack<T>): UndoStack<T> {
@@ -349,10 +280,7 @@ export function undoStack<T>(stack: UndoStack<T>): UndoStack<T> {
   const previous = stack.past[stack.past.length - 1];
   return {
     past: stack.past.slice(0, -1),
-    present: {
-      ...previous,
-      timestamp: 0,
-    },
+    present: { ...previous, timestamp: 0 },
     future: [stack.present, ...stack.future],
   };
 }
@@ -362,25 +290,37 @@ export function redoStack<T>(stack: UndoStack<T>): UndoStack<T> {
   const next = stack.future[0];
   return {
     past: [...stack.past, stack.present],
-    present: {
-      ...next,
-      timestamp: 0,
-    },
+    present: { ...next, timestamp: 0 },
     future: stack.future.slice(1),
   };
+}
+
+export function readCurrentRevision<T>(
+  latest: RevisionedStack<T> | null,
+  state: RevisionedStack<T>,
+): RevisionedStack<T> {
+  return latest && latest.rev >= state.rev ? latest : state;
+}
+
+export function advanceRevision<T>(
+  latest: RevisionedStack<T> | null,
+  state: RevisionedStack<T>,
+  nextStack: UndoStack<T>,
+): RevisionedStack<T> {
+  return { stack: nextStack, rev: readCurrentRevision(latest, state).rev + 1 };
 }
 
 export function readInputSelection(
   target: HTMLInputElement | HTMLTextAreaElement | null | undefined,
 ): SelectionRange | undefined {
-  if (!target) return undefined;
-  if (typeof target.selectionStart !== "number" || typeof target.selectionEnd !== "number") {
+  if (
+    !target ||
+    typeof target.selectionStart !== "number" ||
+    typeof target.selectionEnd !== "number"
+  ) {
     return undefined;
   }
-  return {
-    start: target.selectionStart,
-    end: target.selectionEnd,
-  };
+  return { start: target.selectionStart, end: target.selectionEnd };
 }
 
 function toShortcutEvent(
@@ -397,17 +337,15 @@ function toShortcutEvent(
   };
 }
 
-type RevisionedStack<T> = {
-  stack: UndoStack<T>;
-  rev: number;
-};
-
-export function useUndoableText(initialValue = "", maxDepth = UNDO_MAX_DEPTH) {
-  const [state, setState] = useState<RevisionedStack<string>>(() => ({
-    stack: createUndoStack(initialValue),
+function useUndoableCore<T, El extends HTMLInputElement | HTMLTextAreaElement>(
+  createInitial: () => T,
+  getSelectionText: (value: T) => string,
+) {
+  const [state, setState] = useState<RevisionedStack<T>>(() => ({
+    stack: createUndoStack(createInitial()),
     rev: 0,
   }));
-  const latestRef = useRef<RevisionedStack<string> | null>(null);
+  const latestRef = useRef<RevisionedStack<T> | null>(null);
   const selectionRafRef = useRef<number | null>(null);
 
   function cancelPendingSelection() {
@@ -418,7 +356,7 @@ export function useUndoableText(initialValue = "", maxDepth = UNDO_MAX_DEPTH) {
   }
 
   function scheduleSelectionRestore(
-    target: HTMLInputElement | HTMLTextAreaElement | null | undefined,
+    target: El | null | undefined,
     expectedValue: string,
     start?: number,
     end?: number,
@@ -440,41 +378,83 @@ export function useUndoableText(initialValue = "", maxDepth = UNDO_MAX_DEPTH) {
     });
   }
 
-  function currentRevision(): RevisionedStack<string> {
-    return latestRef.current && latestRef.current.rev >= state.rev ? latestRef.current : state;
+  function currentRevision(): RevisionedStack<T> {
+    return readCurrentRevision(latestRef.current, state);
   }
 
-  function transition(
-    transform: (prev: UndoStack<string>) => UndoStack<string>,
-  ): UndoSnapshot<string> | null {
-    const current = currentRevision();
-    const nextStack = transform(current.stack);
-    if (nextStack === current.stack) return null;
-    const nextState = { stack: nextStack, rev: current.rev + 1 };
+  function commit(nextStack: UndoStack<T>): UndoSnapshot<T> {
+    const nextState = advanceRevision(latestRef.current, state, nextStack);
     latestRef.current = nextState;
     setState(nextState);
     return nextStack.present;
   }
 
-  function getValue(): string {
-    return currentRevision().stack.present.value;
+  function transition(transform: (prev: UndoStack<T>) => UndoStack<T>): UndoSnapshot<T> | null {
+    const current = currentRevision();
+    const nextStack = transform(current.stack);
+    return nextStack === current.stack ? null : commit(nextStack);
   }
 
-  function setTyping(nextValue: string, selection?: SelectionRange) {
+  function reset(nextValue: T) {
     cancelPendingSelection();
-    transition((prev) =>
-      pushUndoText(prev, nextValue, {
-        source: "typing",
-        selection,
-        now: Date.now(),
-        maxDepth,
-      }),
+    commit(resetUndoStack(nextValue));
+  }
+
+  function step(transform: (prev: UndoStack<T>) => UndoStack<T>, target?: El | null): T | null {
+    const restored = transition(transform);
+    if (!restored) return null;
+    scheduleSelectionRestore(
+      target,
+      getSelectionText(restored.value),
+      restored.selectionStart,
+      restored.selectionEnd,
+    );
+    return restored.value;
+  }
+
+  function undo(target?: El | null): T | null {
+    return step(undoStack, target);
+  }
+
+  function redo(target?: El | null): T | null {
+    return step(redoStack, target);
+  }
+
+  function handleKeyDown(event: KeyboardEvent<El>): T | null {
+    const intent = matchUndoShortcut(toShortcutEvent(event));
+    if (!intent) return null;
+    event.preventDefault();
+    return intent === "undo" ? undo(event.currentTarget) : redo(event.currentTarget);
+  }
+
+  return {
+    state,
+    currentRevision,
+    cancelPendingSelection,
+    transition,
+    reset,
+    undo,
+    redo,
+    handleKeyDown,
+  };
+}
+
+export function useUndoableText(initialValue = "", maxDepth = UNDO_MAX_DEPTH) {
+  const core = useUndoableCore<string, HTMLInputElement | HTMLTextAreaElement>(
+    () => initialValue,
+    (value) => value,
+  );
+
+  function setTyping(nextValue: string, selection?: SelectionRange) {
+    core.cancelPendingSelection();
+    core.transition((prev) =>
+      pushUndoText(prev, nextValue, { source: "typing", selection, now: Date.now(), maxDepth }),
     );
   }
 
   const commitDiscrete: DiscreteTextCommit = (nextValue, options) => {
-    cancelPendingSelection();
-    transition((prev) =>
+    core.cancelPendingSelection();
+    core.transition((prev) =>
       pushUndoText(prev, nextValue, {
         source: "discrete",
         previousSelection: options?.previousSelection,
@@ -485,224 +465,77 @@ export function useUndoableText(initialValue = "", maxDepth = UNDO_MAX_DEPTH) {
     );
   };
 
-  function reset(nextValue: string) {
-    setState((prev) => ({
-      stack: resetUndoStack(nextValue),
-      rev: prev.rev + 1,
-    }));
-  }
-
-  function undo(target?: HTMLInputElement | HTMLTextAreaElement | null): string | null {
-    const restored = transition(undoStack);
-    if (!restored) return null;
-    scheduleSelectionRestore(
-      target,
-      restored.value,
-      restored.selectionStart,
-      restored.selectionEnd,
-    );
-    return restored.value;
-  }
-
-  function redo(target?: HTMLInputElement | HTMLTextAreaElement | null): string | null {
-    const restored = transition(redoStack);
-    if (!restored) return null;
-    scheduleSelectionRestore(
-      target,
-      restored.value,
-      restored.selectionStart,
-      restored.selectionEnd,
-    );
-    return restored.value;
-  }
-
   function onChange(event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) {
     setTyping(event.target.value, readInputSelection(event.target));
   }
 
-  function handleKeyDown(
-    event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>,
-  ): string | null {
-    const intent = matchUndoShortcut(toShortcutEvent(event));
-    if (!intent) return null;
-    event.preventDefault();
-    return intent === "undo" ? undo(event.currentTarget) : redo(event.currentTarget);
-  }
-
   function onKeyDown(event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) {
-    handleKeyDown(event);
+    core.handleKeyDown(event);
   }
 
+  const value = core.state.stack.present.value;
   return {
-    value: state.stack.present.value,
-    canUndo: state.stack.past.length > 0,
-    canRedo: state.stack.future.length > 0,
-    getValue,
+    value,
+    canUndo: core.state.stack.past.length > 0,
+    canRedo: core.state.stack.future.length > 0,
+    getValue: () => core.currentRevision().stack.present.value,
     setTyping,
     commitDiscrete,
-    reset,
-    undo,
-    redo,
+    reset: core.reset,
+    undo: core.undo,
+    redo: core.redo,
     onChange,
-    handleKeyDown,
+    handleKeyDown: core.handleKeyDown,
     onKeyDown,
-    bind: {
-      value: state.stack.present.value,
-      onChange,
-      onKeyDown,
-    },
+    bind: { value, onChange, onKeyDown },
   };
 }
 
 export type UndoableTextController = ReturnType<typeof useUndoableText>;
 
 export function useUndoableTags(initialTags: readonly string[] = [], maxDepth = UNDO_MAX_DEPTH) {
-  const [state, setState] = useState<RevisionedStack<TagInputState>>(() => ({
-    stack: createUndoStack({ tags: [...initialTags], draft: "" }),
-    rev: 0,
-  }));
-  const latestRef = useRef<RevisionedStack<TagInputState> | null>(null);
-  const selectionRafRef = useRef<number | null>(null);
-
-  function cancelPendingSelection() {
-    if (selectionRafRef.current !== null) {
-      cancelAnimationFrame(selectionRafRef.current);
-      selectionRafRef.current = null;
-    }
-  }
-
-  function scheduleSelectionRestore(
-    target: HTMLInputElement | null | undefined,
-    expectedDraft: string,
-    start?: number,
-    end?: number,
-  ) {
-    cancelPendingSelection();
-    if (!target) return;
-    selectionRafRef.current = requestAnimationFrame(() => {
-      selectionRafRef.current = null;
-      if (!target.isConnected || document.activeElement !== target) return;
-      if (target.value !== expectedDraft) return;
-      try {
-        const length = target.value.length;
-        const nextStart = start === undefined ? length : Math.max(0, Math.min(start, length));
-        const nextEnd = end === undefined ? nextStart : Math.max(nextStart, Math.min(end, length));
-        target.setSelectionRange(nextStart, nextEnd);
-      } catch {
-        return;
-      }
-    });
-  }
-
-  function currentRevision(): RevisionedStack<TagInputState> {
-    return latestRef.current && latestRef.current.rev >= state.rev ? latestRef.current : state;
-  }
-
-  function transition(
-    transform: (prev: UndoStack<TagInputState>) => UndoStack<TagInputState>,
-  ): UndoSnapshot<TagInputState> | null {
-    const current = currentRevision();
-    const nextStack = transform(current.stack);
-    if (nextStack === current.stack) return null;
-    const nextState = { stack: nextStack, rev: current.rev + 1 };
-    latestRef.current = nextState;
-    setState(nextState);
-    return nextStack.present;
-  }
-
-  function getTags(): string[] {
-    return currentRevision().stack.present.value.tags;
-  }
+  const core = useUndoableCore<TagInputState, HTMLInputElement>(
+    () => ({ tags: [...initialTags], draft: "" }),
+    (value) => value.draft,
+  );
 
   function setDraft(nextDraft: string, selection?: SelectionRange) {
-    cancelPendingSelection();
-    transition((prev) =>
+    core.cancelPendingSelection();
+    core.transition((prev) =>
       pushUndoTagState(
         prev,
         { tags: prev.present.value.tags, draft: nextDraft },
-        {
-          source: "typing",
-          selection,
-          now: Date.now(),
-          maxDepth,
-        },
+        { source: "typing", selection, now: Date.now(), maxDepth },
       ),
     );
   }
 
   function commitTags(nextTags: readonly string[], nextDraft?: string) {
-    cancelPendingSelection();
-    transition((prev) =>
+    core.cancelPendingSelection();
+    core.transition((prev) =>
       pushUndoTagState(
         prev,
-        {
-          tags: [...nextTags],
-          draft: nextDraft ?? prev.present.value.draft,
-        },
-        {
-          source: "discrete",
-          now: Date.now(),
-          maxDepth,
-        },
+        { tags: [...nextTags], draft: nextDraft ?? prev.present.value.draft },
+        { source: "discrete", now: Date.now(), maxDepth },
       ),
     );
   }
 
-  function reset(nextTags: readonly string[] = []) {
-    setState((prev) => ({
-      stack: resetUndoStack({ tags: [...nextTags], draft: "" }),
-      rev: prev.rev + 1,
-    }));
-  }
-
-  function undo(target?: HTMLInputElement | null): TagInputState | null {
-    const restored = transition(undoStack);
-    if (!restored) return null;
-    scheduleSelectionRestore(
-      target,
-      restored.value.draft,
-      restored.selectionStart,
-      restored.selectionEnd,
-    );
-    return restored.value;
-  }
-
-  function redo(target?: HTMLInputElement | null): TagInputState | null {
-    const restored = transition(redoStack);
-    if (!restored) return null;
-    scheduleSelectionRestore(
-      target,
-      restored.value.draft,
-      restored.selectionStart,
-      restored.selectionEnd,
-    );
-    return restored.value;
-  }
-
-  function onDraftChange(event: ChangeEvent<HTMLInputElement>) {
-    setDraft(event.target.value, readInputSelection(event.target));
-  }
-
-  function handleKeyDown(event: KeyboardEvent<HTMLInputElement>): TagInputState | null {
-    const intent = matchUndoShortcut(toShortcutEvent(event));
-    if (!intent) return null;
-    event.preventDefault();
-    return intent === "undo" ? undo(event.currentTarget) : redo(event.currentTarget);
-  }
-
   return {
-    tags: state.stack.present.value.tags,
-    draft: state.stack.present.value.draft,
-    canUndo: state.stack.past.length > 0,
-    canRedo: state.stack.future.length > 0,
-    getTags,
+    tags: core.state.stack.present.value.tags,
+    draft: core.state.stack.present.value.draft,
+    canUndo: core.state.stack.past.length > 0,
+    canRedo: core.state.stack.future.length > 0,
+    getTags: () => core.currentRevision().stack.present.value.tags,
     setDraft,
     commitTags,
-    reset,
-    undo,
-    redo,
-    onDraftChange,
-    handleKeyDown,
+    reset: (nextTags: readonly string[] = []) => core.reset({ tags: [...nextTags], draft: "" }),
+    undo: core.undo,
+    redo: core.redo,
+    onDraftChange: (event: ChangeEvent<HTMLInputElement>) => {
+      setDraft(event.target.value, readInputSelection(event.target));
+    },
+    handleKeyDown: core.handleKeyDown,
   };
 }
 

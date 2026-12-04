@@ -1,57 +1,104 @@
 import { createFileRoute } from "@tanstack/react-router";
 import {
+  getContentRevision,
   jsonResponse,
   readContentArticles,
   readContentProjects,
   searchQuerySchema,
 } from "@blog/core";
 
-export async function GET(request: Request): Promise<Response> {
-  const url = new URL(request.url);
-  const { q, type, year } = searchQuerySchema.parse(Object.fromEntries(url.searchParams));
+type IndexedSearchItem = {
+  item: {
+    id: string;
+    title: string;
+    description: string;
+    date: string;
+    tags: string[];
+    type: "article" | "project";
+    url: string;
+  };
+  titleLower: string;
+  descLower: string;
+  tagsLower: string[];
+  year: string;
+};
+
+let searchIndexCache: { rev: string; entries: IndexedSearchItem[] } | null = null;
+
+async function getSearchIndex(): Promise<IndexedSearchItem[]> {
+  const rev = getContentRevision();
+  if (searchIndexCache && searchIndexCache.rev === rev) {
+    return searchIndexCache.entries;
+  }
 
   const [sqliteArticles, sqliteProjects] = await Promise.all([
     readContentArticles().catch(() => []),
     readContentProjects().catch(() => []),
   ]);
 
-  const articles = sqliteArticles.map((a) => ({
-    id: `local-${a.id || a.title || ""}`,
-    title: a.title || "",
-    description: a.description || "无简介",
-    date: a.date.toISOString(),
-    tags: a.tags,
-    type: "article" as const,
-    url: `/articles/local-${encodeURIComponent(a.id || a.title || "")}`,
-  }));
+  const entries: IndexedSearchItem[] = [
+    ...sqliteArticles.map((a) => {
+      const title = a.title || "";
+      const description = a.description || "无简介";
+      return {
+        item: {
+          id: `local-${a.id || a.title || ""}`,
+          title,
+          description,
+          date: a.date.toISOString(),
+          tags: a.tags,
+          type: "article" as const,
+          url: `/articles/local-${encodeURIComponent(a.id || a.title || "")}`,
+        },
+        titleLower: title.toLowerCase(),
+        descLower: description.toLowerCase(),
+        tagsLower: a.tags.map((tag) => tag.toLowerCase()),
+        year: a.date.getFullYear().toString(),
+      };
+    }),
+    ...sqliteProjects.map((p) => {
+      const title = p.title || "";
+      const description = p.description || "";
+      return {
+        item: {
+          id: `local-${p.id || p.title || ""}`,
+          title,
+          description,
+          date: p.date.toISOString(),
+          tags: p.tags,
+          type: "project" as const,
+          url: `/projects/local-${encodeURIComponent(p.id || p.title || "")}`,
+        },
+        titleLower: title.toLowerCase(),
+        descLower: description.toLowerCase(),
+        tagsLower: p.tags.map((tag) => tag.toLowerCase()),
+        year: p.date.getFullYear().toString(),
+      };
+    }),
+  ];
 
-  const projects = sqliteProjects.map((p) => ({
-    id: `local-${p.id || p.title || ""}`,
-    title: p.title || "",
-    description: p.description || "",
-    date: p.date.toISOString(),
-    tags: p.tags,
-    type: "project" as const,
-    url: `/projects/local-${encodeURIComponent(p.id || p.title || "")}`,
-  }));
+  searchIndexCache = { rev, entries };
+  return entries;
+}
 
-  let items = [...articles, ...projects];
+export async function GET(request: Request): Promise<Response> {
+  const url = new URL(request.url);
+  const { q, type, year } = searchQuerySchema.parse(Object.fromEntries(url.searchParams));
+  const entries = await getSearchIndex();
 
-  if (q) {
-    items = items.filter(
-      (item) =>
-        item.title.toLowerCase().includes(q) ||
-        item.description.toLowerCase().includes(q) ||
-        item.tags.some((tag) => tag.toLowerCase().includes(q)),
-    );
-  }
-
-  if (type !== "all") {
-    items = items.filter((item) => item.type === type);
-  }
-
-  if (year !== "all") {
-    items = items.filter((item) => new Date(item.date).getFullYear().toString() === year);
+  const items = [];
+  for (const entry of entries) {
+    if (type !== "all" && entry.item.type !== type) continue;
+    if (year !== "all" && entry.year !== year) continue;
+    if (
+      q &&
+      !entry.titleLower.includes(q) &&
+      !entry.descLower.includes(q) &&
+      !entry.tagsLower.some((tag) => tag.includes(q))
+    ) {
+      continue;
+    }
+    items.push(entry.item);
   }
 
   return jsonResponse({ ok: true, items, total: items.length });

@@ -243,3 +243,29 @@ test("buildProjectLinks emits github before web and omits empty or unsafe links"
 
   assert.deepEqual(buildProjectLinks({ githubUrl: "   ", url: "" }), []);
 });
+
+test("image sanitization rejects protocol-relative URLs and unsafe gallery schemes", () => {
+  const article = normalizeDomainArticle(
+    { id: "a", title: "T", coverImage: "//evil.com/x.png" },
+    0,
+  );
+  assert.equal(article?.coverImage, "");
+
+  const unsafeGallery = normalizeDomainGallery(
+    { id: "g", title: "Unsafe", imageData: "javascript:alert(1)" },
+    0,
+  );
+  assert.equal(unsafeGallery?.imageData, "");
+
+  const protoRelGallery = normalizeDomainGallery(
+    { id: "g2", title: "Rel", imageData: "//evil.com/x.png" },
+    1,
+  );
+  assert.equal(protoRelGallery?.imageData, "");
+
+  const dataImgGallery = normalizeDomainGallery(
+    { id: "g3", title: "Data", imageData: "data:image/png;base64,iVBORw0KGgo=" },
+    2,
+  );
+  assert.equal(dataImgGallery?.imageData, "data:image/png;base64,iVBORw0KGgo=");
+});

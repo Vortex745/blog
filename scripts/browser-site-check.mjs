@@ -432,6 +432,160 @@ async function expectText(label, text) {
   }
 }
 
+async function installPageTransitionProbe(page) {
+  await page.evaluate(() => {
+    const record = {
+      seen: false,
+      sharedDuring: false,
+      mainNameDuring: "",
+      dockNameDuring: "",
+      chatNameDuring: "",
+      dockZDuring: "",
+      readyGroups: [],
+      animations: [],
+    };
+    window.__siteCheckPageTransition = record;
+    const activeStageName = () => {
+      const target = window.matchMedia("(min-width: 64rem)").matches
+        ? document.querySelector('[data-slot="public-main"]')
+        : document.querySelector('[data-slot="public-layout"]');
+      return target ? getComputedStyle(target).viewTransitionName : "";
+    };
+    const readVtn = (selector) => {
+      const el = document.querySelector(selector);
+      return el ? getComputedStyle(el).viewTransitionName : "";
+    };
+    if (!window.__siteCheckTransitionObserver) {
+      window.__siteCheckTransitionObserver = new MutationObserver(() => {
+        const cur = window.__siteCheckPageTransition;
+        if (!cur || document.documentElement.dataset.pageTransition === undefined) return;
+        cur.seen = true;
+        if (document.documentElement.dataset.sharedTransition !== undefined) {
+          cur.sharedDuring = true;
+        }
+        cur.mainNameDuring = activeStageName();
+        cur.dockNameDuring = readVtn('[data-slot="public-dock"]');
+        cur.chatNameDuring = readVtn("#agent-chat-root");
+      });
+      window.__siteCheckTransitionObserver.observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ["data-page-transition", "data-shared-transition"],
+      });
+    }
+    if (!window.__siteCheckOrigAnimate) {
+      window.__siteCheckOrigAnimate = document.documentElement.animate.bind(
+        document.documentElement,
+      );
+      document.documentElement.animate = (keyframes, options) => {
+        const frames = Array.isArray(keyframes) ? keyframes : [keyframes];
+        const cur = window.__siteCheckPageTransition;
+        if (cur) {
+          cur.animations.push({
+            pseudo: options?.pseudoElement ?? "",
+            duration: options?.duration ?? 0,
+            first: frames[0],
+            last: frames[frames.length - 1],
+          });
+        }
+        return window.__siteCheckOrigAnimate(keyframes, options);
+      };
+    }
+    const nativeVT = (window.__siteCheckNativeStartVT ??=
+      document.startViewTransition.bind(document));
+    document.startViewTransition = (arg) => {
+      const vt = nativeVT(arg);
+      void vt.ready.then(() => {
+        queueMicrotask(() => {
+          const cur = window.__siteCheckPageTransition;
+          if (!cur || document.documentElement.dataset.pageTransition === undefined) return;
+          cur.dockZDuring = getComputedStyle(
+            document.documentElement,
+            "::view-transition-group(public-dock)",
+          ).zIndex;
+          cur.readyGroups = document
+            .getAnimations()
+            .map((a) => (a.effect && "pseudoElement" in a.effect ? a.effect.pseudoElement : null))
+            .filter(Boolean);
+        });
+      });
+      return vt;
+    };
+  });
+}
+
+async function runObservedThemeToggle(page, targetDark) {
+  await page.evaluate(() => {
+    const record = {
+      mainNameDuring: "",
+      dockNameDuring: "",
+      chatNameDuring: "",
+      cardNameDuring: "",
+      groups: [],
+    };
+    window.__siteCheckThemeTransition = record;
+    const nativeVT = (window.__siteCheckNativeStartVT ??=
+      document.startViewTransition.bind(document));
+    document.startViewTransition = (arg) => {
+      const vt = nativeVT(arg);
+      void vt.ready.then(() => {
+        const vtn = (sel) => {
+          const el = document.querySelector(sel);
+          return el ? getComputedStyle(el).viewTransitionName : "";
+        };
+        record.mainNameDuring = vtn('[data-slot="public-main"]');
+        record.dockNameDuring = vtn('[data-slot="public-dock"]');
+        record.chatNameDuring = vtn("#agent-chat-root");
+        record.cardNameDuring = vtn("main [data-slot='card']");
+        record.groups = document
+          .getAnimations()
+          .map((a) => (a.effect && "pseudoElement" in a.effect ? a.effect.pseudoElement : null))
+          .filter(Boolean);
+      });
+      return vt;
+    };
+  });
+  await page.click("#theme-toggle");
+  await page.waitForFunction(
+    (expectDark) =>
+      document.documentElement.classList.contains("dark") === expectDark &&
+      !document.documentElement.dataset.beuiVt,
+    targetDark,
+    { timeout: 3000 },
+  );
+  return page.evaluate(() => {
+    if (window.__siteCheckNativeStartVT) {
+      document.startViewTransition = window.__siteCheckNativeStartVT;
+    }
+    return window.__siteCheckThemeTransition;
+  });
+}
+
+function readPageTransitionProbe(page) {
+  return page.evaluate(() => {
+    const record = window.__siteCheckPageTransition;
+    const pick = (pseudo) => record.animations.findLast((entry) => entry.pseudo === pseudo) ?? null;
+    const main = document.querySelector('[data-slot="public-main"]');
+    const dock = document.querySelector('[data-slot="public-dock"]');
+    return {
+      seen: record.seen,
+      sharedDuring: record.sharedDuring,
+      mainNameDuring: record.mainNameDuring,
+      mainNameNow: main ? getComputedStyle(main).viewTransitionName : "",
+      dockNameDuring: record.dockNameDuring,
+      dockNameNow: dock ? getComputedStyle(dock).viewTransitionName : "",
+      chatNameDuring: record.chatNameDuring,
+      dockZDuring: record.dockZDuring,
+      sidebarName: document.querySelector("aside")?.style.viewTransitionName ?? "",
+      dockName: dock?.style.viewTransitionName ?? "",
+      staleRouteWrapper: document.querySelectorAll("main [data-transition-dir]").length,
+      readyGroups: record.readyGroups,
+      group: pick("::view-transition-group(page-transition)"),
+      old: pick("::view-transition-old(page-transition)"),
+      fresh: pick("::view-transition-new(page-transition)"),
+    };
+  });
+}
+
 async function checkCossThemeAndSearch() {
   await page.locator(".search-result-card").first().waitFor({ state: "visible", timeout: 8000 });
   check("coss ui：动态搜索结果渲染", true);
@@ -607,13 +761,17 @@ try {
   );
   await page.screenshot({ path: "screenshots/site-首页项目链接桌面.png" });
 
-  await page.click("#theme-toggle");
-  await page.waitForFunction(
-    () =>
-      document.documentElement.classList.contains("dark") &&
-      !document.documentElement.dataset.beuiVt,
-    { timeout: 3000 },
+  const themeTransition = await runObservedThemeToggle(page, true);
+  check(
+    "主题切换 circle-blur：主列、Dock 与 AI 浮窗均不带 view-transition-name，整页随圆形扩散同步变色",
+    themeTransition.mainNameDuring === "none" &&
+      themeTransition.dockNameDuring === "none" &&
+      themeTransition.chatNameDuring === "none" &&
+      themeTransition.groups.includes("::view-transition-new(root)") &&
+      !themeTransition.groups.some((group) => group.includes("(page-transition)")),
+    `mainName=${themeTransition.mainNameDuring}, dockName=${themeTransition.dockNameDuring}, chatName=${themeTransition.chatNameDuring}, groups=${JSON.stringify(themeTransition.groups)}`,
   );
+
   await page.mouse.move(10, 10);
   const homeProjectDesktopDark = await inspectHomeProjectCard(page, "PI 终端助手");
   check(
@@ -643,7 +801,6 @@ try {
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => done())));
 
-  // Client-side filter & navigation downward fly-in transition check
   await page.locator('#home-type-filters button[data-filter="article"]').click();
   await page.waitForURL((url) => url.searchParams.get("type") === "article", { timeout: 5000 });
   const feedMotion = await page.locator("#home-feed-panel").evaluate((el) => ({
@@ -659,19 +816,39 @@ try {
   await page.evaluate(() => {
     window.__siteCheckDockToken = "dock-spa-alive";
   });
+  await installPageTransitionProbe(page);
   await page.locator('nav[aria-label="主导航"] a', { hasText: "归档" }).click();
   await page.waitForURL((url) => url.pathname === "/archive", { timeout: 5000 });
-  const routeMotion = await page
-    .locator("main [data-transition-dir]")
-    .first()
-    .evaluate((el) => ({
-      dir: el.getAttribute("data-transition-dir"),
-      animationName: getComputedStyle(el).animationName,
-    }));
+  await page.waitForFunction(
+    () =>
+      Boolean(window.__siteCheckPageTransition?.seen) &&
+      document.documentElement.dataset.pageTransition === undefined,
+    { timeout: 3000 },
+  );
+  const routeTransition = await readPageTransitionProbe(page);
   check(
-    "页面切换向下飞入过渡：首页 -> 归档为 down",
-    routeMotion.dir === "down" && routeMotion.animationName === "public-main-enter-down",
-    `dir=${routeMotion.dir}, animation=${routeMotion.animationName}`,
+    "页面切换 stack 过渡：首页 -> 归档锁定固定舞台、Dock 与 AI 浮窗置顶、旧页后退压暗且新页以卡片堆叠方式短距落下",
+    routeTransition.seen &&
+      routeTransition.mainNameDuring === "page-transition" &&
+      routeTransition.mainNameNow === "none" &&
+      routeTransition.dockNameDuring === "public-dock" &&
+      routeTransition.dockNameNow === "none" &&
+      routeTransition.chatNameDuring === "public-agent-chat" &&
+      routeTransition.dockZDuring === "2" &&
+      routeTransition.sidebarName === "" &&
+      routeTransition.dockName === "" &&
+      routeTransition.staleRouteWrapper === 0 &&
+      routeTransition.group?.duration === 360 &&
+      routeTransition.group?.first?.height === "704px" &&
+      routeTransition.group?.last?.height === "704px" &&
+      routeTransition.old?.last?.transform === "translateY(-8px) scale(0.96)" &&
+      routeTransition.old?.last?.opacity === 0.6 &&
+      routeTransition.old?.duration === 360 &&
+      routeTransition.fresh?.first?.transform === "translateY(32px) scale(0.985)" &&
+      routeTransition.fresh?.first?.opacity === 0 &&
+      routeTransition.fresh?.last?.transform === "translateY(0px) scale(1)" &&
+      routeTransition.fresh?.duration === 360,
+    `seen=${routeTransition.seen}, stageH=${routeTransition.group?.first?.height}, dockZ=${routeTransition.dockZDuring}, old=${JSON.stringify(routeTransition.old?.last)}, new=${JSON.stringify(routeTransition.fresh?.first)}`,
   );
   await page.mouse.move(10, 10);
   await page.waitForFunction(
@@ -704,10 +881,25 @@ try {
     afterSwitchWidths.map((t) => `${t.label}:${t.width}px`).join(" "),
   );
 
-  // Multi-hop SPA switch: 归档 -> 关于 -> 图库 must NOT trigger full-page reloads
-  // and the tracked indicator pill must settle cleanly onto the active tab.
+  await installPageTransitionProbe(page);
   await page.locator('nav[aria-label="主导航"] a', { hasText: "关于" }).click();
   await page.waitForURL((url) => url.pathname === "/about", { timeout: 5000 });
+  await page.waitForFunction(
+    () =>
+      Boolean(window.__siteCheckPageTransition?.seen) &&
+      document.documentElement.dataset.pageTransition === undefined,
+    { timeout: 3000 },
+  );
+  const toAboutTransition = await readPageTransitionProbe(page);
+  check(
+    "Dock 切至矮页（归档 -> 关于）：舞台仍为 704px，新页只短距落下 32px / 360ms",
+    toAboutTransition.seen &&
+      toAboutTransition.group?.first?.height === "704px" &&
+      toAboutTransition.fresh?.first?.transform === "translateY(32px) scale(0.985)" &&
+      toAboutTransition.fresh?.duration === 360,
+    `stageH=${toAboutTransition.group?.first?.height}, new=${JSON.stringify(toAboutTransition.fresh?.first)}`,
+  );
+
   await page.locator('nav[aria-label="主导航"] a', { hasText: "图库" }).click();
   await page.waitForURL((url) => url.pathname === "/gallery", { timeout: 5000 });
   await page.mouse.move(10, 10);
@@ -731,6 +923,118 @@ try {
       dockMultiHop.dLeft <= 2 &&
       dockMultiHop.dWidth <= 2,
     `spa=${dockMultiHop.spaAlive}, pending=${dockMultiHop.hydrationPending}, dL=${dockMultiHop.dLeft.toFixed(1)}, dW=${dockMultiHop.dWidth.toFixed(1)}`,
+  );
+
+  await installPageTransitionProbe(page);
+  await page.locator('[data-slot="dock-search"] button[type="submit"]').click();
+  await page.locator('[data-slot="dock-search"] input[name="q"]').fill("葡萄");
+  await page.locator('[data-slot="dock-search"] input[name="q"]').press("Enter");
+  await page.waitForURL((url) => url.pathname === "/search", { timeout: 5000 });
+  await page.waitForFunction(
+    () =>
+      Boolean(window.__siteCheckPageTransition?.seen) &&
+      document.documentElement.dataset.pageTransition === undefined,
+    { timeout: 3000 },
+  );
+  const dockSearchTransition = await readPageTransitionProbe(page);
+  const dockSearchSpaAlive = await page.evaluate(
+    () => window.__siteCheckDockToken === "dock-spa-alive",
+  );
+  check(
+    "底部 Dock 搜索提交：走 SPA 路由且播统一短距 stack 过渡",
+    dockSearchSpaAlive &&
+      dockSearchTransition.seen &&
+      dockSearchTransition.group?.first?.height === "704px" &&
+      dockSearchTransition.fresh?.first?.transform === "translateY(32px) scale(0.985)",
+    `spa=${dockSearchSpaAlive}, stageH=${dockSearchTransition.group?.first?.height}, new=${JSON.stringify(dockSearchTransition.fresh?.first)}`,
+  );
+
+  await visit("/", "首页");
+  await expectText("首页", "葡萄种植指南");
+  await installPageTransitionProbe(page);
+  await page.locator('main a[href="/articles/local-grape"]').first().click();
+  await page.waitForURL((url) => url.pathname === "/articles/local-grape", { timeout: 5000 });
+  await page.waitForFunction(
+    () =>
+      Boolean(window.__siteCheckPageTransition?.seen) &&
+      document.documentElement.dataset.pageTransition === undefined,
+    { timeout: 3000 },
+  );
+  const forwardShared = await readPageTransitionProbe(page);
+  const forwardCard = await page.evaluate(() => {
+    const card = document.querySelector("main [data-slot='card']");
+    return {
+      vtShared: card?.getAttribute("data-vt-shared") ?? "",
+      cardComputedAtRest: card ? getComputedStyle(card).viewTransitionName : "",
+    };
+  });
+  check(
+    "共享形变：首页点文章卡片进入详情，双端配对 pt-card 并在结束后清空计算过渡名",
+    forwardShared.seen &&
+      forwardShared.sharedDuring &&
+      forwardShared.readyGroups.includes("::view-transition-old(pt-card)") &&
+      forwardShared.readyGroups.includes("::view-transition-new(pt-card)") &&
+      forwardCard.vtShared === "card" &&
+      forwardCard.cardComputedAtRest === "none" &&
+      forwardShared.fresh?.first?.transform === "translateY(32px) scale(0.985)",
+    `seen=${forwardShared.seen}, shared=${forwardShared.sharedDuring}, rest=${forwardCard.cardComputedAtRest}, groups=${JSON.stringify(forwardShared.readyGroups)}`,
+  );
+
+  const detailTheme = await runObservedThemeToggle(page, true);
+  check(
+    "详情页主题切换 circle-blur：详情主卡不带 view-transition-name 泄漏",
+    detailTheme.cardNameDuring === "none" &&
+      !detailTheme.groups.some((group) => group.includes("pt-card")),
+    `cardName=${detailTheme.cardNameDuring}, groups=${JSON.stringify(detailTheme.groups)}`,
+  );
+  await runObservedThemeToggle(page, false);
+
+  await installPageTransitionProbe(page);
+  await page.goBack();
+  await page.waitForURL((url) => url.pathname === "/", { timeout: 5000 });
+  await page.waitForFunction(
+    () =>
+      Boolean(window.__siteCheckPageTransition?.seen) &&
+      document.documentElement.dataset.pageTransition === undefined,
+    { timeout: 3000 },
+  );
+  const backShared = await readPageTransitionProbe(page);
+  const backSharedNodes = await page.evaluate(
+    () => document.querySelectorAll("main [data-vt-shared]").length,
+  );
+  check(
+    "共享形变：浏览器 Back 回到首页触发反向过渡与双端 pt-card 配对，且不残留共享过渡名",
+    backShared.seen &&
+      backShared.sharedDuring &&
+      backShared.readyGroups.includes("::view-transition-old(pt-card)") &&
+      backShared.readyGroups.includes("::view-transition-new(pt-card)") &&
+      backSharedNodes === 0 &&
+      backShared.fresh?.first?.transform === "translateY(-32px) scale(0.985)",
+    `seen=${backShared.seen}, sharedNodes=${backSharedNodes}, groups=${JSON.stringify(backShared.readyGroups)}, new=${JSON.stringify(backShared.fresh?.first)}`,
+  );
+
+  await page.locator('main a[href="/articles/local-grape"]').first().click();
+  await page.waitForURL((url) => url.pathname === "/articles/local-grape", { timeout: 5000 });
+  await page.waitForFunction(() => document.documentElement.dataset.pageTransition === undefined, {
+    timeout: 3000,
+  });
+  await installPageTransitionProbe(page);
+  await page.locator('nav[aria-label="主导航"] a', { hasText: "首页" }).click();
+  await page.waitForURL((url) => url.pathname === "/", { timeout: 5000 });
+  await page.waitForFunction(
+    () =>
+      Boolean(window.__siteCheckPageTransition?.seen) &&
+      document.documentElement.dataset.pageTransition === undefined,
+    { timeout: 3000 },
+  );
+  const detailToDockHome = await readPageTransitionProbe(page);
+  check(
+    "详情页点 Dock 回首页：只走统一 stack 过渡，无孤立 pt-card 伪元素",
+    detailToDockHome.seen &&
+      !detailToDockHome.sharedDuring &&
+      !detailToDockHome.readyGroups.some((group) => group.includes("pt-card")) &&
+      detailToDockHome.fresh?.first?.transform === "translateY(32px) scale(0.985)",
+    `shared=${detailToDockHome.sharedDuring}, groups=${JSON.stringify(detailToDockHome.readyGroups)}, new=${JSON.stringify(detailToDockHome.fresh?.first)}`,
   );
 
   await visit("/articles", "文章列表");

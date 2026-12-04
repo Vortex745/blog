@@ -104,7 +104,70 @@ test("the auth mount blocks the 6th consecutive wrong-password attempt", async (
 
   const blocked = await attempt();
   assert.equal(blocked.status, 429);
+  assert.ok(Number(blocked.headers.get("retry-after")) > 0);
   const body = (await blocked.json()) as { ok: boolean; retryAfterSeconds: number };
   assert.equal(body.ok, false);
   assert.ok(body.retryAfterSeconds > 0);
+});
+
+test("public sign-up is blocked with 403 and email sign-in is also rate-limited", async () => {
+  await ensureAdminUser();
+
+  const signUp = await authMount(
+    mountContext(
+      new Request("https://example.com/api/auth/sign-up/email", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-forwarded-for": "203.0.113.88" },
+        body: JSON.stringify({
+          email: "intruder@example.com",
+          name: "intruder",
+          username: "intruder",
+          password: "Password123!",
+        }),
+      }),
+    ),
+  );
+  assert.equal(signUp.status, 403);
+
+  const emailAttempt = () =>
+    authMount(
+      mountContext(
+        new Request("https://example.com/api/auth/sign-in/email", {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-forwarded-for": "203.0.113.89" },
+          body: JSON.stringify({ email: "admin@users.local", password: "wrong" }),
+        }),
+      ),
+    );
+  for (let i = 0; i < 5; i += 1) {
+    assert.equal((await emailAttempt()).status, 401);
+  }
+  const blocked = await emailAttempt();
+  assert.equal(blocked.status, 429);
+  assert.ok(Number(blocked.headers.get("retry-after")) > 0);
+});
+
+test("requireAdminSession rejects sessions belonging to non-admin users", async () => {
+  await ensureAdminUser();
+
+  const created = await getAuth().api.signUpEmail({
+    body: {
+      email: "guest@users.local",
+      name: "guest",
+      username: "guest",
+      password: "GuestPassword123!",
+    },
+    returnHeaders: true,
+  });
+  const guestCookie = created.headers
+    .getSetCookie()
+    .filter((cookie) => cookie.includes(SESSION_COOKIE_PREFIX))
+    .map((cookie) => cookie.split(";")[0])
+    .join("; ");
+  assert.ok(guestCookie.length > 0);
+
+  const denied = await requireAdminSession(
+    new Request("https://example.com/api/articles", { headers: { cookie: guestCookie } }),
+  );
+  assert.equal(denied?.status, 401);
 });

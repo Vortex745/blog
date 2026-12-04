@@ -71,6 +71,11 @@ export function buildHead({
   return {
     meta,
     links,
-    scripts: [{ type: "application/ld+json", children: JSON.stringify(jsonLd) }],
+    scripts: [
+      {
+        type: "application/ld+json",
+        children: JSON.stringify(jsonLd).replaceAll("<", "\\u003c"),
+      },
+    ],
   };
 }

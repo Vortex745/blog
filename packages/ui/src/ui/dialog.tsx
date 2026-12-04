@@ -9,51 +9,7 @@ import { cn } from "../lib/utils";
 import { Button } from "./button";
 import { ScrollArea } from "./scroll-area";
 
-export const DialogCreateHandle: typeof DialogPrimitive.createHandle = DialogPrimitive.createHandle;
-
 export const Dialog: typeof DialogPrimitive.Root = DialogPrimitive.Root;
-
-export const DialogPortal: typeof DialogPrimitive.Portal = DialogPrimitive.Portal;
-
-export function DialogTrigger(props: DialogPrimitive.Trigger.Props): React.ReactElement {
-  return <DialogPrimitive.Trigger data-slot="dialog-trigger" {...props} />;
-}
-
-export function DialogClose(props: DialogPrimitive.Close.Props): React.ReactElement {
-  return <DialogPrimitive.Close data-slot="dialog-close" {...props} />;
-}
-
-export function DialogBackdrop({
-  className,
-  ...props
-}: DialogPrimitive.Backdrop.Props): React.ReactElement {
-  return (
-    <DialogPrimitive.Backdrop
-      className={cn(
-        "fixed inset-0 z-50 bg-black/32 backdrop-blur-sm transition-all duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0 supports-[-webkit-touch-callout:none]:absolute",
-        className,
-      )}
-      data-slot="dialog-backdrop"
-      {...props}
-    />
-  );
-}
-
-export function DialogViewport({
-  className,
-  ...props
-}: DialogPrimitive.Viewport.Props): React.ReactElement {
-  return (
-    <DialogPrimitive.Viewport
-      className={cn(
-        "fixed inset-0 z-50 grid grid-rows-[1fr_auto_3fr] justify-items-center p-4",
-        className,
-      )}
-      data-slot="dialog-viewport"
-      {...props}
-    />
-  );
-}
 
 export function DialogPopup({
   className,
@@ -70,10 +26,17 @@ export function DialogPopup({
   portalProps?: DialogPrimitive.Portal.Props;
 }): React.ReactElement {
   return (
-    <DialogPortal {...portalProps}>
-      <DialogBackdrop />
-      <DialogViewport
-        className={cn(bottomStickOnMobile && "max-sm:grid-rows-[1fr_auto] max-sm:p-0 max-sm:pt-12")}
+    <DialogPrimitive.Portal {...portalProps}>
+      <DialogPrimitive.Backdrop
+        className="fixed inset-0 z-50 bg-black/32 backdrop-blur-sm transition-all duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0 supports-[-webkit-touch-callout:none]:absolute"
+        data-slot="dialog-backdrop"
+      />
+      <DialogPrimitive.Viewport
+        className={cn(
+          "fixed inset-0 z-50 grid grid-rows-[1fr_auto_3fr] justify-items-center p-4",
+          bottomStickOnMobile && "max-sm:grid-rows-[1fr_auto] max-sm:p-0 max-sm:pt-12",
+        )}
+        data-slot="dialog-viewport"
       >
         <DialogPrimitive.Popup
           className={cn(
@@ -97,8 +60,8 @@ export function DialogPopup({
             </DialogPrimitive.Close>
           )}
         </DialogPrimitive.Popup>
-      </DialogViewport>
-    </DialogPortal>
+      </DialogPrimitive.Viewport>
+    </DialogPrimitive.Portal>
   );
 }
 
@@ -114,7 +77,6 @@ export function DialogHeader({
     ),
     "data-slot": "dialog-header",
   };
-
   return useRender({
     defaultTagName: "div",
     props: mergeProps<"div">(defaultProps, props),
@@ -127,9 +89,7 @@ export function DialogFooter({
   variant = "default",
   render,
   ...props
-}: useRender.ComponentProps<"div"> & {
-  variant?: "default" | "bare";
-}): React.ReactElement {
+}: useRender.ComponentProps<"div"> & { variant?: "default" | "bare" }): React.ReactElement {
   const defaultProps = {
     className: cn(
       "flex flex-col-reverse gap-2 px-6 sm:flex-row sm:justify-end sm:rounded-b-[calc(var(--radius-2xl)-1px)]",
@@ -140,7 +100,6 @@ export function DialogFooter({
     ),
     "data-slot": "dialog-footer",
   };
-
   return useRender({
     defaultTagName: "div",
     props: mergeProps<"div">(defaultProps, props),
@@ -179,9 +138,7 @@ export function DialogPanel({
   scrollFade = true,
   render,
   ...props
-}: useRender.ComponentProps<"div"> & {
-  scrollFade?: boolean;
-}): React.ReactElement {
+}: useRender.ComponentProps<"div"> & { scrollFade?: boolean }): React.ReactElement {
   const defaultProps = {
     className: cn(
       "p-6 in-[[data-slot=dialog-popup]:has([data-slot=dialog-header])]:pt-1 in-[[data-slot=dialog-popup]:has([data-slot=dialog-footer]:not(.border-t))]:pb-1",
@@ -192,13 +149,7 @@ export function DialogPanel({
 
   return (
     <ScrollArea overscrollContain scrollFade={scrollFade}>
-      {useRender({
-        defaultTagName: "div",
-        props: mergeProps<"div">(defaultProps, props),
-        render,
-      })}
+      {useRender({ defaultTagName: "div", props: mergeProps<"div">(defaultProps, props), render })}
     </ScrollArea>
   );
 }
-
-export { DialogPrimitive, DialogBackdrop as DialogOverlay, DialogPopup as DialogContent };
