@@ -10,7 +10,7 @@ import {
   BreadcrumbSeparator,
 } from "@blog/ui/ui/breadcrumb";
 import { Card, CardPanel } from "@blog/ui/ui/card";
-import { setSharedTarget, sharedTransitionProps } from "../../lib/route-transition";
+import { markBreadcrumbNavigation, sharedTransitionProps } from "../../lib/route-transition";
 import { ProjectLinks } from "./ProjectLinks";
 
 export type ArticleDetailViewData = {
@@ -55,7 +55,7 @@ export function ArticleDetailView({
   const showCover = Boolean(detail.cover?.trim()) && !detail.cover.includes("placeholder");
 
   return (
-    <Card {...sharedTransitionProps(transitionKey ?? null, "card")}>
+    <Card {...sharedTransitionProps(Boolean(transitionKey), "card")}>
       <CardPanel className="flex flex-col gap-6 p-5 sm:p-8">
         <Breadcrumb>
           <BreadcrumbList>
@@ -64,7 +64,9 @@ export function ArticleDetailView({
                 <span>首页</span>
               ) : (
                 <BreadcrumbLink
-                  render={<Link to="/" onClick={() => setSharedTarget(transitionKey ?? null)} />}
+                  render={
+                    <Link to="/" onClick={() => markBreadcrumbNavigation(transitionKey ?? null)} />
+                  }
                 >
                   首页
                 </BreadcrumbLink>
@@ -79,7 +81,7 @@ export function ArticleDetailView({
 
         {showCover && (
           <div
-            {...sharedTransitionProps(transitionKey ?? null, "cover")}
+            {...sharedTransitionProps(Boolean(transitionKey), "cover")}
             className="overflow-hidden rounded-xl bg-muted/40"
           >
             <img
@@ -166,7 +168,7 @@ export function ProjectDetailView({
     detail.links ?? buildProjectLinks({ githubUrl: detail.githubUrl, url: detail.url });
 
   return (
-    <Card {...sharedTransitionProps(transitionKey ?? null, "card")}>
+    <Card {...sharedTransitionProps(Boolean(transitionKey), "card")}>
       <CardPanel className="flex flex-col gap-6 p-5 sm:p-8">
         <Breadcrumb>
           <BreadcrumbList>
@@ -175,7 +177,9 @@ export function ProjectDetailView({
                 <span>首页</span>
               ) : (
                 <BreadcrumbLink
-                  render={<Link to="/" onClick={() => setSharedTarget(transitionKey ?? null)} />}
+                  render={
+                    <Link to="/" onClick={() => markBreadcrumbNavigation(transitionKey ?? null)} />
+                  }
                 >
                   首页
                 </BreadcrumbLink>
@@ -190,7 +194,7 @@ export function ProjectDetailView({
 
         {showCover && (
           <div
-            {...sharedTransitionProps(transitionKey ?? null, "cover")}
+            {...sharedTransitionProps(Boolean(transitionKey), "cover")}
             className="overflow-hidden rounded-xl bg-muted/40"
           >
             <img

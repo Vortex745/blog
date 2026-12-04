@@ -1,8 +1,8 @@
-import { Link, createFileRoute, notFound, useRouterState } from "@tanstack/react-router";
+import { Link, createFileRoute, notFound } from "@tanstack/react-router";
 import { ScrollProgress } from "@blog/ui/motion/scroll-progress";
 import { Card, CardPanel } from "@blog/ui/ui/card";
 import { ArticleDetailView } from "../../components/content/ContentDetailViews";
-import { parseDetailTargetKey } from "../../lib/route-transition";
+import { buildDetailTargetKey } from "../../lib/route-transition";
 import { buildHead } from "../../lib/seo";
 import { getArticleDetail, type ArticleDetailPayload } from "../../lib/server/data";
 
@@ -29,9 +29,8 @@ export const Route = createFileRoute("/articles/$slug")({
 
 function ArticleDetailPage() {
   const detail = Route.useLoaderData() as ArticleDetailPayload;
-  const transitionKey = useRouterState({
-    select: (state) => parseDetailTargetKey(state.location.pathname),
-  });
+  const { slug } = Route.useParams();
+  const transitionKey = buildDetailTargetKey("article", slug);
 
   return (
     <>

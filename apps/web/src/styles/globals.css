@@ -189,6 +189,8 @@
   --code-foreground: var(--foreground);
   --code-highlight: --alpha(var(--color-black) / 4%);
   --radius: 0.625rem;
+  --public-canvas: oklch(0.96 0 0);
+  --public-card: var(--color-white);
   --sidebar: var(--color-neutral-50);
   --sidebar-accent: --alpha(var(--color-black) / 4%);
   --sidebar-accent-foreground: var(--color-neutral-800);
@@ -243,25 +245,23 @@
   --sidebar-primary: var(--color-neutral-100);
   --sidebar-primary-foreground: var(--color-neutral-800);
   --sidebar-ring: var(--color-neutral-400);
+  --public-canvas: oklch(0.15 0 0);
+  --public-card: oklch(0.21 0 0);
 }
 
-/* Public surface scoped canvas & card tokens (isolated from /admin/*) */
 .public-surface {
-  --background: oklch(0.96 0 0);
-  --card: var(--color-white);
+  --background: var(--public-canvas);
+  --card: var(--public-card);
   --public-accent: var(--color-neutral-900);
   --public-accent-soft: --alpha(var(--color-black) / 6%);
 }
 
 .dark .public-surface:not([data-preview-theme="light"]),
 .public-surface[data-preview-theme="dark"] {
-  --background: oklch(0.15 0 0);
-  --card: oklch(0.21 0 0);
   --public-accent: var(--color-neutral-100);
   --public-accent-soft: --alpha(var(--color-white) / 8%);
 }
 
-/* Cards on the public surface stay crisp and border-defined without double micro-shadows. */
 .public-surface [data-slot="card"] {
   box-shadow: none;
 }
@@ -292,6 +292,9 @@
     @apply font-sans;
     scroll-behavior: smooth;
   }
+  html:has(body.public-surface) {
+    scrollbar-gutter: stable;
+  }
   body {
     @apply bg-background text-foreground antialiased;
   }
@@ -303,7 +306,6 @@
   }
 }
 
-/* Public prose bound to coss ui tokens */
 .prose-coss {
   font-size: 1rem;
   line-height: 1.85;
@@ -389,7 +391,6 @@
   border-bottom: 0;
 }
 
-/* Restraint-first motion seams (Emil Kowalski tokens) */
 [data-slot="alert"] {
   opacity: 1;
   transform: translateY(0);
@@ -490,17 +491,6 @@
   animation: beui-vt-circle-blur 550ms cubic-bezier(0.4, 0, 0.2, 1) both;
 }
 
-/* ::view-transition 树挂在文档根上，继承不到 .public-surface 的画布变量，这里按主题镜像一份 */
-:root {
-  --page-transition-canvas: oklch(0.96 0 0);
-  --page-transition-card: var(--color-white);
-}
-
-.dark {
-  --page-transition-canvas: oklch(0.15 0 0);
-  --page-transition-card: oklch(0.21 0 0);
-}
-
 @keyframes page-transition-fade-out {
   from {
     opacity: 1;
@@ -519,16 +509,33 @@
   }
 }
 
-/*
- * 路由切换（Animate UI `stack`）：只有右侧主列参与过渡，侧栏与底部 Dock 随新页立刻就位。
- * 关键帧由 router.tsx 用 WAAPI 打在下面这两个伪元素上，这里只负责拆掉浏览器默认的交叉淡入。
- *
- * 主列的名字只在路由过渡期间存在（router.tsx 在 startViewTransition 之前设好 data-page-transition，
- * finished 之后删掉）。如果常驻，主题切换的 circle-blur 只裁剪 ::view-transition-new(root)，
- * 主列会脱离 root 快照、不受圆形裁剪而提前变色。
- */
-:root[data-page-transition] [data-slot="public-main"] {
-  view-transition-name: page-transition;
+/* ViewTransition 伪元素挂在文档根上，若常驻命名会脱离 ::view-transition-new(root) 的 circle-blur 裁剪。 */
+@media (min-width: 64rem) {
+  :root[data-page-transition] [data-slot="public-main"] {
+    view-transition-name: page-transition;
+  }
+}
+
+@media (max-width: 63.999rem) {
+  :root[data-page-transition] [data-slot="public-layout"] {
+    view-transition-name: page-transition;
+  }
+}
+
+:root[data-page-transition] [data-slot="public-dock"] {
+  view-transition-name: public-dock;
+}
+
+:root[data-page-transition] #agent-chat-root {
+  view-transition-name: public-agent-chat;
+}
+
+:root[data-shared-transition] [data-vt-shared="card"] {
+  view-transition-name: pt-card;
+}
+
+:root[data-shared-transition] [data-vt-shared="cover"] {
+  view-transition-name: pt-cover;
 }
 
 :root[data-page-transition]::view-transition-old(root) {
@@ -536,6 +543,27 @@
 }
 
 :root[data-page-transition]::view-transition-new(root) {
+  animation: none;
+}
+
+::view-transition-group(public-dock),
+::view-transition-group(public-agent-chat) {
+  z-index: 2;
+  animation: none;
+  pointer-events: none;
+}
+
+::view-transition-old(public-dock),
+::view-transition-old(public-agent-chat) {
+  display: none;
+}
+
+::view-transition-new(public-dock),
+::view-transition-new(public-agent-chat) {
+  animation: none;
+}
+
+::view-transition-group(page-transition) {
   animation: none;
 }
 
@@ -547,20 +575,24 @@
 ::view-transition-new(page-transition) {
   animation: none;
   mix-blend-mode: normal;
-  background-color: var(--page-transition-canvas);
+  width: 100%;
+  height: 100%;
+  object-fit: none;
+  object-position: top left;
+  background-color: var(--public-canvas);
 }
 
-/* 共享形变：卡片外壳向下生长，文字保持 1:1 不被纵向拉扯 */
-::view-transition-group(.pt-card) {
+::view-transition-group(pt-card) {
   z-index: 1;
   overflow: clip;
   border-radius: 1rem;
-  background-color: var(--page-transition-card);
+  background-color: var(--public-card);
   animation-duration: 280ms;
   animation-timing-function: var(--ease-drawer);
 }
 
-::view-transition-old(.pt-card) {
+/* object-fit: none 保持卡片文字 1:1，避免卡片长宽变化时文字被纵向拉伸 */
+::view-transition-old(pt-card) {
   width: 100%;
   height: auto;
   object-fit: none;
@@ -568,7 +600,7 @@
   animation: page-transition-fade-out 140ms var(--ease-out) both;
 }
 
-::view-transition-new(.pt-card) {
+::view-transition-new(pt-card) {
   width: 100%;
   height: auto;
   object-fit: none;
@@ -576,8 +608,7 @@
   animation: page-transition-fade-in 240ms var(--ease-out) both;
 }
 
-/* 共享形变：封面图直接铺满新尺寸，由缩略图飞入展开 */
-::view-transition-group(.pt-cover) {
+::view-transition-group(pt-cover) {
   z-index: 1;
   overflow: clip;
   border-radius: 0.75rem;
@@ -585,8 +616,8 @@
   animation-timing-function: var(--ease-drawer);
 }
 
-::view-transition-old(.pt-cover),
-::view-transition-new(.pt-cover) {
+::view-transition-old(pt-cover),
+::view-transition-new(pt-cover) {
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -706,10 +737,19 @@
     animation: none !important;
   }
 
-  /* 减少动画：主列退化为 120ms 纯透明度交叉淡入（router.tsx 里判断），共享形变不再位移 */
-  ::view-transition-group(.pt-card),
-  ::view-transition-group(.pt-cover) {
+  ::view-transition-group(pt-card),
+  ::view-transition-group(pt-cover) {
     animation: none;
+  }
+
+  ::view-transition-old(pt-card),
+  ::view-transition-old(pt-cover) {
+    animation: page-transition-fade-out 120ms linear both;
+  }
+
+  ::view-transition-new(pt-card),
+  ::view-transition-new(pt-cover) {
+    animation: page-transition-fade-in 120ms linear both;
   }
 
   [data-slot="alert"] {

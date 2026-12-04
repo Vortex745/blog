@@ -648,7 +648,9 @@ export function AdminMarkdownEditor({
   return (
     <div
       style={editorStyle}
-      className={isSplit ? "grid w-full min-w-0 grid-cols-1 gap-2.5 md:grid-cols-2" : "w-full"}
+      className={
+        isSplit ? "grid w-full min-w-0 grid-cols-1 gap-2.5 md:grid-cols-2" : "w-full min-w-0"
+      }
     >
       <textarea
         ref={textareaRef}
@@ -675,8 +677,8 @@ export function AdminMarkdownEditor({
       {mode !== "edit" && (
         <div
           data-markdown-preview
-          className={`min-h-(--markdown-editor-min-h) max-h-(--markdown-editor-max-h) w-full overflow-auto rounded-lg border border-input bg-background p-3 prose prose-coss prose-sm max-w-none ${
-            isSplit ? "min-w-0 md:h-(--markdown-editor-max-h)" : ""
+          className={`min-h-(--markdown-editor-min-h) max-h-(--markdown-editor-max-h) w-full min-w-0 overflow-auto rounded-lg border border-input bg-background p-3 prose prose-coss prose-sm max-w-none [overflow-wrap:anywhere] [&_pre]:[overflow-wrap:normal] [&_.markdown-table-wrap]:[overflow-wrap:normal] ${
+            isSplit ? "md:h-(--markdown-editor-max-h)" : ""
           }`}
           dangerouslySetInnerHTML={{ __html: previewHtml }}
         />

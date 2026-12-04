@@ -12,6 +12,7 @@ import {
   createContext,
   type ComponentProps,
   type FocusEvent,
+  type FormEvent,
   type KeyboardEvent,
   type MouseEvent,
   type PointerEvent,
@@ -64,7 +65,7 @@ function useDelayedCollapse(delayMs: number, onCollapse: () => void) {
     }, delayMs);
   }, [clear, delayMs, onCollapse]);
 
-  return { clear, schedule };
+  return useMemo(() => ({ clear, schedule }), [clear, schedule]);
 }
 
 export interface DockProps extends HTMLMotionProps<"div"> {
@@ -303,8 +304,10 @@ export function DockNavTabs({ activeValue, className, children }: DockNavTabsPro
       if (typeof document !== "undefined" && document.fonts?.ready) {
         void document.fonts.ready.then(() => {
           if (cancelled || !listElRef.current) return;
-          refreshLabelMeasurements(listElRef.current);
-          snapPillToCurrent(listElRef.current);
+          const widthsChanged = refreshLabelMeasurements(listElRef.current);
+          if (widthsChanged || !hasPlacedRef.current || stateRef.current.reduce) {
+            snapPillToCurrent(listElRef.current);
+          }
         });
       }
 
@@ -383,7 +386,7 @@ export function DockNavTabs({ activeValue, className, children }: DockNavTabsPro
           stableFrames = 0;
         }
 
-        if ((elapsed >= 80 && stableFrames >= 3) || elapsed >= 650) cancelFrame(tick);
+        if ((elapsed >= 120 && stableFrames >= 4) || elapsed >= 1200) cancelFrame(tick);
       };
 
       syncDynamicClipPaths(list, indicator);
@@ -542,6 +545,7 @@ export interface DockSearchProps {
   ariaLabel?: string;
   submitLabel?: string;
   icon: ReactNode;
+  onSearch?: (query: string) => void;
   className?: string;
 }
 
@@ -553,6 +557,7 @@ export function DockSearch({
   ariaLabel = "搜索内容",
   submitLabel = "搜索",
   icon,
+  onSearch,
   className,
 }: DockSearchProps) {
   const reduce = useReducedMotion() ?? false;
@@ -614,6 +619,19 @@ export function DockSearch({
     }
   };
 
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+    if (!onSearch) return;
+    event.preventDefault();
+    const trimmed = query.trim();
+    searchCollapse.clear();
+    setQuery("");
+    setPinned(false);
+    setFocused(false);
+    setHovered(false);
+    inputRef.current?.blur();
+    onSearch(trimmed);
+  };
+
   return (
     <form
       ref={attachFormRef}
@@ -622,6 +640,7 @@ export function DockSearch({
       role="search"
       data-slot="dock-search"
       data-expanded={isExpanded ? "" : undefined}
+      onSubmit={handleSubmit}
       onPointerEnter={(event) => {
         if (event.pointerType === "mouse") {
           searchCollapse.clear();

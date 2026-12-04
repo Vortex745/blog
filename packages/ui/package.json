@@ -11,6 +11,7 @@
     "./lib/utils": "./src/lib/utils.ts",
     "./ui/*": "./src/ui/*.tsx",
     "./motion": "./src/motion/index.ts",
+    "./motion/ease": "./src/motion/ease.ts",
     "./motion/*": "./src/motion/*.tsx",
     "./hooks/*": "./src/hooks/*.ts",
     "./hooks/use-media-query": "./src/hooks/use-media-query.ts"
