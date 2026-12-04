@@ -501,28 +501,6 @@
   --page-transition-card: oklch(0.21 0 0);
 }
 
-@keyframes page-transition-root-out {
-  from {
-    opacity: 1;
-    filter: blur(0px);
-  }
-  to {
-    opacity: 0;
-    filter: blur(4px);
-  }
-}
-
-@keyframes page-transition-root-in {
-  from {
-    opacity: 0;
-    filter: blur(4px);
-  }
-  to {
-    opacity: 1;
-    filter: blur(0px);
-  }
-}
-
 @keyframes page-transition-fade-out {
   from {
     opacity: 1;
@@ -541,30 +519,32 @@
   }
 }
 
-/* 路由切换：右侧主列轻模糊交叉淡入淡出，左侧栏与底部 Dock 冻结在快照里纹丝不动 */
-::view-transition-group(public-sidebar),
-::view-transition-group(public-dock),
-::view-transition-old(public-sidebar),
-::view-transition-new(public-sidebar),
-::view-transition-old(public-dock),
-::view-transition-new(public-dock) {
-  animation: none;
-}
-
-:root[data-page-transition]::view-transition-group(root) {
-  background-color: var(--page-transition-canvas);
-}
-
+/*
+ * 路由切换（Animate UI `stack`）：只有右侧主列参与过渡，侧栏与底部 Dock 随新页立刻就位。
+ * 关键帧由 router.tsx 用 WAAPI 打在下面这两个伪元素上，这里只负责拆掉浏览器默认的交叉淡入。
+ */
 :root[data-page-transition]::view-transition-old(root) {
-  animation: page-transition-root-out 140ms var(--ease-out) both;
+  display: none;
 }
 
 :root[data-page-transition]::view-transition-new(root) {
-  animation: page-transition-root-in 240ms var(--ease-out) both;
+  animation: none;
+}
+
+::view-transition-image-pair(page-transition) {
+  overflow: clip;
+}
+
+::view-transition-old(page-transition),
+::view-transition-new(page-transition) {
+  animation: none;
+  mix-blend-mode: normal;
+  background-color: var(--page-transition-canvas);
 }
 
 /* 共享形变：卡片外壳向下生长，文字保持 1:1 不被纵向拉扯 */
 ::view-transition-group(.pt-card) {
+  z-index: 1;
   overflow: clip;
   border-radius: 1rem;
   background-color: var(--page-transition-card);
@@ -590,6 +570,7 @@
 
 /* 共享形变：封面图直接铺满新尺寸，由缩略图飞入展开 */
 ::view-transition-group(.pt-cover) {
+  z-index: 1;
   overflow: clip;
   border-radius: 0.75rem;
   animation-duration: 280ms;
@@ -717,14 +698,7 @@
     animation: none !important;
   }
 
-  :root[data-page-transition]::view-transition-old(root) {
-    animation: page-transition-fade-out 120ms linear both;
-  }
-
-  :root[data-page-transition]::view-transition-new(root) {
-    animation: page-transition-fade-in 120ms linear both;
-  }
-
+  /* 减少动画：主列退化为 120ms 纯透明度交叉淡入（router.tsx 里判断），共享形变不再位移 */
   ::view-transition-group(.pt-card),
   ::view-transition-group(.pt-cover) {
     animation: none;

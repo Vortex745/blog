@@ -207,10 +207,7 @@ function PublicSidebar({ shell }: Readonly<{ shell: PublicShellPayload }>) {
   const avatar = shell.profile.avatar.trim() || "/logo.jpg";
 
   return (
-    <aside
-      className="order-2 flex w-full flex-col gap-3.5 lg:order-1 lg:self-stretch"
-      style={{ viewTransitionName: "public-sidebar" }}
-    >
+    <aside className="order-2 flex w-full flex-col gap-3.5 lg:order-1 lg:self-stretch">
       <Card>
         <CardPanel className="flex flex-col gap-3 p-3.5">
           <Link
@@ -364,14 +361,19 @@ function PublicDocument({
             ) : (
               <div className="mx-auto grid w-full max-w-[75rem] flex-1 grid-cols-1 items-start gap-3.5 px-3 pt-3.5 pb-24 sm:px-4 sm:pt-4 lg:grid-cols-[17.5rem_minmax(0,1fr)]">
                 <PublicSidebar shell={resolvedShell} />
-                <main className="order-1 min-w-0 overflow-x-clip lg:order-2">{children}</main>
+                <main
+                  data-slot="public-main"
+                  className="order-1 min-w-0 overflow-x-clip lg:order-2"
+                  style={{ viewTransitionName: "page-transition" }}
+                >
+                  {children}
+                </main>
               </div>
             )}
 
             <div
               data-slot="public-dock"
               className="pointer-events-none fixed inset-x-0 bottom-3 z-30 flex justify-center px-3 md:bottom-4 md:px-4"
-              style={{ viewTransitionName: "public-dock" }}
             >
               <Dock className="pointer-events-auto flex max-w-full items-center gap-1.5">
                 <Link

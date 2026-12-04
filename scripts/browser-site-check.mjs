@@ -432,6 +432,48 @@ async function expectText(label, text) {
   }
 }
 
+// Records the page-transition marker and every WAAPI animation the router plays on the
+// ::view-transition-* pseudo-elements, so the checks can assert the real stack effect.
+async function installPageTransitionProbe(page) {
+  await page.evaluate(() => {
+    const record = { seen: false, animations: [] };
+    window.__siteCheckPageTransition = record;
+    new MutationObserver(() => {
+      if (document.documentElement.dataset.pageTransition !== undefined) record.seen = true;
+    }).observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-page-transition"],
+    });
+    const animate = document.documentElement.animate.bind(document.documentElement);
+    document.documentElement.animate = (keyframes, options) => {
+      const frames = Array.isArray(keyframes) ? keyframes : [keyframes];
+      record.animations.push({
+        pseudo: options?.pseudoElement ?? "",
+        duration: options?.duration ?? 0,
+        first: frames[0],
+        last: frames[frames.length - 1],
+      });
+      return animate(keyframes, options);
+    };
+  });
+}
+
+function readPageTransitionProbe(page) {
+  return page.evaluate(() => {
+    const record = window.__siteCheckPageTransition;
+    const pick = (pseudo) => record.animations.find((entry) => entry.pseudo === pseudo) ?? null;
+    return {
+      seen: record.seen,
+      mainName: document.querySelector('[data-slot="public-main"]')?.style.viewTransitionName ?? "",
+      sidebarName: document.querySelector("aside")?.style.viewTransitionName ?? "",
+      dockName: document.querySelector('[data-slot="public-dock"]')?.style.viewTransitionName ?? "",
+      staleRouteWrapper: document.querySelectorAll("main [data-transition-dir]").length,
+      old: pick("::view-transition-old(page-transition)"),
+      fresh: pick("::view-transition-new(page-transition)"),
+    };
+  });
+}
+
 async function checkCossThemeAndSearch() {
   await page.locator(".search-result-card").first().waitFor({ state: "visible", timeout: 8000 });
   check("coss ui：动态搜索结果渲染", true);
@@ -658,34 +700,28 @@ try {
 
   await page.evaluate(() => {
     window.__siteCheckDockToken = "dock-spa-alive";
-    window.__siteCheckPageTransition = { seen: false };
-    new MutationObserver(() => {
-      if (document.documentElement.dataset.pageTransition !== undefined) {
-        window.__siteCheckPageTransition.seen = true;
-      }
-    }).observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: ["data-page-transition"],
-    });
   });
+  await installPageTransitionProbe(page);
   await page.locator('nav[aria-label="主导航"] a', { hasText: "归档" }).click();
   await page.waitForURL((url) => url.pathname === "/archive", { timeout: 5000 });
   await page.waitForFunction(() => document.documentElement.dataset.pageTransition === undefined, {
     timeout: 3000,
   });
-  const routeTransition = await page.evaluate(() => ({
-    seen: window.__siteCheckPageTransition.seen,
-    sidebar: document.querySelector("aside")?.style.viewTransitionName ?? "",
-    dock: document.querySelector('[data-slot="public-dock"]')?.style.viewTransitionName ?? "",
-    staleRouteWrapper: document.querySelectorAll("main [data-transition-dir]").length,
-  }));
+  const routeTransition = await readPageTransitionProbe(page);
   check(
-    "页面切换 View Transition：首页 -> 归档触发过渡、边栏与 Dock 冻结、标记已清理",
+    "页面切换 stack 过渡：首页 -> 归档只驱动主列，旧页缩小压暗、新页从下方落入",
     routeTransition.seen &&
-      routeTransition.sidebar === "public-sidebar" &&
-      routeTransition.dock === "public-dock" &&
-      routeTransition.staleRouteWrapper === 0,
-    `seen=${routeTransition.seen}, sidebar=${routeTransition.sidebar}, dock=${routeTransition.dock}, staleWrapper=${routeTransition.staleRouteWrapper}`,
+      routeTransition.mainName === "page-transition" &&
+      routeTransition.sidebarName === "" &&
+      routeTransition.dockName === "" &&
+      routeTransition.staleRouteWrapper === 0 &&
+      routeTransition.old?.last?.transform === "scale(0.94)" &&
+      routeTransition.old?.last?.opacity === 0.6 &&
+      routeTransition.old?.duration === 500 &&
+      /^translateY\(\d+(\.\d+)?px\)$/.test(routeTransition.fresh?.first?.transform ?? "") &&
+      routeTransition.fresh?.last?.transform === "none" &&
+      routeTransition.fresh?.duration === 500,
+    `seen=${routeTransition.seen}, main=${routeTransition.mainName}, sidebar=${routeTransition.sidebarName}, dock=${routeTransition.dockName}, stale=${routeTransition.staleRouteWrapper}, old=${JSON.stringify(routeTransition.old?.last)}, new=${JSON.stringify(routeTransition.fresh?.first)}`,
   );
   await page.mouse.move(10, 10);
   await page.waitForFunction(
@@ -750,53 +786,45 @@ try {
   // Shared-element morph: 首页卡片 -> 详情主卡 -> Back 收拢
   await visit("/", "首页");
   await expectText("首页", "葡萄种植指南");
-  await page.evaluate(() => {
-    window.__siteCheckPageTransition = { seen: false };
-    new MutationObserver(() => {
-      if (document.documentElement.dataset.pageTransition !== undefined) {
-        window.__siteCheckPageTransition.seen = true;
-      }
-    }).observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: ["data-page-transition"],
-    });
-  });
+  await installPageTransitionProbe(page);
   await page.locator('main a[href="/articles/local-grape"]').first().click();
   await page.waitForURL((url) => url.pathname === "/articles/local-grape", { timeout: 5000 });
   await page.waitForFunction(() => document.documentElement.dataset.pageTransition === undefined, {
     timeout: 3000,
   });
-  const forwardShared = await page.evaluate(() => ({
-    seen: window.__siteCheckPageTransition.seen,
+  const forwardShared = await readPageTransitionProbe(page);
+  const forwardCard = await page.evaluate(() => ({
     card: document.querySelector("main [data-slot='card']")?.style.viewTransitionName ?? "",
     cardClass: document.querySelector("main [data-slot='card']")?.style.viewTransitionClass ?? "",
   }));
   check(
-    "共享形变：首页点文章卡片进入详情，主卡挂载 pt-card 共享过渡名",
+    "共享形变：首页点文章卡片进入详情，主卡挂载 pt-card 共享过渡名且新页从下方落入",
     forwardShared.seen &&
-      forwardShared.card === "pt-card-article-local-grape" &&
-      forwardShared.cardClass === "pt-card",
-    `seen=${forwardShared.seen}, name=${forwardShared.card}, class=${forwardShared.cardClass}`,
+      forwardCard.card === "pt-card-article-local-grape" &&
+      forwardCard.cardClass === "pt-card" &&
+      /^translateY\(\d+(\.\d+)?px\)$/.test(forwardShared.fresh?.first?.transform ?? ""),
+    `seen=${forwardShared.seen}, name=${forwardCard.card}, class=${forwardCard.cardClass}, new=${JSON.stringify(forwardShared.fresh?.first)}`,
   );
 
-  await page.evaluate(() => {
-    window.__siteCheckPageTransition = { seen: false };
-  });
+  await installPageTransitionProbe(page);
   await page.goBack();
   await page.waitForURL((url) => url.pathname === "/", { timeout: 5000 });
   await page.waitForFunction(() => document.documentElement.dataset.pageTransition === undefined, {
     timeout: 3000,
   });
-  const backShared = await page.evaluate(() => ({
-    seen: window.__siteCheckPageTransition.seen,
-    namedCards: Array.from(document.querySelectorAll("main [data-slot='card']")).filter(
-      (el) => el.style.viewTransitionName !== "",
-    ).length,
-  }));
+  const backShared = await readPageTransitionProbe(page);
+  const backNamedCards = await page.evaluate(
+    () =>
+      Array.from(document.querySelectorAll("main [data-slot='card']")).filter(
+        (el) => el.style.viewTransitionName !== "",
+      ).length,
+  );
   check(
-    "共享形变：浏览器 Back 回到首页触发反向过渡，且过渡结束后不再残留共享过渡名",
-    backShared.seen && backShared.namedCards === 0,
-    `seen=${backShared.seen}, namedCards=${backShared.namedCards}`,
+    "共享形变：浏览器 Back 回到首页触发反向过渡，新页从上方落回且不再残留共享过渡名",
+    backShared.seen &&
+      backNamedCards === 0 &&
+      /^translateY\(-\d+(\.\d+)?px\)$/.test(backShared.fresh?.first?.transform ?? ""),
+    `seen=${backShared.seen}, namedCards=${backNamedCards}, new=${JSON.stringify(backShared.fresh?.first)}`,
   );
 
   await visit("/articles", "文章列表");
