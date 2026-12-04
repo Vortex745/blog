@@ -1,5 +1,5 @@
-import { readFileSync, writeFileSync, existsSync, renameSync, unlinkSync } from "fs";
-import { dirname, join } from "path";
+import { readFileSync, writeFileSync, existsSync } from "fs";
+import { join } from "path";
 
 export const SENSITIVE_KEYS = ["AI_GATEWAY_API_KEY", "LLM_API_KEY"];
 
@@ -102,19 +102,8 @@ export function writeEnvFile(updates: Record<string, string>, filePath?: string)
   }
 
   const result = updatedLines.join("\n");
-  const tempPath = join(
-    dirname(resolved),
-    `.env.tmp.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2)}`,
-  );
-  try {
-    writeFileSync(tempPath, result, "utf-8");
-    renameSync(tempPath, resolved);
-  } catch (error) {
-    try {
-      unlinkSync(tempPath);
-    } catch {}
-    throw error;
-  }
+  // Preserve the file's identity for single-file bind mounts.
+  writeFileSync(resolved, result, "utf-8");
 
   for (const [key, value] of Object.entries(updates)) {
     process.env[key] = value;

@@ -87,6 +87,7 @@ type PreparedStatements = {
   selectAbout: Database.Statement<[], AboutRow>;
   upsertAbout: Database.Statement;
   selectGallery: Database.Statement<[], GalleryRow>;
+  matchGalleryImage: Database.Statement<[string, string]>;
   upsertGallery: Database.Statement;
 };
 
@@ -139,6 +140,7 @@ function getStatements(db: BlogDatabase): PreparedStatements {
         description=excluded.description, philosophy=excluded.philosophy, skills=excluded.skills,
         updated_at=excluded.updated_at`),
     selectGallery: db.prepare("SELECT * FROM admin_gallery ORDER BY date DESC, id DESC"),
+    matchGalleryImage: db.prepare("SELECT 1 FROM admin_gallery WHERE id = ? AND image_data = ?"),
     upsertGallery: db.prepare(`INSERT INTO admin_gallery
       (id, title, image_data, description, category, tags, date, updated_at)
       VALUES (@id, @title, @image_data, @description, @category, @tags, @date, @updated_at)
@@ -202,9 +204,12 @@ export function normalizeAbout(value: unknown): DomainAbout {
   return normalizeDomainAbout(value, profile);
 }
 
-export function normalizeGallery(value: unknown): DomainGallery[] {
+export function normalizeGallery(
+  value: unknown,
+  matchesPersistedImage?: (id: string, imageData: string) => boolean,
+): DomainGallery[] {
   return extractEnvelopeList(value, "gallery")
-    .map((item, index) => normalizeDomainGallery(item, index))
+    .map((item, index) => normalizeDomainGallery(item, index, matchesPersistedImage))
     .filter((item): item is DomainGallery => Boolean(item));
 }
 
@@ -273,6 +278,7 @@ function rowToGallery(row: GalleryRow, index: number): DomainGallery | null {
       updatedAt: row.updated_at,
     },
     index,
+    (id, imageData) => id === row.id && imageData === row.image_data,
   );
 }
 
@@ -419,9 +425,12 @@ export async function writeContentGallery(
   gallery: unknown,
   options?: ContentStoreOptions,
 ): Promise<DomainGallery[]> {
-  const normalized = normalizeGallery(gallery);
   const db = resolveDb(options);
-  replaceCollection(db, "admin_gallery", normalized, getStatements(db).upsertGallery, (item) => ({
+  const { matchGalleryImage, upsertGallery } = getStatements(db);
+  const normalized = normalizeGallery(gallery, (id, imageData) =>
+    Boolean(matchGalleryImage.get(id, imageData)),
+  );
+  replaceCollection(db, "admin_gallery", normalized, upsertGallery, (item) => ({
     id: item.id,
     title: item.title,
     image_data: item.imageData,

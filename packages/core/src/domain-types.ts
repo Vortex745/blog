@@ -251,9 +251,34 @@ export function normalizeDomainAbout(about: any, profileFallback: any): DomainAb
   };
 }
 
-export function normalizeDomainGallery(gallery: any, index: number): DomainGallery | null {
+export function normalizeDomainGallery(
+  input: unknown,
+  index: number,
+  matchesPersistedImage?: (id: string, imageData: string) => boolean,
+): DomainGallery | null {
+  if (!input || typeof input !== "object") return null;
+  const gallery = input as Record<string, unknown>;
   const title = String(gallery.title ?? "").trim();
-  const imageData = imageUrl(gallery.imageData ?? gallery.image_data ?? gallery.url, true);
+  const rawId = gallery.id;
+  const rawImageData = gallery.imageData ?? gallery.image_data ?? gallery.url;
+  let persistedId: string | undefined;
+  let imageData = imageUrl(rawImageData, true);
+  if (
+    !imageData &&
+    matchesPersistedImage &&
+    typeof rawId === "string" &&
+    typeof rawImageData === "string" &&
+    rawImageData.trim()
+  ) {
+    const protocol = URL.parse(rawImageData, "https://example.invalid/")?.protocol;
+    if (
+      (protocol === "http:" || protocol === "https:") &&
+      matchesPersistedImage(rawId, rawImageData)
+    ) {
+      persistedId = rawId;
+      imageData = rawImageData;
+    }
+  }
   if (!title && !imageData) return null;
 
   const parsedDate = gallery.date ? new Date(String(gallery.date)) : new Date();
@@ -264,7 +289,7 @@ export function normalizeDomainGallery(gallery: any, index: number): DomainGalle
     parsedUpdated && !Number.isNaN(parsedUpdated.getTime()) ? parsedUpdated : undefined;
 
   return {
-    id: String(gallery.id || title || index).trim() || String(index),
+    id: persistedId ?? (String(rawId || title || index).trim() || String(index)),
     title: title || "未命名图片",
     imageData,
     description: String(gallery.description ?? "").trim(),

@@ -13,6 +13,8 @@ import {
   writeContentProjects,
   readContentAbout,
   writeContentAbout,
+  readContentGallery,
+  writeContentGallery,
 } from "./content-store";
 
 const testArticles: unknown[] = [
@@ -168,6 +170,74 @@ test("writeContentProjects and readContentProjects round-trip githubUrl and arbi
     assert.equal(projects[1].githubUrl, "github.com/owner/bare");
     assert.equal(projects[1].url, "demo.example.com/path");
     assert.equal(projects[1].demoUrl, "demo.example.com/path");
+  } finally {
+    db.close();
+  }
+});
+
+test("gallery whole-list writes preserve only matching legacy image URLs", async () => {
+  const db = new Database(":memory:");
+  try {
+    ensureBlogSchema(db);
+    const legacyImages = {
+      relative: "./images/photo.png",
+      "protocol-relative": "//cdn.example.com/photo.jpg",
+      " padded-id ": "./images/padded.png",
+      "padded-id": "./images/unpadded.png",
+    };
+    const blockedImage = "javascript:alert(1)";
+    const insert = db.prepare(
+      "INSERT INTO admin_gallery (id, title, image_data, date) VALUES (?, ?, ?, ?)",
+    );
+    for (const [id, url] of Object.entries({ ...legacyImages, blocked: blockedImage })) {
+      insert.run(id, id, url, "2026-06-01T00:00:00.000Z");
+    }
+
+    const before = await readContentGallery({ db });
+    const addedImage = "/uploads/Photo.png?width=100#original";
+    const saved = await writeContentGallery(
+      [...before, { id: " added ", title: "Added", imageData: addedImage }],
+      { db },
+    );
+    const after = await readContentGallery({ db });
+    const imagesById = (items: typeof before) =>
+      Object.fromEntries(items.map(({ id, imageData }) => [id, imageData]));
+    assert.deepEqual(
+      { read: imagesById(before), saved: imagesById(saved), reread: imagesById(after) },
+      {
+        read: { ...legacyImages, blocked: "" },
+        saved: { ...legacyImages, blocked: "", added: addedImage },
+        reread: { ...legacyImages, blocked: "", added: addedImage },
+      },
+    );
+
+    insert.run("active", "Active", blockedImage, "2026-06-01T00:00:00.000Z");
+    insert.run("no-id", "No ID", legacyImages.relative, "2026-06-01T00:00:00.000Z");
+    insert.run("42", "Numeric ID", legacyImages.relative, "2026-06-01T00:00:00.000Z");
+    const rejected = await writeContentGallery(
+      [
+        null,
+        { title: "no-id", imageData: legacyImages.relative },
+        { id: "relative", title: "Changed relative", imageData: "./images/replacement.png" },
+        {
+          id: "protocol-relative",
+          title: "Changed host",
+          imageData: "//cdn.example.com/replacement.jpg",
+        },
+        { id: "copy", title: "New with same URL", imageData: legacyImages["protocol-relative"] },
+        { id: 42, title: "Numeric ID", imageData: legacyImages.relative },
+        { id: "active", title: "Persisted active URL", imageData: blockedImage },
+      ],
+      { db },
+    );
+    assert.deepEqual(imagesById(rejected), {
+      "42": "",
+      "no-id": "",
+      relative: "",
+      "protocol-relative": "",
+      copy: "",
+      active: "",
+    });
   } finally {
     db.close();
   }
