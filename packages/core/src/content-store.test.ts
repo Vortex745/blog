@@ -256,7 +256,6 @@ test("snapshot cache invalidates on raw SQL writes and external SQLite connectio
     );
     assert.equal((await readContentArticles({ dbPath }))[0].title, "Initial");
 
-    // External connection updates the WAL SQLite file directly.
     const ext = new Database(dbPath);
     try {
       ext.prepare("UPDATE admin_articles SET title = ? WHERE id = ?").run("External Update", "a1");

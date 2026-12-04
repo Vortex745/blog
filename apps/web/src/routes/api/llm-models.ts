@@ -29,11 +29,9 @@ function normalizeModelIds(value: unknown) {
   return Array.from(new Set(ids));
 }
 
-export async function GET(input?: RouteHandlerInput): Promise<Response> {
-  if (input) {
-    const denied = await requireAdminSession(toRequest(input));
-    if (denied) return denied;
-  }
+export async function GET(input: RouteHandlerInput): Promise<Response> {
+  const denied = await requireAdminSession(toRequest(input));
+  if (denied) return denied;
   const apiKey = readServerEnv("LLM_API_KEY");
   const baseUrl = readServerEnv("LLM_BASE_URL");
   return jsonResponse({

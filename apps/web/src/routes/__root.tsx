@@ -384,7 +384,6 @@ function PublicDocument({
               </div>
             )}
 
-            {/* 底部悬浮导航 Dock */}
             <div
               data-slot="public-dock"
               className="pointer-events-none fixed inset-x-0 bottom-3 z-30 flex justify-center px-3 md:bottom-4 md:px-4"
@@ -509,7 +508,6 @@ function PublicDocument({
               </Dock>
             </div>
 
-            {/* 悬浮 AI 助手：挂在 outlet 外，跨路由不卸载 */}
             <AgentChat
               currentPath={pathname}
               onNavigate={(href) => void router.navigate({ href })}

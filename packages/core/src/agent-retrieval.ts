@@ -518,6 +518,41 @@ function formatRetrievalResult(
   return { items, promptBlock: BLOCK_LABEL + blocks.join("") };
 }
 
+function isDirectlyIndexedTerm(term: string): boolean {
+  return (
+    SIMPLE_ASCII_WORD_RE.test(term) ||
+    (!isAsciiAlnum(term.charCodeAt(0)) && Array.from(term).length === 2)
+  );
+}
+
+function shortestPostingDocIndices(
+  subTokens: readonly string[],
+  postings: Map<string, Posting[]>,
+): number[] {
+  let shortest: Posting[] | undefined;
+  for (const sub of subTokens) {
+    const list = postings.get(sub);
+    if (!list) return [];
+    if (!shortest || list.length < shortest.length) shortest = list;
+  }
+  return (shortest ?? []).map((p) => p.docIdx);
+}
+
+function narrowCandidatesBySubTokens(
+  term: string,
+  postings: Map<string, Posting[]>,
+): number[] | null {
+  if (isAsciiAlnum(term.charCodeAt(0))) {
+    const subTokens = term.match(ASCII_UNIT_RE)?.filter((s) => s.length >= 2) ?? [];
+    return subTokens.length > 0 ? shortestPostingDocIndices(subTokens, postings) : null;
+  }
+  const chars = Array.from(term);
+  if (chars.length < 3) return null;
+  const bigrams: string[] = [];
+  for (let i = 1; i < chars.length; i += 1) bigrams.push(chars[i - 1] + chars[i]);
+  return shortestPostingDocIndices(bigrams, postings);
+}
+
 export function retrieveSiteMatches(
   content: RetrievalContent,
   query: string,
@@ -564,68 +599,27 @@ export function retrieveSiteMatches(
     }
 
     for (const term of terms) {
-      const directList =
-        SIMPLE_ASCII_WORD_RE.test(term) ||
-        (!isAsciiAlnum(term.charCodeAt(0)) && Array.from(term).length === 2)
-          ? postings.get(term)
-          : undefined;
-
-      if (directList !== undefined) {
-        for (let i = 0; i < directList.length; i += 1) {
-          const p = directList[i];
-          const d = p.docIdx;
-          const m = p.mask;
-          if (m & BIT_TITLE) scores[d] += 6;
-          if (m & BIT_KW) scores[d] += 4;
-          if (m & BIT_DESC) scores[d] += 3;
-          if (m & BIT_BODY) {
-            bodyScores[d] += 1.5;
-            if (p.firstPos < firstMatches[d]) firstMatches[d] = p.firstPos;
+      if (isDirectlyIndexedTerm(term)) {
+        const directList = postings.get(term);
+        if (directList) {
+          for (let i = 0; i < directList.length; i += 1) {
+            const p = directList[i];
+            const d = p.docIdx;
+            const m = p.mask;
+            if (m & BIT_TITLE) scores[d] += 6;
+            if (m & BIT_KW) scores[d] += 4;
+            if (m & BIT_DESC) scores[d] += 3;
+            if (m & BIT_BODY) {
+              bodyScores[d] += 1.5;
+              if (p.firstPos < firstMatches[d]) firstMatches[d] = p.firstPos;
+            }
+            touched[d] = 1;
           }
-          touched[d] = 1;
         }
         continue;
       }
 
-      if (
-        SIMPLE_ASCII_WORD_RE.test(term) ||
-        (!isAsciiAlnum(term.charCodeAt(0)) && Array.from(term).length === 2)
-      ) {
-        continue;
-      }
-
-      // Compound ASCII (e.g., react-router) or 1-char / 3+-char Han term:
-      // narrow candidate docs via indexed sub-token postings when available.
-      let candidateIndices: number[] | null = null;
-      if (isAsciiAlnum(term.charCodeAt(0))) {
-        const subTokens = term.match(ASCII_UNIT_RE)?.filter((s) => s.length >= 2) ?? [];
-        if (subTokens.length > 0) {
-          let shortest: Posting[] | undefined;
-          for (const sub of subTokens) {
-            const list = postings.get(sub);
-            if (!list) {
-              shortest = [];
-              break;
-            }
-            if (!shortest || list.length < shortest.length) shortest = list;
-          }
-          candidateIndices = (shortest ?? []).map((p) => p.docIdx);
-        }
-      } else {
-        const chars = Array.from(term);
-        if (chars.length >= 3) {
-          let shortest: Posting[] | undefined;
-          for (let i = 1; i < chars.length; i += 1) {
-            const list = postings.get(chars[i - 1] + chars[i]);
-            if (!list) {
-              shortest = [];
-              break;
-            }
-            if (!shortest || list.length < shortest.length) shortest = list;
-          }
-          candidateIndices = (shortest ?? []).map((p) => p.docIdx);
-        }
-      }
+      const candidateIndices = narrowCandidatesBySubTokens(term, postings);
 
       const find = findText(term);
       const loopLen = candidateIndices ? candidateIndices.length : docCount;
