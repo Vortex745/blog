@@ -1,7 +1,6 @@
 import { Link, createFileRoute, notFound } from "@tanstack/react-router";
 import { Card, CardPanel } from "@blog/ui/ui/card";
 import { ProjectDetailView } from "../../components/content/ContentDetailViews";
-import { detailTargetKey } from "../../lib/route-transition";
 import { buildHead } from "../../lib/seo";
 import { getProjectDetail, type ProjectDetailPayload } from "../../lib/server/data";
 
@@ -24,11 +23,10 @@ export const Route = createFileRoute("/projects/$slug")({
 
 function ProjectDetailPage() {
   const detail = Route.useLoaderData() as ProjectDetailPayload;
-  const { slug } = Route.useParams();
 
   return (
     <div className="flex flex-col gap-4">
-      <ProjectDetailView detail={detail} transitionKey={detailTargetKey("project", slug)} />
+      <ProjectDetailView detail={detail} />
 
       {detail.related.length > 0 && (
         <Card>

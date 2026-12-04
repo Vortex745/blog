@@ -490,24 +490,6 @@
   animation: beui-vt-circle-blur 550ms cubic-bezier(0.4, 0, 0.2, 1) both;
 }
 
-/* 路由过渡期间左侧栏与底部 Dock 保持原位，不参与淡入淡出 */
-::view-transition-group(public-sidebar),
-::view-transition-old(public-sidebar),
-::view-transition-new(public-sidebar),
-::view-transition-group(public-dock),
-::view-transition-old(public-dock),
-::view-transition-new(public-dock) {
-  animation: none;
-}
-
-::view-transition-group(public-sidebar) {
-  z-index: 2;
-}
-
-::view-transition-group(public-dock) {
-  z-index: 3;
-}
-
 @keyframes public-main-enter-down {
   from {
     opacity: 0;
