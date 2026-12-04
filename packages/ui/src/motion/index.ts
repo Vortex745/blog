@@ -14,6 +14,7 @@ export * from "./donut-chart";
 export * from "./ease";
 export * from "./image-viewer";
 export * from "./layout-pill";
+export * from "./page-transition";
 export * from "./scroll-progress";
 export * from "./shared-layout-bg";
 export * from "./theme-toggle";

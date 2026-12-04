@@ -10,11 +10,13 @@ import {
   XIcon,
 } from "@blog/ui/icons";
 import { MotionPill, MotionPillGroup } from "@blog/ui/motion/layout-pill";
+import { PageTransitionShared } from "@blog/ui/motion/page-transition";
 import { Button } from "@blog/ui/ui/button";
 import { Card, CardPanel } from "@blog/ui/ui/card";
 import { motion } from "motion/react";
 import { useMemo, useState, type ReactNode } from "react";
 import { ProjectLinks } from "../components/content/ProjectLinks";
+import { parseDetailTargetKey, useSharedTargetKey } from "../lib/route-transition";
 import { buildHead } from "../lib/seo";
 import { getHomePayload } from "../lib/server/data";
 
@@ -72,6 +74,7 @@ function HomePage() {
   const { articles, projects } = Route.useLoaderData();
   const navigate = Route.useNavigate();
   const search = Route.useSearch();
+  const sharedTargetKey = useSharedTargetKey();
   const currentType = search.type;
   const currentTag = search.tag;
   const activeFilter: HomeFeedFilter = currentType ?? "all";
@@ -287,126 +290,140 @@ function HomePage() {
                   ? buildProjectLinks({ githubUrl: item.githubUrl, url: item.demoUrl })
                   : [];
 
+              const targetKey = parseDetailTargetKey(item.href);
+              const isShared = targetKey !== null && sharedTargetKey === targetKey;
+
               return (
-                <Card
+                <PageTransitionShared
                   key={item.href}
-                  className="flex flex-col-reverse overflow-hidden transition-colors hover:border-ring/40 md:flex-row md:items-stretch"
-                >
-                  <div className="flex min-w-0 flex-1 flex-col gap-3 p-5 sm:px-6 sm:py-5 md:pl-7">
-                    <Link
-                      to={item.href}
-                      className="group relative block font-heading text-lg font-semibold leading-snug tracking-tight text-foreground transition-colors hover:text-muted-foreground sm:text-xl md:before:absolute md:before:top-1 md:before:-left-3.5 md:before:h-5 md:before:w-1 md:before:rounded-full md:before:bg-[var(--public-accent)]"
-                    >
-                      {item.title}
-                    </Link>
-
-                    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-muted-foreground text-xs md:flex-nowrap">
-                      <span className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap">
-                        <span
-                          className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-secondary text-foreground/75"
-                          aria-hidden="true"
+                  name={isShared ? targetKey : undefined}
+                  render={
+                    <Card className="flex flex-col-reverse overflow-hidden transition-colors hover:border-ring/40 md:flex-row md:items-stretch">
+                      <div className="flex min-w-0 flex-1 flex-col gap-3 p-5 sm:px-6 sm:py-5 md:pl-7">
+                        <Link
+                          to={item.href}
+                          className="group relative block font-heading text-lg font-semibold leading-snug tracking-tight text-foreground transition-colors hover:text-muted-foreground sm:text-xl md:before:absolute md:before:top-1 md:before:-left-3.5 md:before:h-5 md:before:w-1 md:before:rounded-full md:before:bg-[var(--public-accent)]"
                         >
-                          <CalendarIcon className="size-3.5" />
-                        </span>
-                        <time className="font-mono tabular-nums">{formatIsoDate(item.date)}</time>
-                      </span>
+                          {item.title}
+                        </Link>
 
-                      <Link
-                        to="/"
-                        search={{ type: item.kind, tag: currentTag }}
-                        className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap transition-colors hover:text-foreground"
-                      >
-                        <span
-                          className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-secondary text-foreground/75"
-                          aria-hidden="true"
-                        >
-                          {item.kind === "article" ? (
-                            <NewspaperIcon className="size-3.5" />
-                          ) : (
-                            <FolderKanbanIcon className="size-3.5" />
-                          )}
-                        </span>
-                        <span>{item.kind === "article" ? "文章" : "项目"}</span>
-                      </Link>
-
-                      {visibleTags.length > 0 && (
-                        <span className="inline-flex min-w-0 shrink items-center gap-2 whitespace-nowrap">
-                          <span
-                            className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-secondary text-foreground/75"
-                            aria-hidden="true"
-                          >
-                            <TagIcon className="size-3.5" />
-                          </span>
-                          <span className="inline-flex min-w-0 items-center gap-1 overflow-hidden">
-                            {visibleTags.map((tag, index) => (
-                              <span key={tag} className="inline-flex items-center gap-1">
-                                {index > 0 && (
-                                  <span className="text-muted-foreground/50" aria-hidden="true">
-                                    /
-                                  </span>
-                                )}
-                                <Link
-                                  to="/"
-                                  search={{ type: currentType, tag }}
-                                  className="transition-colors hover:text-foreground"
-                                >
-                                  {tag}
-                                </Link>
-                              </span>
-                            ))}
-                          </span>
-                        </span>
-                      )}
-
-                      <ProjectLinks links={projectLinks} maxWidthClassName="max-w-[4.75rem]" />
-                    </div>
-
-                    {excerpt && (
-                      <p className="line-clamp-2 text-muted-foreground text-sm leading-relaxed">
-                        {excerpt}
-                      </p>
-                    )}
-
-                    {item.kind === "article" && (
-                      <div className="flex items-center gap-2 text-muted-foreground text-xs tabular-nums">
-                        {item.wordCount > 0 ? (
-                          <>
-                            <span>{item.wordCount} 字</span>
-                            <span className="text-muted-foreground/55" aria-hidden="true">
-                              |
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-muted-foreground text-xs md:flex-nowrap">
+                          <span className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap">
+                            <span
+                              className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-secondary text-foreground/75"
+                              aria-hidden="true"
+                            >
+                              <CalendarIcon className="size-3.5" />
                             </span>
-                            <span>{item.readingMinutes} 分钟阅读</span>
-                          </>
-                        ) : (
-                          <span>{item.readingMinutes} 分钟阅读</span>
+                            <time className="font-mono tabular-nums">
+                              {formatIsoDate(item.date)}
+                            </time>
+                          </span>
+
+                          <Link
+                            to="/"
+                            search={{ type: item.kind, tag: currentTag }}
+                            className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap transition-colors hover:text-foreground"
+                          >
+                            <span
+                              className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-secondary text-foreground/75"
+                              aria-hidden="true"
+                            >
+                              {item.kind === "article" ? (
+                                <NewspaperIcon className="size-3.5" />
+                              ) : (
+                                <FolderKanbanIcon className="size-3.5" />
+                              )}
+                            </span>
+                            <span>{item.kind === "article" ? "文章" : "项目"}</span>
+                          </Link>
+
+                          {visibleTags.length > 0 && (
+                            <span className="inline-flex min-w-0 shrink items-center gap-2 whitespace-nowrap">
+                              <span
+                                className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-secondary text-foreground/75"
+                                aria-hidden="true"
+                              >
+                                <TagIcon className="size-3.5" />
+                              </span>
+                              <span className="inline-flex min-w-0 items-center gap-1 overflow-hidden">
+                                {visibleTags.map((tag, index) => (
+                                  <span key={tag} className="inline-flex items-center gap-1">
+                                    {index > 0 && (
+                                      <span className="text-muted-foreground/50" aria-hidden="true">
+                                        /
+                                      </span>
+                                    )}
+                                    <Link
+                                      to="/"
+                                      search={{ type: currentType, tag }}
+                                      className="transition-colors hover:text-foreground"
+                                    >
+                                      {tag}
+                                    </Link>
+                                  </span>
+                                ))}
+                              </span>
+                            </span>
+                          )}
+
+                          <ProjectLinks links={projectLinks} maxWidthClassName="max-w-[4.75rem]" />
+                        </div>
+
+                        {excerpt && (
+                          <p className="line-clamp-2 text-muted-foreground text-sm leading-relaxed">
+                            {excerpt}
+                          </p>
+                        )}
+
+                        {item.kind === "article" && (
+                          <div className="flex items-center gap-2 text-muted-foreground text-xs tabular-nums">
+                            {item.wordCount > 0 ? (
+                              <>
+                                <span>{item.wordCount} 字</span>
+                                <span className="text-muted-foreground/55" aria-hidden="true">
+                                  |
+                                </span>
+                                <span>{item.readingMinutes} 分钟阅读</span>
+                              </>
+                            ) : (
+                              <span>{item.readingMinutes} 分钟阅读</span>
+                            )}
+                          </div>
                         )}
                       </div>
-                    )}
-                  </div>
 
-                  {showCover ? (
-                    <Link
-                      to={item.href}
-                      aria-label={`${item.kind === "article" ? "阅读" : "查看"} ${item.title}`}
-                      className="group m-2.5 mb-0 aspect-[16/10] shrink-0 overflow-hidden rounded-xl bg-muted/40 md:m-2.5 md:ml-0 md:w-44 md:self-center lg:w-48"
-                    >
-                      <img
-                        src={item.coverImage}
-                        alt={`${item.title} 封面`}
-                        loading="lazy"
-                        className="size-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-                      />
-                    </Link>
-                  ) : (
-                    <Link
-                      to={item.href}
-                      aria-label={`${item.kind === "article" ? "阅读" : "查看"} ${item.title}`}
-                      className="m-2.5 ml-0 hidden w-11 shrink-0 items-center justify-center rounded-xl bg-secondary/70 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground md:flex"
-                    >
-                      <ChevronRightIcon className="size-5" />
-                    </Link>
-                  )}
-                </Card>
+                      {showCover ? (
+                        <PageTransitionShared
+                          name={isShared ? targetKey : undefined}
+                          variant="cover"
+                          render={
+                            <Link
+                              to={item.href}
+                              aria-label={`${item.kind === "article" ? "阅读" : "查看"} ${item.title}`}
+                              className="group m-2.5 mb-0 aspect-[16/10] shrink-0 overflow-hidden rounded-xl bg-muted/40 md:m-2.5 md:ml-0 md:w-44 md:self-center lg:w-48"
+                            >
+                              <img
+                                src={item.coverImage}
+                                alt={`${item.title} 封面`}
+                                loading="lazy"
+                                className="size-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                              />
+                            </Link>
+                          }
+                        />
+                      ) : (
+                        <Link
+                          to={item.href}
+                          aria-label={`${item.kind === "article" ? "阅读" : "查看"} ${item.title}`}
+                          className="m-2.5 ml-0 hidden w-11 shrink-0 items-center justify-center rounded-xl bg-secondary/70 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground md:flex"
+                        >
+                          <ChevronRightIcon className="size-5" />
+                        </Link>
+                      )}
+                    </Card>
+                  }
+                />
               );
             })}
           </section>

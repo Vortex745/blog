@@ -223,6 +223,60 @@ function panelOverlapsDock(metrics) {
   );
 }
 
+async function startDockStepProbe(page, key) {
+  await page.evaluate((probeKey) => {
+    window[probeKey] = 0;
+    let prevLeft =
+      document
+        .querySelector('[data-slot="dock-nav-tabs"] [data-tabs-indicator]')
+        ?.getBoundingClientRect().left ?? null;
+    const started = performance.now();
+    function sample() {
+      const curLeft =
+        document
+          .querySelector('[data-slot="dock-nav-tabs"] [data-tabs-indicator]')
+          ?.getBoundingClientRect().left ?? null;
+      if (prevLeft !== null && curLeft !== null) {
+        window[probeKey] = Math.max(window[probeKey], Math.abs(curLeft - prevLeft));
+      }
+      prevLeft = curLeft;
+      if (performance.now() - started < 520) requestAnimationFrame(sample);
+    }
+    requestAnimationFrame(sample);
+  }, key);
+}
+
+async function inspectDockState(page, probeKey) {
+  return page.evaluate((key) => {
+    const ind = document.querySelector('[data-slot="dock-nav-tabs"] [data-tabs-indicator]');
+    const active = document.querySelector('[data-slot="dock-nav-tab"][data-active]');
+    const ir = ind?.getBoundingClientRect();
+    const ar = active?.getBoundingClientRect();
+    const clips = Array.from(document.querySelectorAll('[data-slot="dock-nav-tab"]')).map(
+      (tab) => ({
+        val: tab.getAttribute("data-tab-value"),
+        active: tab.hasAttribute("data-active"),
+        clip: tab.querySelector("[data-tabs-label]")?.style.clipPath ?? "",
+      }),
+    );
+    const activeClipOk = (clip) => {
+      if (clip === "inset(0px)" || clip === "inset(0)") return true;
+      const nums = clip.match(/-?\d+(?:\.\d+)?(?=px)/g)?.map(Number) ?? [];
+      return nums.length === 4 && nums.every((n) => n <= 1);
+    };
+    const inactiveClipOk = (clip) => /^inset\(0(?:px)? 100% 0(?:px)? 0(?:px)?\)$/.test(clip);
+    return {
+      spaAlive: window.__siteCheckDockToken === "dock-spa-alive",
+      hydrationPending: window.__TSR_HYDRATION_PENDING__ === true,
+      maxStep: window[key] ?? 999,
+      dLeft: ir && ar ? Math.abs(ir.left - ar.left) : 999,
+      dWidth: ir && ar ? Math.abs(ir.width - ar.width) : 999,
+      clips,
+      clipsValid: clips.every((c) => (c.active ? activeClipOk(c.clip) : inactiveClipOk(c.clip))),
+    };
+  }, probeKey);
+}
+
 async function inspectHomeProjectCard(page, projectTitle) {
   return page.evaluate((title) => {
     const cards = Array.from(
@@ -385,6 +439,68 @@ function isSeededPiProjectCardValid(metrics, { requireSingleRowWithTags = true }
     metrics.web.truncated &&
     metrics.web.withinCard &&
     metrics.web.withinViewport,
+  );
+}
+
+async function startPageTransitionProbe(page, key) {
+  await page.evaluate((probeKey) => {
+    const root = document.documentElement;
+    const probe = (window[probeKey] = {
+      started: 0,
+      marked: false,
+      done: false,
+      before: null,
+      after: null,
+    });
+    const names = () =>
+      Array.from(document.querySelectorAll("[data-page-transition-shared]"))
+        .map((el) => getComputedStyle(el).viewTransitionName)
+        .filter((name) => name && name !== "none");
+    const shell = () =>
+      Object.fromEntries(
+        ["public-sidebar", "public-dock"].map((name) => {
+          const el = Array.from(document.querySelectorAll("aside, [data-slot='public-dock']")).find(
+            (node) => getComputedStyle(node).viewTransitionName === name,
+          );
+          return [name, el ? Math.round(el.getBoundingClientRect().top) : null];
+        }),
+      );
+    const original = document.startViewTransition.bind(document);
+    document.startViewTransition = (params) => {
+      probe.started += 1;
+      probe.before = { names: names(), shell: shell() };
+      const transition = original(params);
+      void transition.ready
+        .then(() => {
+          probe.after = { names: names(), shell: shell() };
+        })
+        .catch(() => {});
+      void transition.finished
+        .catch(() => {})
+        .finally(() => {
+          probe.done = true;
+        });
+      return transition;
+    };
+    new MutationObserver(() => {
+      if (root.hasAttribute("data-page-transition")) probe.marked = true;
+    }).observe(root, { attributes: true, attributeFilter: ["data-page-transition"] });
+  }, key);
+}
+
+async function readPageTransitionProbe(page, key) {
+  // 路由 loader 是异步的：URL 先变，过渡稍后才开始，必须等这一轮过渡结束再读。
+  await page
+    .waitForFunction((probeKey) => window[probeKey]?.done === true, key, { timeout: 5000 })
+    .catch(() => {});
+  return page.evaluate((probeKey) => window[probeKey] ?? null, key);
+}
+
+function isShellStill(probe) {
+  if (!probe?.before?.shell || !probe?.after?.shell) return false;
+  return (
+    probe.before.shell["public-sidebar"] === probe.after.shell["public-sidebar"] &&
+    probe.before.shell["public-dock"] === probe.after.shell["public-dock"]
   );
 }
 
@@ -659,19 +775,14 @@ try {
   await page.evaluate(() => {
     window.__siteCheckDockToken = "dock-spa-alive";
   });
+  await startPageTransitionProbe(page, "__routeTransitionProbe");
   await page.locator('nav[aria-label="主导航"] a', { hasText: "归档" }).click();
   await page.waitForURL((url) => url.pathname === "/archive", { timeout: 5000 });
-  const routeMotion = await page
-    .locator("main [data-transition-dir]")
-    .first()
-    .evaluate((el) => ({
-      dir: el.getAttribute("data-transition-dir"),
-      animationName: getComputedStyle(el).animationName,
-    }));
+  const routeTransition = await readPageTransitionProbe(page, "__routeTransitionProbe");
   check(
-    "页面切换向下飞入过渡：首页 -> 归档为 down",
-    routeMotion.dir === "down" && routeMotion.animationName === "public-main-enter-down",
-    `dir=${routeMotion.dir}, animation=${routeMotion.animationName}`,
+    "页面切换视图过渡：首页 -> 归档走 fade 交叉淡入淡出且侧栏与 Dock 不动",
+    routeTransition?.started === 1 && routeTransition.marked && isShellStill(routeTransition),
+    `started=${routeTransition?.started}, marked=${routeTransition?.marked}, shell=${JSON.stringify(routeTransition?.after?.shell)}`,
   );
   await page.mouse.move(10, 10);
   await page.waitForFunction(
@@ -704,34 +815,99 @@ try {
     afterSwitchWidths.map((t) => `${t.label}:${t.width}px`).join(" "),
   );
 
+  // Regression guard: hovering an inactive tab while another tab is active must glide
+  // smoothly without jumping pillX or leaving neighbor/active clipPaths corrupted.
+  await startDockStepProbe(page, "__dockHoverMaxStep");
+  await page.locator('nav[aria-label="主导航"] a', { hasText: "首页" }).hover();
+  await page.waitForFunction(
+    () => {
+      const home = document.querySelector('[data-slot="dock-nav-tab"][data-tab-value="/"] a');
+      return Boolean(home && home.getBoundingClientRect().width > 56);
+    },
+    { timeout: 3000 },
+  );
+  await page.waitForTimeout(420);
+  const dockHoverInArchive = await inspectDockState(page, "__dockHoverMaxStep");
+  check(
+    "底部 Dock 激活态悬停前项：药丸平滑跟随、不裁切激活图标且不透出邻项白底",
+    dockHoverInArchive.maxStep > 0 &&
+      dockHoverInArchive.maxStep < 12 &&
+      dockHoverInArchive.dLeft <= 1.5 &&
+      dockHoverInArchive.dWidth <= 1.5 &&
+      dockHoverInArchive.clipsValid,
+    `maxStep=${dockHoverInArchive.maxStep.toFixed(2)}, dL=${dockHoverInArchive.dLeft.toFixed(2)}, dW=${dockHoverInArchive.dWidth.toFixed(2)}, clips=${dockHoverInArchive.clips.map((c) => `${c.val}:${c.clip}`).join(" | ")}`,
+  );
+  await page.mouse.move(10, 10);
+  await page.waitForFunction(
+    () => {
+      const home = document.querySelector('[data-slot="dock-nav-tab"][data-tab-value="/"] a');
+      return Boolean(home && home.getBoundingClientRect().width <= 42);
+    },
+    { timeout: 3000 },
+  );
+
   // Multi-hop SPA switch: 归档 -> 关于 -> 图库 must NOT trigger full-page reloads
-  // and the tracked indicator pill must settle cleanly onto the active tab.
+  // and the tracked indicator pill must glide smoothly and settle cleanly onto the active tab.
+  await startDockStepProbe(page, "__dockSwitchMaxStep");
   await page.locator('nav[aria-label="主导航"] a', { hasText: "关于" }).click();
   await page.waitForURL((url) => url.pathname === "/about", { timeout: 5000 });
   await page.locator('nav[aria-label="主导航"] a', { hasText: "图库" }).click();
   await page.waitForURL((url) => url.pathname === "/gallery", { timeout: 5000 });
   await page.mouse.move(10, 10);
-  await page.waitForTimeout(340);
-  const dockMultiHop = await page.evaluate(() => {
-    const ind = document.querySelector('[data-slot="dock-nav-tabs"] [data-tabs-indicator]');
-    const active = document.querySelector('[data-slot="dock-nav-tab"][data-active]');
-    const ir = ind?.getBoundingClientRect();
-    const ar = active?.getBoundingClientRect();
-    return {
-      spaAlive: window.__siteCheckDockToken === "dock-spa-alive",
-      hydrationPending: window.__TSR_HYDRATION_PENDING__ === true,
-      dLeft: ir && ar ? Math.abs(ir.left - ar.left) : 999,
-      dWidth: ir && ar ? Math.abs(ir.width - ar.width) : 999,
-    };
-  });
+  await page.waitForTimeout(420);
+  const dockMultiHop = await inspectDockState(page, "__dockSwitchMaxStep");
   check(
-    "底部 Dock 多跳切换：无整页重载且药丸指示器精准对齐激活项",
+    "底部 Dock 多跳切换：无整页重载、药丸平滑滑移且精准对齐激活项",
     dockMultiHop.spaAlive &&
       !dockMultiHop.hydrationPending &&
+      dockMultiHop.maxStep > 0 &&
+      dockMultiHop.maxStep < 15 &&
       dockMultiHop.dLeft <= 2 &&
-      dockMultiHop.dWidth <= 2,
-    `spa=${dockMultiHop.spaAlive}, pending=${dockMultiHop.hydrationPending}, dL=${dockMultiHop.dLeft.toFixed(1)}, dW=${dockMultiHop.dWidth.toFixed(1)}`,
+      dockMultiHop.dWidth <= 2 &&
+      dockMultiHop.clipsValid,
+    `spa=${dockMultiHop.spaAlive}, pending=${dockMultiHop.hydrationPending}, maxStep=${dockMultiHop.maxStep.toFixed(2)}, dL=${dockMultiHop.dLeft.toFixed(1)}, dW=${dockMultiHop.dWidth.toFixed(1)}, clipsValid=${dockMultiHop.clipsValid}`,
   );
+
+  // Shared-element morph: 首页卡片 -> 详情页主卡 -> Back 收拢回同一张卡片
+  await page.locator('nav[aria-label="主导航"] a', { hasText: "首页" }).click();
+  await page.waitForURL((url) => url.pathname === "/", { timeout: 5000 });
+  const sharedHref = await page
+    .locator(
+      "#home-feed-panel section a[href^='/articles/'], #home-feed-panel section a[href^='/projects/']",
+    )
+    .first()
+    .getAttribute("href");
+  const sharedKind = sharedHref.startsWith("/articles/") ? "article" : "project";
+  const sharedName = `pt-card-${`${sharedKind}:${sharedHref.split("/").pop()}`.replace(/[^A-Za-z0-9_-]/g, "_")}`;
+
+  await startPageTransitionProbe(page, "__sharedForwardProbe");
+  await page.locator(`#home-feed-panel section a[href="${sharedHref}"]`).first().click();
+  await page.waitForURL((url) => url.pathname === sharedHref, { timeout: 5000 });
+  const sharedForward = await readPageTransitionProbe(page, "__sharedForwardProbe");
+  check(
+    "首页卡片 -> 详情页：被点中的卡片与详情主卡配对形变，侧栏与 Dock 不动",
+    sharedForward?.started === 1 &&
+      sharedForward.marked &&
+      sharedForward.before?.names.includes(sharedName) &&
+      sharedForward.after?.names.includes(sharedName) &&
+      isShellStill(sharedForward),
+    `name=${sharedName}, started=${sharedForward?.started}, before=${JSON.stringify(sharedForward?.before?.names)}, after=${JSON.stringify(sharedForward?.after?.names)}`,
+  );
+
+  await startPageTransitionProbe(page, "__sharedBackProbe");
+  await page.goBack();
+  await page.waitForURL((url) => url.pathname === "/", { timeout: 5000 });
+  const sharedBack = await readPageTransitionProbe(page, "__sharedBackProbe");
+  check(
+    "详情页 -> Back：反向收拢回首页同一张卡片，侧栏与 Dock 不动",
+    sharedBack?.started === 1 &&
+      sharedBack.marked &&
+      sharedBack.before?.names.includes(sharedName) &&
+      sharedBack.after?.names.includes(sharedName) &&
+      isShellStill(sharedBack),
+    `name=${sharedName}, started=${sharedBack?.started}, before=${JSON.stringify(sharedBack?.before?.names)}, after=${JSON.stringify(sharedBack?.after?.names)}`,
+  );
+  await page.mouse.move(10, 10);
 
   await visit("/articles", "文章列表");
   await expectText("文章列表", "葡萄种植指南");
@@ -2086,10 +2262,164 @@ try {
   } catch {
     check("后台关于管理：名字字段回填「巡检站长」", false, "超时未出现");
   }
+  const philosophyBefore = await page.inputValue("#philosophy-content");
   await page.locator('#about-form [data-editor-mode="preview"]').click();
   await page.locator("#about-form [data-markdown-preview]").waitFor({ state: "visible" });
   await page.locator('#about-form [data-editor-mode="edit"]').click();
   check("后台关于管理：理念支持编辑与预览模式切换", true);
+
+  const longWord = "word".repeat(16);
+  const longUrl = `https://example.com/${"segment/".repeat(10)}end`;
+  const longInlineCode = `inlinecode${"x".repeat(54)}end`;
+  await page.fill(
+    "#philosophy-content",
+    `${longWord}\n\n[${longUrl}](${longUrl})\n\n\`${longInlineCode}\``,
+  );
+  await page.locator('#about-form [data-editor-mode="preview"]').click();
+  await page.locator("#about-form [data-markdown-preview]").waitFor({ state: "visible" });
+  await page.waitForFunction(
+    ({ expectedWord, expectedUrl, expectedCode }) => {
+      const text = document.querySelector("#about-form [data-markdown-preview]")?.textContent ?? "";
+      return (
+        text.includes(expectedWord) && text.includes(expectedUrl) && text.includes(expectedCode)
+      );
+    },
+    { expectedWord: longWord, expectedUrl: longUrl, expectedCode: longInlineCode },
+    { timeout: 3000 },
+  );
+  await page.setViewportSize({ width: 375, height: 812 });
+  const aboutPreviewWrapMetrics = await page.evaluate(
+    () =>
+      new Promise((resolve) =>
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => {
+            const preview = document.querySelector("#about-form [data-markdown-preview]");
+            const previewRect = preview?.getBoundingClientRect();
+            const firstPara = preview?.querySelector("p");
+            const link = preview?.querySelector("a");
+            const inlineCode = preview?.querySelector("p code");
+            const paraRect = firstPara?.getBoundingClientRect();
+            const linkRect = link?.getBoundingClientRect();
+            const codeRect = inlineCode?.getBoundingClientRect();
+            resolve({
+              clientWidth: preview ? preview.clientWidth : 0,
+              scrollWidth: preview ? preview.scrollWidth : 0,
+              overflowX: preview ? getComputedStyle(preview).overflowX : "",
+              docScrollWidth: document.documentElement.scrollWidth,
+              innerWidth: window.innerWidth,
+              paraHeight: paraRect ? Math.round(paraRect.height) : 0,
+              paraFits: Boolean(previewRect && paraRect && paraRect.right <= previewRect.right + 1),
+              linkLines: link ? link.getClientRects().length : 0,
+              linkFits: Boolean(previewRect && linkRect && linkRect.right <= previewRect.right + 1),
+              inlineCodeHeight: codeRect ? Math.round(codeRect.height) : 0,
+              inlineCodeFits: Boolean(
+                previewRect && codeRect && codeRect.right <= previewRect.right + 1,
+              ),
+            });
+          }),
+        ),
+      ),
+  );
+  check(
+    "后台关于管理：375×812 预览长词/长URL/长行内代码自动换行且无横向溢出",
+    aboutPreviewWrapMetrics.clientWidth > 0 &&
+      aboutPreviewWrapMetrics.scrollWidth <= aboutPreviewWrapMetrics.clientWidth + 2 &&
+      aboutPreviewWrapMetrics.docScrollWidth <= aboutPreviewWrapMetrics.innerWidth &&
+      aboutPreviewWrapMetrics.overflowX !== "hidden" &&
+      aboutPreviewWrapMetrics.paraHeight > 28 &&
+      aboutPreviewWrapMetrics.paraFits &&
+      aboutPreviewWrapMetrics.linkLines >= 2 &&
+      aboutPreviewWrapMetrics.linkFits &&
+      aboutPreviewWrapMetrics.inlineCodeHeight > 28 &&
+      aboutPreviewWrapMetrics.inlineCodeFits,
+    JSON.stringify(aboutPreviewWrapMetrics),
+  );
+
+  await page.locator('#about-form [data-editor-mode="edit"]').click();
+  await page.fill(
+    "#philosophy-content",
+    [
+      "| 列一Header | 列二Header | 列三Header | 列四Header | 列五Header | 列六Header |",
+      "| --- | --- | --- | --- | --- | --- |",
+      "| alpha | beta | gamma | delta | epsilon | omega_tail |",
+      "",
+      "```ts",
+      'const longCodeLine = "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_TAIL";',
+      "```",
+    ].join("\n"),
+  );
+  await page.locator('#about-form [data-editor-mode="preview"]').click();
+  await page
+    .locator("#about-form [data-markdown-preview] .markdown-table-wrap")
+    .waitFor({ state: "visible" });
+  await page.locator("#about-form [data-markdown-preview] pre").waitFor({ state: "visible" });
+  const aboutPreviewLocalScrollMetrics = await page.evaluate(
+    () =>
+      new Promise((resolve) =>
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => {
+            const preview = document.querySelector("#about-form [data-markdown-preview]");
+            const tableWrap = preview?.querySelector(".markdown-table-wrap");
+            const pre = preview?.querySelector("pre");
+            const lastHeader = tableWrap?.querySelector("thead th:last-child");
+            if (tableWrap) tableWrap.scrollLeft = tableWrap.scrollWidth;
+            if (pre) pre.scrollLeft = pre.scrollWidth;
+            const tableWrapRect = tableWrap?.getBoundingClientRect();
+            const lastHeaderRect = lastHeader?.getBoundingClientRect();
+            resolve({
+              previewClientWidth: preview ? preview.clientWidth : 0,
+              previewScrollWidth: preview ? preview.scrollWidth : 0,
+              docScrollWidth: document.documentElement.scrollWidth,
+              innerWidth: window.innerWidth,
+              tableClientWidth: tableWrap ? tableWrap.clientWidth : 0,
+              tableScrollWidth: tableWrap ? tableWrap.scrollWidth : 0,
+              tableOverflowX: tableWrap ? getComputedStyle(tableWrap).overflowX : "",
+              tableScrolledRight: tableWrap ? tableWrap.scrollLeft : 0,
+              tableTailVisible: Boolean(
+                tableWrapRect &&
+                lastHeaderRect &&
+                lastHeaderRect.right <= tableWrapRect.right + 2 &&
+                (lastHeader?.textContent ?? "").includes("列六Header"),
+              ),
+              preClientWidth: pre ? pre.clientWidth : 0,
+              preScrollWidth: pre ? pre.scrollWidth : 0,
+              preOverflowX: pre ? getComputedStyle(pre).overflowX : "",
+              preScrolledRight: pre ? pre.scrollLeft : 0,
+              preHasTail: (pre?.textContent ?? "").includes("ABCDEFGHIJKLMNOPQRSTUVWXYZ_TAIL"),
+            });
+          }),
+        ),
+      ),
+  );
+  check(
+    "后台关于管理：375×812 预览保留宽表格与围栏代码局部横向滚动",
+    aboutPreviewLocalScrollMetrics.previewClientWidth > 0 &&
+      aboutPreviewLocalScrollMetrics.previewScrollWidth <=
+        aboutPreviewLocalScrollMetrics.previewClientWidth + 2 &&
+      aboutPreviewLocalScrollMetrics.docScrollWidth <= aboutPreviewLocalScrollMetrics.innerWidth &&
+      (aboutPreviewLocalScrollMetrics.tableOverflowX === "auto" ||
+        aboutPreviewLocalScrollMetrics.tableOverflowX === "scroll") &&
+      aboutPreviewLocalScrollMetrics.tableScrollWidth >
+        aboutPreviewLocalScrollMetrics.tableClientWidth &&
+      aboutPreviewLocalScrollMetrics.tableScrolledRight > 0 &&
+      aboutPreviewLocalScrollMetrics.tableTailVisible &&
+      (aboutPreviewLocalScrollMetrics.preOverflowX === "auto" ||
+        aboutPreviewLocalScrollMetrics.preOverflowX === "scroll") &&
+      aboutPreviewLocalScrollMetrics.preScrollWidth >
+        aboutPreviewLocalScrollMetrics.preClientWidth &&
+      aboutPreviewLocalScrollMetrics.preScrolledRight > 0 &&
+      aboutPreviewLocalScrollMetrics.preHasTail,
+    JSON.stringify(aboutPreviewLocalScrollMetrics),
+  );
+
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.locator('#about-form [data-editor-mode="edit"]').click();
+  await page.fill("#philosophy-content", philosophyBefore);
+  await page.waitForFunction(
+    (expected) => (document.getElementById("philosophy-content")?.value ?? "") === expected,
+    philosophyBefore,
+    { timeout: 3000 },
+  );
   await page.click("#about-name");
   await page.fill("#about-name", "临时改名测试");
   await page.waitForFunction(
