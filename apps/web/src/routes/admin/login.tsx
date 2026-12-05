@@ -1,10 +1,10 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { Alert, AlertDescription } from "@blog/ui/ui/alert";
 import { Button } from "@blog/ui/ui/button";
-import { Card, CardFooter, CardHeader, CardPanel, CardTitle } from "@blog/ui/ui/card";
+import { Card, CardHeader, CardPanel, CardTitle } from "@blog/ui/ui/card";
 import { Field, FieldLabel } from "@blog/ui/ui/field";
 import { Input } from "@blog/ui/ui/input";
-import { AlertCircleIcon, ArrowLeftIcon, LogInIcon } from "@blog/ui/icons";
+import { AlertCircleIcon, LogInIcon } from "@blog/ui/icons";
 import { useState } from "react";
 import { adminSessionCheck } from "./route";
 
@@ -124,13 +124,6 @@ function AdminLoginPage() {
             </Button>
           </form>
         </CardPanel>
-
-        <CardFooter className="justify-center border-t pt-4">
-          <Button variant="link" size="sm" render={<a href="/" />}>
-            <ArrowLeftIcon />
-            <span>返回网站首页</span>
-          </Button>
-        </CardFooter>
       </Card>
     </div>
   );

@@ -1,3 +1,11 @@
+import { createIsomorphicFn } from "@tanstack/react-start";
+import { getRequestHost } from "@tanstack/react-start/server";
+
+const PUBLIC_BLOG_ORIGIN = "https://blog.zijin.online";
+const getCurrentHostname = createIsomorphicFn()
+  .server(() => getRequestHost().split(":", 1)[0]?.toLowerCase())
+  .client(() => window.location.hostname);
+
 export type AdminArticle = {
   id?: string;
   title?: string;
@@ -52,22 +60,26 @@ export function formatDate(value: unknown, style: "short" | "long" | "iso" = "sh
   });
 }
 
-function buildLocalSlugToken(item: { id?: string; title?: string }, index: number): string {
-  return String(item.id ?? "").trim() || String(item.title ?? "").trim() || String(index);
+function buildPublicDetailHref(
+  collection: "articles" | "projects",
+  item: { id?: string; title?: string },
+  index: number,
+): string {
+  const token = String(item.id ?? "").trim() || String(item.title ?? "").trim() || String(index);
+  const origin = getCurrentHostname() === "admin.zijin.online" ? PUBLIC_BLOG_ORIGIN : "";
+  return `${origin}/${collection}/local-${encodeURIComponent(token)}`;
 }
 
 export function buildPublicArticleHref(
   article: Pick<AdminArticle, "id" | "title">,
   index: number,
 ): string {
-  const token = buildLocalSlugToken(article, index);
-  return `/articles/local-${encodeURIComponent(token)}`;
+  return buildPublicDetailHref("articles", article, index);
 }
 
 export function buildPublicProjectHref(
   project: Pick<AdminProject, "id" | "title">,
   index: number,
 ): string {
-  const token = buildLocalSlugToken(project, index);
-  return `/projects/local-${encodeURIComponent(token)}`;
+  return buildPublicDetailHref("projects", project, index);
 }

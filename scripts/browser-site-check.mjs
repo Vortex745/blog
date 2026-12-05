@@ -432,6 +432,23 @@ async function expectText(label, text) {
   }
 }
 
+async function checkPublicDetailLink(label, path, title) {
+  const link = page
+    .getByRole("link", { name: `查看前台 ${title}`, exact: true })
+    .and(page.locator(`a[href="${path}"]`));
+  const [popup] = await Promise.all([page.waitForEvent("popup"), link.click()]);
+  try {
+    await popup.getByRole("heading", { name: title, exact: true }).waitFor({ state: "visible" });
+    check(
+      `后台${label}管理：查看前台在新标签页打开已发布详情`,
+      popup.url() === `${base}${path}`,
+      popup.url(),
+    );
+  } finally {
+    await popup.close();
+  }
+}
+
 async function installPageTransitionProbe(page) {
   await page.evaluate(() => {
     const record = {
@@ -1579,6 +1596,12 @@ try {
   // Admin: login through the real form, then walk all active admin pages.
   await visit("/admin/login", "后台登录页");
   await expectText("后台登录页", "子衿的个人博客后台");
+  const desktopViewport = page.viewportSize();
+  const homepageLink = page.getByRole("link", { name: /访问前台|返回网站/ });
+  check("后台登录页（桌面）：没有返回网站首页入口", (await homepageLink.count()) === 0);
+  await page.setViewportSize({ width: 375, height: 812 });
+  check("后台登录页（移动端）：没有返回网站首页入口", (await homepageLink.count()) === 0);
+  await page.setViewportSize(desktopViewport);
   await page.fill("#username", "admin");
   await page.fill("#password", "site-check-password");
   await page.click("#login-form button");
@@ -1590,6 +1613,17 @@ try {
   await expectText("后台总览", "内容资产构成");
   await expectText("后台总览", "运行状态与健康度");
   await expectText("后台总览", "葡萄种植指南");
+  check("后台总览（桌面）：页头和侧栏没有前台首页入口", (await homepageLink.count()) === 0);
+  await page.setViewportSize({ width: 375, height: 812 });
+  const sidebarTrigger = page.getByRole("button", { name: "切换导航栏" });
+  await page.locator('[data-slot="sidebar"]').waitFor({ state: "hidden" });
+  check("后台总览（移动端）：页头没有前台首页入口", (await homepageLink.count()) === 0);
+  await sidebarTrigger.click();
+  await page.getByRole("dialog", { name: "管理后台侧边栏" }).waitFor({ state: "visible" });
+  check("后台总览（移动端）：侧栏没有前台首页入口", (await homepageLink.count()) === 0);
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog", { name: "管理后台侧边栏" }).waitFor({ state: "hidden" });
+  await page.setViewportSize(desktopViewport);
   const adminHomeLinkCount = await page
     .locator('[data-slot="sidebar"] a[href="/admin/home"]')
     .count();
@@ -1677,24 +1711,7 @@ try {
 
   await visit("/admin/projects", "后台项目管理");
   await expectText("后台项目管理", "PI 终端助手");
-  const projectPublicLink = await page.evaluate(() => {
-    const link = document.querySelector('#project-list [data-action="view-public"]');
-    return link
-      ? {
-          href: link.getAttribute("href") ?? "",
-          target: link.getAttribute("target") ?? "",
-        }
-      : null;
-  });
-  check(
-    "后台项目管理：已保存列表行提供前台页面外链",
-    Boolean(
-      projectPublicLink &&
-      projectPublicLink.href.startsWith("/projects/local-") &&
-      projectPublicLink.target === "_blank",
-    ),
-    JSON.stringify(projectPublicLink),
-  );
+  await checkPublicDetailLink("项目", "/projects/local-pi-cli", "PI 终端助手");
   await page.click("#btn-add");
   await page.locator("#project-modal[data-open]").waitFor({ state: "visible" });
   await page.waitForFunction(
@@ -1800,7 +1817,10 @@ try {
     "#p-desc",
     "项目草稿说明\n\n| 模块 | 技术选型 | 运行环境 |\n| --- | --- | --- |\n| 前端 | TypeScript, React 19, TanStack Start | Browser |\n| 存储 | SQLite, Drizzle ORM, Better Auth | Server |",
   );
-  await page.click("#btn-preview-project");
+  await page
+    .locator("#btn-preview-project")
+    .and(page.getByRole("button", { name: "预览", exact: true }))
+    .click();
   await page
     .locator("#content-preview-modal[data-open]")
     .waitFor({ state: "visible", timeout: 5000 });
@@ -2088,24 +2108,7 @@ try {
 
   await visit("/admin/articles", "后台文章管理");
   await expectText("后台文章管理", "葡萄种植指南");
-  const articlePublicLink = await page.evaluate(() => {
-    const link = document.querySelector('#article-list [data-action="view-public"]');
-    return link
-      ? {
-          href: link.getAttribute("href") ?? "",
-          target: link.getAttribute("target") ?? "",
-        }
-      : null;
-  });
-  check(
-    "后台文章管理：已保存列表行提供前台页面外链",
-    Boolean(
-      articlePublicLink &&
-      articlePublicLink.href.startsWith("/articles/local-") &&
-      articlePublicLink.target === "_blank",
-    ),
-    JSON.stringify(articlePublicLink),
-  );
+  await checkPublicDetailLink("文章", "/articles/local-grape", "葡萄种植指南");
   await page.click("#btn-add");
   await page.locator("#article-modal[data-open]").waitFor({ state: "visible" });
   await page.waitForFunction(
@@ -2128,7 +2131,10 @@ try {
   await page.locator('#article-modal [data-editor-mode="edit"]').click();
   await page.fill("#a-title", "前台预览测试文章");
   await page.fill("#a-content", "## 章节一\n\n| 列A | 列B |\n| --- | --- |\n| 值1 | 值2 |");
-  await page.click("#btn-preview-article");
+  await page
+    .locator("#btn-preview-article")
+    .and(page.getByRole("button", { name: "预览", exact: true }))
+    .click();
   await page
     .locator("#content-preview-modal[data-open]")
     .waitFor({ state: "visible", timeout: 5000 });

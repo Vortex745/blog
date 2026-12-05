@@ -121,7 +121,7 @@ GITHUB_TOKEN="optional-github-token"
 
 ## 后台认证配置
 
-后台登录由 Better Auth 承担：username + 密码登录，会话是 HttpOnly Cookie（SameSite=Strict，24 小时），当前 HTTP 部署下不带 `Secure` 前缀（`useSecureCookies: false`）；站点上 TLS 后把它改回 `true`，否则 `__Secure-` Cookie 会被浏览器拒收。没有注册入口，只有一个管理员。
+后台使用 Better Auth 的用户名和密码登录。生产环境通过 Caddy 提供 HTTPS，会话使用 `__Secure-` 前缀的 HttpOnly Cookie（SameSite=Strict，有效期 24 小时）。没有注册入口，只有一个管理员。
 
 后台必须在 `.env` 中显式设置 `ADMIN_SECRET`（Better Auth 会话签名密钥），缺失或留空时后台认证直接报错拒绝工作（登录接口与服务日志会给出待添加的 `.env` 行）。生成随机密钥：
 
@@ -175,15 +175,28 @@ docker compose restart blog
 docker compose down
 ```
 
-访问 `https://blog.zijin.online`，后台地址为 `https://blog.zijin.online/admin`。`80` 与 `443` 由独立的 `caddy` 容器承担，配置挂载自 `/root/caddy/Caddyfile`：`blog.zijin.online` 转发到 `blog:4321`，`git.zijin.online` 转发到 `gitea:3000`，`www.zijin.online` 永久跳转到主域名。Compose 不包含 Caddy 服务；博客容器只把 `4321` 绑定到宿主机回环地址，供部署脚本做健康检查，不直接对外。
+前台地址为 `https://blog.zijin.online`，后台入口为 `https://admin.zijin.online`。`blog.zijin.online` 和 `www.zijin.online` 上的 `/admin`、`/admin/` 及所有后台子路径由 Caddy 直接返回 HTTP 404，响应无 `Location`。`www.zijin.online` 的其余请求继续跳转到主域名。
 
-仓库根目录的 `Caddyfile` 是这份配置的源文件：博客站点关闭了响应缓冲（`flush_interval -1`），AI 助手的流式回复会即时下发；Gitea 站点不限制请求体大小，供 Container Registry 推送镜像层。Caddy 自动申请和续期证书，证书与 ACME 账号状态保存在该容器自己的数据卷中。修改后把它同步到 `/root/caddy/Caddyfile` 并 reload。开发服务器的 allowedHosts（zijin.online / blog.zijin.online / www.zijin.online / localhost）配置在 `apps/web/vite.config.ts`，生产入口不做 Host 校验（由 Caddy 决定）。
+独立的 `caddy` 容器监听 `80` 与 `443`，使用宿主机 `/root/caddy/Caddyfile`。前后台域名均转发到 `blog:4321`，前台保留 `flush_interval -1`，让 AI 助手的流式回复即时送达。`git.zijin.online` 转发到 `gitea:3000`，不限制 Registry 镜像层的请求体大小。博客容器只将 `4321` 绑定到宿主机回环地址，供部署脚本做健康检查。
+
+部署时以宿主机现有配置为底稿，备份后合入仓库 `Caddyfile` 的前台 `/admin` 拦截规则，保留现有 `admin.zijin.online` 的生产设置。使用容器内的 Caddy 校验通过后再重载。
 
 ```bash
-# 修改 Caddyfile 后，先同步到 /root/caddy/Caddyfile，再验证并重载
-sudo cp Caddyfile /root/caddy/Caddyfile
-docker exec caddy caddy validate --config /etc/caddy/Caddyfile
-docker exec caddy caddy reload --config /etc/caddy/Caddyfile
+sudo cp /root/caddy/Caddyfile /root/caddy/Caddyfile.before-admin-cutover
+# 编辑 /root/caddy/Caddyfile，合入拦截规则
+sudoedit /root/caddy/Caddyfile
+docker exec caddy caddy validate --config /etc/caddy/Caddyfile &&
+  docker exec caddy caddy reload --config /etc/caddy/Caddyfile
+```
+
+重载后，用 `curl -sS -D - -o /dev/null` 检查两个前台域名的 `/admin`、`/admin/`、`/admin/login`、`/admin/projects?x=1` 和任意不存在的后台子路径，确认首个响应均为 `404` 且无 `Location`。再检查后台登录、登出、文章和项目的「查看前台」，以及前台首页、搜索和 AI 流式回复。
+
+如果重载影响现有入口，恢复备份并重新校验、重载。后台界面可通过下方的部署流程独立回滚镜像。
+
+```bash
+sudo cp /root/caddy/Caddyfile.before-admin-cutover /root/caddy/Caddyfile
+docker exec caddy caddy validate --config /etc/caddy/Caddyfile &&
+  docker exec caddy caddy reload --config /etc/caddy/Caddyfile
 ```
 
 Caddy 是独立容器，不随 compose 启停；它依赖 `blog`、`gitea` 在 compose 网络内可达，首次启动或新增域名时需要 `80` 与 `443` 都能从公网访问，证书才能签发成功。
@@ -376,7 +389,7 @@ restrict,command="/usr/local/bin/blog-deploy" ssh-ed25519 AAAA... gitea-cd
 
 不要在部署主机上执行 `docker compose up -d --build blog`，它会用本地构建覆盖 `changye-blog:local`，相当于绕过 CD。需要回退时用部署工作流或 `blog-deploy rollback`。
 
-在部署主机应用本仓库的 `docker-compose.yml`。发布新版博客镜像后，运行 `docker compose up -d --remove-orphans blog`，下线旧 `agent` 容器并保留宿主机的 `./data/agent`。CD 仍只切换 `blog` 容器。修改 `Caddyfile` 后，将它同步到 `/root/caddy/Caddyfile`，再运行 `docker exec caddy caddy reload --config /etc/caddy/Caddyfile`。
+在部署主机应用本仓库的 `docker-compose.yml`。发布新版博客镜像后，运行 `docker compose up -d --remove-orphans blog`，下线旧 `agent` 容器并保留宿主机的 `./data/agent`。CD 仍只切换 `blog` 容器。Caddy 配置按「Docker 部署」一节独立合入、校验和重载。
 
 #### 发布与回滚
 
