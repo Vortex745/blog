@@ -480,7 +480,7 @@ function AdminArticlesPage() {
                 onClick={openPreview}
               >
                 <EyeIcon className="size-3.5" />
-                <span>预览前台</span>
+                <span>预览</span>
               </Button>
               <div className="flex flex-col-reverse gap-2 sm:flex-row">
                 <Button

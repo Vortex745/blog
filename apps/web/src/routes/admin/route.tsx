@@ -21,10 +21,8 @@ import {
   useAnimatedSidebar,
 } from "@blog/ui/motion/animated-sidebar";
 import { Badge } from "@blog/ui/ui/badge";
-import { Button } from "@blog/ui/ui/button";
 import { Separator } from "@blog/ui/ui/separator";
 import {
-  ArrowLeftIcon,
   FolderKanbanIcon,
   ImagesIcon,
   InfoIcon,
@@ -218,38 +216,17 @@ function AdminLayout() {
                 退出登录
               </AnimatedSidebarMenuButton>
             </AnimatedSidebarMenuItem>
-            <AnimatedSidebarMenuItem itemId="back-home">
-              <AnimatedSidebarMenuButton
-                icon={<ArrowLeftIcon />}
-                tooltip="返回网站"
-                showActivePill={false}
-                render={<a href="/" />}
-              >
-                返回网站
-              </AnimatedSidebarMenuButton>
-            </AnimatedSidebarMenuItem>
           </AnimatedSidebarMenu>
         </AnimatedSidebarFooter>
       </AnimatedSidebar>
 
       <AnimatedSidebarInset>
-        <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center justify-between gap-3 border-b bg-background/95 px-4 backdrop-blur-sm sm:px-6">
-          <div className="flex items-center gap-2.5">
-            <AnimatedSidebarTrigger aria-label="切换导航栏" />
-            <Separator orientation="vertical" className="h-4" />
-            <span className="font-medium text-sm text-foreground">
-              {activeItem?.label ?? "管理后台"}
-            </span>
-          </div>
-          <Button
-            variant="ghost"
-            size="sm"
-            render={<a href="/" />}
-            className="text-muted-foreground"
-          >
-            <ArrowLeftIcon />
-            <span>访问前台</span>
-          </Button>
+        <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center gap-2.5 border-b bg-background/95 px-4 backdrop-blur-sm sm:px-6">
+          <AnimatedSidebarTrigger aria-label="切换导航栏" />
+          <Separator orientation="vertical" className="h-4" />
+          <span className="font-medium text-sm text-foreground">
+            {activeItem?.label ?? "管理后台"}
+          </span>
         </header>
 
         <main

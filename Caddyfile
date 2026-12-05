@@ -1,19 +1,45 @@
-# TLS terminates here; Caddy requests and renews certificates automatically for every site block.
+# TLS terminates here; Caddy requests and renews certificates automatically for HTTPS hosts.
 # The standalone caddy container mounts this file from /root/caddy/Caddyfile:
-# sync it there and run `docker exec caddy caddy reload --config /etc/caddy/Caddyfile`.
+# merge changes there, then validate and reload as documented in README.md.
+
+(reject_public_admin) {
+	@admin path /admin /admin/*
+	handle @admin {
+		respond 404
+	}
+}
 
 # Primary blog domain.
 blog.zijin.online {
-	encode zstd gzip
-	reverse_proxy blog:4321 {
-		# Deliver AI response chunks immediately instead of buffering them.
-		flush_interval -1
+	import reject_public_admin
+	handle {
+		encode zstd gzip
+		reverse_proxy blog:4321 {
+			# Deliver AI response chunks immediately instead of buffering them.
+			flush_interval -1
+		}
 	}
 }
 
 # Keep old links working and consolidate SEO signals on the primary domain.
 www.zijin.online {
-	redir https://blog.zijin.online{uri} permanent
+	import reject_public_admin
+	handle {
+		redir https://blog.zijin.online{uri} permanent
+	}
+}
+
+# Reject legacy admin paths before the HTTP-to-HTTPS redirect too.
+http://blog.zijin.online, http://www.zijin.online {
+	import reject_public_admin
+	handle {
+		redir https://{host}{uri} 308
+	}
+}
+
+admin.zijin.online {
+	redir / /admin 302
+	reverse_proxy blog:4321
 }
 
 # Gitea web UI, Actions and the container registry (registry auth follows ROOT_URL).
