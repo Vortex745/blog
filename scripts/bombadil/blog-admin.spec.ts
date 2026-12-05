@@ -65,11 +65,6 @@ const adminSignals = extract((state) => {
       (btn) => btn.disabled || btn.getAttribute("aria-disabled") === "true",
     );
   });
-  const exitLinkRects = Array.from(doc.querySelectorAll('a[href="/"]'), (link) =>
-    link.getBoundingClientRect(),
-  )
-    .filter(({ width, height }) => width > 0 && height > 0)
-    .map(({ left, right, top, bottom }) => ({ left, right, top, bottom }));
   return {
     pathname,
     ready,
@@ -79,7 +74,6 @@ const adminSignals = extract((state) => {
     dialogOverflow,
     previewOverflow,
     previewModeToolbarValid,
-    exitLinkRects,
   };
 });
 
@@ -143,15 +137,6 @@ const safeAdminDefaults = defaultActions.filter((action) => {
   }
   if (isAction(action, "Click")) {
     const fp = action.Click.fingerprint;
-    const pt = action.Click.point;
-    if (
-      adminSignals.current.exitLinkRects.some(
-        ({ left, right, top, bottom }) =>
-          pt.x >= left - 4 && pt.x <= right + 4 && pt.y >= top - 4 && pt.y <= bottom + 4,
-      )
-    ) {
-      return false;
-    }
     if (
       fp.id === "admin-logout" ||
       fp.id === "btn-reset" ||
@@ -168,13 +153,7 @@ const safeAdminDefaults = defaultActions.filter((action) => {
     if (fp.textContent && EXCLUDED_ADMIN_BUTTON_TEXTS.some((t) => fp.textContent?.includes(t))) {
       return false;
     }
-    if (
-      !isAllowedAdminHref(fp.href) ||
-      fp.accessibleName?.includes("返回网站") ||
-      fp.accessibleName?.includes("访问前台") ||
-      fp.textContent?.includes("返回网站") ||
-      fp.textContent?.includes("访问前台")
-    ) {
+    if (!isAllowedAdminHref(fp.href)) {
       return false;
     }
   }

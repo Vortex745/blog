@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createServerEntry } from "@tanstack/react-start/server";
 import { describe, test } from "vitest";
 import { buildPublicArticleHref, buildPublicProjectHref } from "../../lib/admin-content";
 import { buildArticlePreviewData, buildProjectPreviewData } from "./AdminContentPreviewDialog";
@@ -176,25 +177,34 @@ describe("buildProjectPreviewData", () => {
 });
 
 describe("buildPublicArticleHref & buildPublicProjectHref", () => {
-  test("encodes id cleanly and falls back to title then index", () => {
-    assert.equal(
-      buildPublicArticleHref({ id: "post 1/a", title: "标题" }, 0),
-      "/articles/local-post%201%2Fa",
-    );
-    assert.equal(
-      buildPublicArticleHref({ id: "  ", title: "中文标题" }, 1),
-      `/articles/local-${encodeURIComponent("中文标题")}`,
-    );
-    assert.equal(buildPublicArticleHref({ id: "", title: "" }, 4), "/articles/local-4");
+  const { fetch: renderLinks } = createServerEntry({
+    fetch: () =>
+      Response.json([
+        buildPublicArticleHref({ id: "post 1/a", title: "标题" }, 0),
+        buildPublicArticleHref({ id: "  ", title: "中文标题" }, 1),
+        buildPublicArticleHref({ id: "", title: "" }, 4),
+        buildPublicProjectHref({ id: "proj#2", title: "项目" }, 0),
+        buildPublicProjectHref({ id: undefined, title: "我的项目" }, 2),
+        buildPublicProjectHref({}, 7),
+      ]),
+  });
 
-    assert.equal(
-      buildPublicProjectHref({ id: "proj#2", title: "项目" }, 0),
+  test("keeps local links relative and falls back to title then index", async () => {
+    const response = await renderLinks(new Request("http://127.0.0.1:4321/admin"));
+    assert.deepEqual(await response.json(), [
+      "/articles/local-post%201%2Fa",
+      `/articles/local-${encodeURIComponent("中文标题")}`,
+      "/articles/local-4",
       "/projects/local-proj%232",
-    );
-    assert.equal(
-      buildPublicProjectHref({ id: undefined, title: "我的项目" }, 2),
       `/projects/local-${encodeURIComponent("我的项目")}`,
-    );
-    assert.equal(buildPublicProjectHref({}, 7), "/projects/local-7");
+      "/projects/local-7",
+    ]);
+  });
+
+  test("links published detail pages to the blog from the admin host", async () => {
+    const response = await renderLinks(new Request("https://admin.zijin.online/admin"));
+    const links = await response.json();
+    assert.equal(links[0], "https://blog.zijin.online/articles/local-post%201%2Fa");
+    assert.equal(links[3], "https://blog.zijin.online/projects/local-proj%232");
   });
 });
