@@ -52,7 +52,7 @@ async function buildRetrievalContent() {
       tags: a.tags,
       content: a.content,
       date: a.date.toISOString(),
-      url: `/articles/local-${encodeURIComponent(a.id || a.title || "")}`,
+      url: a.href,
     })),
     projects: sqliteProjects.map((p) => ({
       id: `local-${p.id || p.title || ""}`,
@@ -62,7 +62,7 @@ async function buildRetrievalContent() {
       tech: p.tech,
       category: p.category,
       date: p.date.toISOString(),
-      url: `/projects/local-${encodeURIComponent(p.id || p.title || "")}`,
+      url: p.href,
     })),
   };
 }
@@ -75,6 +75,24 @@ async function gatherRetrievalContent() {
   const content = await buildRetrievalContent();
   retrievalCache = { rev, content };
   return content;
+}
+
+function resolveCanonicalCurrentPath(
+  currentPath: string | undefined,
+  content: Awaited<ReturnType<typeof buildRetrievalContent>>,
+): string | undefined {
+  if (!currentPath) return undefined;
+  const legacyMatch = /^\/(articles|projects)\/local-([^/]+?)\/?$/.exec(currentPath);
+  if (!legacyMatch) return currentPath;
+  const list = legacyMatch[1] === "articles" ? content.articles : content.projects;
+  let decoded = legacyMatch[2];
+  try {
+    decoded = decodeURIComponent(legacyMatch[2]);
+  } catch {}
+  const hit = list.find(
+    (item) => item.id === `local-${decoded}` || item.id === `local-${legacyMatch[2]}`,
+  );
+  return hit ? hit.url : currentPath;
 }
 
 export async function POST(input: RouteHandlerInput): Promise<Response> {
@@ -121,11 +139,12 @@ export async function POST(input: RouteHandlerInput): Promise<Response> {
     return jsonResponse({ ok: false, message: VISITOR_CHAT_UNCONFIGURED_MESSAGE }, 503);
   }
 
+  const retrievalContent = await gatherRetrievalContent();
   const { items: matchedSources, promptBlock: retrieval } = retrieveSiteMatches(
-    await gatherRetrievalContent(),
+    retrievalContent,
     message,
     6,
-    { currentPath },
+    { currentPath: resolveCanonicalCurrentPath(currentPath, retrievalContent) },
   );
   const composed = `${retrieval}\n\n[用户问题]\n${message}`;
 

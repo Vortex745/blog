@@ -31,13 +31,16 @@ function getFreePort() {
 }
 
 const PORT = await getFreePort();
-const markdownArticleHref = "/articles/local-grape?from=chat#article-content";
+let grapeHref = "/articles/local-grape";
+let evalHref = "/articles/local-markdown-eval";
+let piHref = "/projects/local-pi-cli";
+let markdownArticleHref = `${grapeHref}?from=chat#article-content`;
 const markdownDeltas = [
   "### 种植要点\n\n**阳光",
   "充足**，保持 *通风*。根据站内文章 [1]。\n这是巡检流式回复。\n\n- 浇水\n- 修剪\n\n1. 选苗\n2. 定植\n\n> 注意排水\n\n检查 `[1]`。\n\n```txt\n编号 [1]",
   `\n\`\`\`\n\n记录完成。\n\n[阅读种植全文](${markdownArticleHref})`,
 ];
-const markdownReply = markdownDeltas.join("");
+let markdownReply = markdownDeltas.join("");
 const pageContextQuestion = "总结一下这篇文章。博主是谁？";
 let pageContextPrompt = "";
 let markdownStream;
@@ -141,7 +144,7 @@ async function seedContent() {
     return response.json();
   };
 
-  await put("/api/articles", [
+  const seededArticlesRes = await put("/api/articles", [
     {
       id: "grape",
       title: "葡萄种植指南",
@@ -154,8 +157,46 @@ async function seedContent() {
       description: "手冲咖啡第一课",
       content: "手冲咖啡需要现磨咖啡豆，水温控制在九十度左右。",
     },
+    {
+      id: "markdown-eval",
+      title: "Agent 评估与 Markdown 渲染示例",
+      description: "覆盖行内代码、KaTeX 公式、代码高亮与嵌套列表",
+      content: [
+        "### 2. 用 `pass@k` 和 `pass^k` 戳破“平均成功率”的幻觉",
+        "",
+        "- `pass@k`（试 $k$ 次，至少一次的概率）：随着尝试次数 $k$ 变大，这个分数会越来越高。",
+        "- `pass^k`（试 $k$ 次，次次全成功的概率）：随着 $k$ 变大，这个分数会断崖式下跌。",
+        "",
+        "概率就只剩 $0.75^3 \\approx 42\\%$。紧邻中文：就只剩$0.75^3 \\approx 42\\%$。",
+        "",
+        "常用做法（如 $\\tau$-Bench / $\\tau^2$-Bench）是请另一个大模型来扮演真实用户。",
+        "",
+        "$$",
+        "\\text{pass}@k := \\mathbb{E}_{\\text{problems}}\\left[1 - \\frac{\\binom{n-c}{k}}{\\binom{n}{k}}\\right] = 1 - \\prod_{i=1}^{k} \\frac{n - c - i + 1}{n - i + 1}",
+        "$$",
+        "",
+        "- [x] 移除行内代码自动反引号",
+        "- [ ] 持续补齐边界用例",
+        "",
+        "```ts",
+        "export function passAtK(n: number, c: number, k: number): number {",
+        "  if (n - c < k) return 1; // 必然至少命中一次",
+        "  return 1 - Array.from({ length: k }, (_, i) => (n - c - i) / (n - i)).reduce((a, b) => a * b, 1);",
+        "}",
+        "```",
+      ].join("\n"),
+    },
   ]);
-  await put("/api/projects", SEEDED_PROJECTS);
+  const grapeRow = seededArticlesRes.articles?.find((item) => item.id === "grape");
+  const evalRow = seededArticlesRes.articles?.find((item) => item.id === "markdown-eval");
+  if (grapeRow?.href) grapeHref = grapeRow.href;
+  if (evalRow?.href) evalHref = evalRow.href;
+  markdownArticleHref = `${grapeHref}?from=chat#article-content`;
+  markdownDeltas[2] = `\n\`\`\`\n\n记录完成。\n\n[阅读种植全文](${markdownArticleHref})`;
+  markdownReply = markdownDeltas.join("");
+  const seededProjectsRes = await put("/api/projects", SEEDED_PROJECTS);
+  const piRow = seededProjectsRes.projects?.find((item) => item.id === "pi-cli");
+  if (piRow?.href) piHref = piRow.href;
   await put("/api/about", {
     about: { name: "巡检站长", bio: "这是一段用于全站巡检的关于页介绍。" },
   });
@@ -966,11 +1007,30 @@ try {
     `spa=${dockSearchSpaAlive}, stageH=${dockSearchTransition.group?.first?.height}, new=${JSON.stringify(dockSearchTransition.fresh?.first)}`,
   );
 
+  check(
+    "多数字编号链接：文章与项目均生成 YYYYMMDDNN 编号路径",
+    /^\/articles\/\d{10,}$/.test(grapeHref) &&
+      /^\/articles\/\d{10,}$/.test(evalHref) &&
+      /^\/projects\/\d{10,}$/.test(piHref),
+    `grape=${grapeHref}, eval=${evalHref}, pi=${piHref}`,
+  );
+  const sidebarRssRemoved = await page.evaluate(() => ({
+    hasRssLink: Boolean(document.querySelector('aside a[href="/rss.xml"]')),
+    hasRssHead: Boolean(document.querySelector('link[type="application/rss+xml"]')),
+    hasAboutLink: Boolean(document.querySelector('aside a[href="/about"]')),
+  }));
+  check(
+    "侧栏与 Head：已移除 RSS 入口，仅保留「关于」",
+    !sidebarRssRemoved.hasRssLink &&
+      !sidebarRssRemoved.hasRssHead &&
+      sidebarRssRemoved.hasAboutLink,
+    JSON.stringify(sidebarRssRemoved),
+  );
   await visit("/", "首页");
   await expectText("首页", "葡萄种植指南");
   await installPageTransitionProbe(page);
-  await page.locator('main a[href="/articles/local-grape"]').first().click();
-  await page.waitForURL((url) => url.pathname === "/articles/local-grape", { timeout: 5000 });
+  await page.locator(`main a[href="${grapeHref}"]`).first().click();
+  await page.waitForURL((url) => url.pathname === grapeHref, { timeout: 5000 });
   await page.waitForFunction(
     () =>
       Boolean(window.__siteCheckPageTransition?.seen) &&
@@ -983,6 +1043,7 @@ try {
     return {
       vtShared: card?.getAttribute("data-vt-shared") ?? "",
       cardComputedAtRest: card ? getComputedStyle(card).viewTransitionName : "",
+      dockCount: document.querySelectorAll('[data-slot="public-dock"]').length,
     };
   });
   check(
@@ -996,15 +1057,7 @@ try {
       forwardShared.fresh?.first?.transform === "translateY(32px) scale(0.985)",
     `seen=${forwardShared.seen}, shared=${forwardShared.sharedDuring}, rest=${forwardCard.cardComputedAtRest}, groups=${JSON.stringify(forwardShared.readyGroups)}`,
   );
-
-  const detailTheme = await runObservedThemeToggle(page, true);
-  check(
-    "详情页主题切换 circle-blur：详情主卡不带 view-transition-name 泄漏",
-    detailTheme.cardNameDuring === "none" &&
-      !detailTheme.groups.some((group) => group.includes("pt-card")),
-    `cardName=${detailTheme.cardNameDuring}, groups=${JSON.stringify(detailTheme.groups)}`,
-  );
-  await runObservedThemeToggle(page, false);
+  check("文章详情：底部 Dock 已隐藏", forwardCard.dockCount === 0, `dock=${forwardCard.dockCount}`);
 
   await installPageTransitionProbe(page);
   await page.goBack();
@@ -1030,13 +1083,13 @@ try {
     `seen=${backShared.seen}, sharedNodes=${backSharedNodes}, groups=${JSON.stringify(backShared.readyGroups)}, new=${JSON.stringify(backShared.fresh?.first)}`,
   );
 
-  await page.locator('main a[href="/articles/local-grape"]').first().click();
-  await page.waitForURL((url) => url.pathname === "/articles/local-grape", { timeout: 5000 });
+  await page.locator(`main a[href="${grapeHref}"]`).first().click();
+  await page.waitForURL((url) => url.pathname === grapeHref, { timeout: 5000 });
   await page.waitForFunction(() => document.documentElement.dataset.pageTransition === undefined, {
     timeout: 3000,
   });
   await installPageTransitionProbe(page);
-  await page.locator('nav[aria-label="主导航"] a', { hasText: "首页" }).click();
+  await page.locator('nav[aria-label="breadcrumb"] a[href="/"]').click();
   await page.waitForURL((url) => url.pathname === "/", { timeout: 5000 });
   await page.waitForFunction(
     () =>
@@ -1044,26 +1097,135 @@ try {
       document.documentElement.dataset.pageTransition === undefined,
     { timeout: 3000 },
   );
-  const detailToDockHome = await readPageTransitionProbe(page);
+  const detailToHome = await readPageTransitionProbe(page);
   check(
-    "详情页点 Dock 回首页：只走统一 stack 过渡，无孤立 pt-card 伪元素",
-    detailToDockHome.seen &&
-      !detailToDockHome.sharedDuring &&
-      !detailToDockHome.readyGroups.some((group) => group.includes("pt-card")) &&
-      detailToDockHome.fresh?.first?.transform === "translateY(32px) scale(0.985)",
-    `shared=${detailToDockHome.sharedDuring}, groups=${JSON.stringify(detailToDockHome.readyGroups)}, new=${JSON.stringify(detailToDockHome.fresh?.first)}`,
+    "文章详情点面包屑回首页：触发反向 pt-card 共享过渡",
+    detailToHome.seen && detailToHome.sharedDuring,
+    `seen=${detailToHome.seen}, shared=${detailToHome.sharedDuring}`,
   );
 
   await visit("/articles", "文章列表");
   await expectText("文章列表", "葡萄种植指南");
 
-  await visit("/articles/local-grape", "文章详情");
+  await visit(grapeHref, "文章详情");
   await expectText("文章详情", "阳光充足");
+  await visit("/articles/local-grape", "旧文章链接兼容");
+  await expectText("旧文章链接兼容", "阳光充足");
+
+  await visit(evalHref, "文章详情 Markdown 回归");
+  await page.setViewportSize({ width: 1280, height: 480 });
+  await page.evaluate(() => {
+    window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" });
+  });
+  await page.locator("#back-to-top").waitFor({ state: "visible", timeout: 4000 });
+  await page.waitForFunction(
+    () => {
+      const el = document.getElementById("back-to-top");
+      if (!el || getComputedStyle(el).opacity !== "1") return false;
+      const rect = el.getBoundingClientRect();
+      const targetBottom = window.innerHeight - 76;
+      return Math.abs(rect.bottom - targetBottom) <= 2;
+    },
+    undefined,
+    { timeout: 4000 },
+  );
+  const backToTopRects = await page.evaluate(() => {
+    const topBtn = document.getElementById("back-to-top")?.getBoundingClientRect();
+    const fab = document.getElementById("agent-chat-fab")?.getBoundingClientRect();
+    return {
+      scrollY: Math.round(window.scrollY),
+      dockCount: document.querySelectorAll('[data-slot="public-dock"]').length,
+      overlap: Boolean(topBtn && fab && topBtn.bottom > fab.top),
+      gap: topBtn && fab ? Math.round(fab.top - topBtn.bottom) : -1,
+      topBottom: topBtn ? Math.round(topBtn.bottom) : -1,
+      fabTop: fab ? Math.round(fab.top) : -1,
+    };
+  });
+  await page.screenshot({ path: "screenshots/site-文章详情无Dock.png" });
+  await page.click("#back-to-top");
+  await page.waitForFunction(() => window.scrollY <= 5, { timeout: 5000 });
+  await page.setViewportSize({ width: 1280, height: 720 });
+  check(
+    "回到顶部按钮：文章详情滚动后浮现、不遮挡 AI 按钮并可平滑回顶",
+    backToTopRects.scrollY > 240 && backToTopRects.dockCount === 0 && !backToTopRects.overlap,
+    JSON.stringify(backToTopRects),
+  );
+  await page.evaluate(() => document.fonts.ready);
+  const mdLight = await page.evaluate(() => {
+    const article = document.querySelector("article#article-content");
+    const inlineCode = article?.querySelector("li code");
+    const mathBlock = article?.querySelector(".markdown-math-block");
+    const hljsKeyword = article?.querySelector("pre code.hljs.language-ts .hljs-keyword");
+    const beforeContent = inlineCode ? getComputedStyle(inlineCode, "::before").content : "";
+    const afterContent = inlineCode ? getComputedStyle(inlineCode, "::after").content : "";
+    const codeBg = inlineCode ? getComputedStyle(inlineCode).backgroundColor : "";
+    const text = article?.innerText ?? "";
+    const loadedFonts = Array.from(document.fonts)
+      .filter((font) => font.status === "loaded")
+      .map((font) => font.family);
+    return {
+      hasInlineCode: Boolean(inlineCode),
+      beforeContent,
+      afterContent,
+      codeBg,
+      katexCount: article?.querySelectorAll(".katex").length ?? 0,
+      hasDisplayMath: Boolean(mathBlock?.querySelector(".katex-display")),
+      hasTaskCheckbox: Boolean(article?.querySelector('input.task-list-checkbox[type="checkbox"]')),
+      hasRawLatex: text.includes("$k$") || text.includes("$0.75^3") || text.includes("$\\tau$"),
+      keywordColor: hljsKeyword ? getComputedStyle(hljsKeyword).color : "",
+      hasKatexFont: loadedFonts.some((family) => family.includes("KaTeX")),
+    };
+  });
+  check(
+    "文章详情：行内代码无自动反引号且带芯片底色，KaTeX 公式、代码高亮与任务列表正常渲染",
+    mdLight.hasInlineCode &&
+      mdLight.beforeContent === "none" &&
+      mdLight.afterContent === "none" &&
+      mdLight.codeBg !== "rgba(0, 0, 0, 0)" &&
+      mdLight.katexCount >= 7 &&
+      mdLight.hasDisplayMath &&
+      mdLight.hasTaskCheckbox &&
+      !mdLight.hasRawLatex &&
+      mdLight.keywordColor.length > 0 &&
+      mdLight.hasKatexFont,
+    JSON.stringify(mdLight),
+  );
+  await page.screenshot({ path: "screenshots/site-markdown-渲染桌面.png", fullPage: true });
+  await page.evaluate(() => document.documentElement.classList.add("dark"));
+  const mdDarkKeywordColor = await page.evaluate(() => {
+    const el = document.querySelector("article#article-content pre code.hljs .hljs-keyword");
+    return el ? getComputedStyle(el).color : "";
+  });
+  check(
+    "文章详情：深色模式代码高亮配色自动切换",
+    mdDarkKeywordColor.length > 0 && mdDarkKeywordColor !== mdLight.keywordColor,
+    `light=${mdLight.keywordColor}, dark=${mdDarkKeywordColor}`,
+  );
+  await page.screenshot({ path: "screenshots/site-markdown-渲染深色.png", fullPage: true });
+  await page.evaluate(() => document.documentElement.classList.remove("dark"));
+  await page.setViewportSize({ width: 375, height: 812 });
+  const mdMobile = await page.evaluate(() => {
+    const mathBlock = document.querySelector("article#article-content .markdown-math-block");
+    return {
+      docScrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+      mathOverflowX: mathBlock ? getComputedStyle(mathBlock).overflowX : "",
+    };
+  });
+  check(
+    "文章详情（375×812）：宽块级公式内部横滑且整页无横向溢出",
+    mdMobile.docScrollWidth <= mdMobile.innerWidth && mdMobile.mathOverflowX === "auto",
+    JSON.stringify(mdMobile),
+  );
+  await page.screenshot({ path: "screenshots/site-markdown-渲染移动端.png", fullPage: true });
+  await page.setViewportSize({ width: 1280, height: 720 });
 
   await visit("/projects", "项目列表");
   await expectText("项目列表", "PI 终端助手");
 
-  await visit("/projects/local-pi-cli", "项目详情");
+  await visit(piHref, "项目详情");
+  const projectDockCount = await page.locator('[data-slot="public-dock"]').count();
+  check("项目详情：底部 Dock 已隐藏", projectDockCount === 0, `dock=${projectDockCount}`);
   const publicTableCheck = await page.evaluate(() => {
     const wrap = document.querySelector("article .markdown-table-wrap");
     const headers = Array.from(wrap?.querySelectorAll("thead th") ?? []).map((el) =>
@@ -1581,16 +1743,15 @@ try {
 
   await visit("/definitely-not-a-page", "404页", 404);
 
-  const rss = await (await api("/rss.xml")).text();
-  check("/rss.xml 包含种子文章", rss.includes("葡萄种植指南"));
+  const rssRes = await api("/rss.xml");
+  check("已删除路由：/rss.xml 返回 404", rssRes.status === 404, `status=${rssRes.status}`);
   const sitemapIndex = await (await api("/sitemap-index.xml")).text();
   check("/sitemap-index.xml 指向 sitemap-0", sitemapIndex.includes("sitemap-0.xml"));
   const sitemap = await (await api("/sitemap-0.xml")).text();
   check(
-    "/sitemap-0.xml 含后台文章且不暴露后台路由",
-    sitemap.includes("/articles/local-grape") &&
-      sitemap.includes("/projects/local-pi-cli") &&
-      !sitemap.includes("/admin/"),
+    "/sitemap-0.xml 含编号文章/项目链接且不暴露后台路由",
+    sitemap.includes(grapeHref) && sitemap.includes(piHref) && !sitemap.includes("/admin/"),
+    `grape=${grapeHref}, pi=${piHref}`,
   );
 
   // Admin: login through the real form, then walk all active admin pages.
@@ -1641,18 +1802,26 @@ try {
   await page.waitForTimeout(320);
   const sidebarMultiHop = await page.evaluate(() => {
     const pill = document.querySelector('[data-slot="sidebar-active-pill"]');
+    const hoverPills = document.querySelectorAll('[data-slot="sidebar-hover-pill"]').length;
+    const pillRect = pill ? pill.getBoundingClientRect() : null;
     return {
       spaAlive: window.__siteCheckAdminToken === "admin-spa-alive",
       hydrationPending: window.__TSR_HYDRATION_PENDING__ === true,
-      pillTop: pill ? Math.round(pill.getBoundingClientRect().top) : -1,
+      pillTop: pillRect ? Math.round(pillRect.top) : -1,
+      pillWidth: pillRect ? Math.round(pillRect.width) : -1,
+      hoverPills,
     };
   });
+  await page.screenshot({ path: "screenshots/site-后台侧栏4A.png" });
   check(
-    "后台 AnimatedSidebar：多跳切换无整页重载且激活胶囊平滑移动",
+    "后台 AnimatedSidebar：左侧竖线激活指示条平滑移动且无双灰胶囊冲突",
     sidebarMultiHop.spaAlive &&
       !sidebarMultiHop.hydrationPending &&
-      sidebarMultiHop.pillTop > sidebarPillStartY,
-    `spa=${sidebarMultiHop.spaAlive}, y: ${sidebarPillStartY} -> ${sidebarMultiHop.pillTop}`,
+      sidebarMultiHop.pillTop > sidebarPillStartY &&
+      sidebarMultiHop.pillWidth > 0 &&
+      sidebarMultiHop.pillWidth <= 4 &&
+      sidebarMultiHop.hoverPills === 0,
+    `spa=${sidebarMultiHop.spaAlive}, y: ${sidebarPillStartY} -> ${sidebarMultiHop.pillTop}, w=${sidebarMultiHop.pillWidth}, hoverPills=${sidebarMultiHop.hoverPills}`,
   );
   await page.locator('[data-slot="sidebar"] a[href="/admin"]').first().click();
   await page.waitForURL((url) => url.pathname === "/admin", { timeout: 5000 });
@@ -1711,7 +1880,7 @@ try {
 
   await visit("/admin/projects", "后台项目管理");
   await expectText("后台项目管理", "PI 终端助手");
-  await checkPublicDetailLink("项目", "/projects/local-pi-cli", "PI 终端助手");
+  await checkPublicDetailLink("项目", piHref, "PI 终端助手");
   await page.click("#btn-add");
   await page.locator("#project-modal[data-open]").waitFor({ state: "visible" });
   await page.waitForFunction(
@@ -2108,7 +2277,7 @@ try {
 
   await visit("/admin/articles", "后台文章管理");
   await expectText("后台文章管理", "葡萄种植指南");
-  await checkPublicDetailLink("文章", "/articles/local-grape", "葡萄种植指南");
+  await checkPublicDetailLink("文章", grapeHref, "葡萄种植指南");
   await page.click("#btn-add");
   await page.locator("#article-modal[data-open]").waitFor({ state: "visible" });
   await page.waitForFunction(
@@ -2387,6 +2556,13 @@ try {
     ),
     `card=${adminGalleryCardImg?.src}(${adminGalleryCardImg?.naturalWidth}px), preview=${adminGalleryPreviewImg?.src}(${adminGalleryPreviewImg?.naturalWidth}px)`,
   );
+  const adminGalleryMetaText = await page.locator("#gallery-grid").first().innerText();
+  await page.screenshot({ path: "screenshots/site-后台图库日期.png" });
+  check(
+    "后台图库管理：卡片展示上传日期且不显示 0 B 占位大小",
+    /\d{4}-\d{2}-\d{2}/.test(adminGalleryMetaText) && !adminGalleryMetaText.includes("0 B"),
+    adminGalleryMetaText.replace(/\s+/g, " ").slice(0, 120),
+  );
   await visit("/admin/about", "后台关于管理");
   try {
     await page.waitForFunction(() => document.getElementById("about-name")?.value === "巡检站长", {
@@ -2398,8 +2574,13 @@ try {
   }
   await page.locator('#about-form [data-editor-mode="preview"]').click();
   await page.locator("#about-form [data-markdown-preview]").waitFor({ state: "visible" });
-  await page.locator('#about-form [data-editor-mode="edit"]').click();
-  check("后台关于管理：理念支持编辑与预览模式切换", true);
+  await page.locator('#about-form [data-editor-mode="preview"]').click();
+  await page.locator("#about-form [data-markdown-preview]").waitFor({ state: "hidden" });
+  await page.locator('#about-form [data-editor-mode="split"]').click();
+  await page.locator("#about-form [data-markdown-preview]").waitFor({ state: "visible" });
+  await page.locator('#about-form [data-editor-mode="split"]').click();
+  await page.locator("#about-form [data-markdown-preview]").waitFor({ state: "hidden" });
+  check("后台关于管理：理念支持预览与分栏再次点击取消回退到编辑态", true);
   await page.click("#about-name");
   await page.fill("#about-name", "临时改名测试");
   await page.waitForFunction(
@@ -2720,11 +2901,11 @@ try {
   const citations = page.locator('#agent-chat-panel [data-slot="citations"]').first();
   await citations.waitFor({ state: "visible", timeout: 5000 });
   await page.waitForFunction(
-    () => {
+    (href) => {
       const root = document.querySelector('#agent-chat-panel [data-slot="citations"]');
       if (!root) return false;
       const disclosure = root.querySelector('[data-slot="agent-disclosure"]');
-      const link = root.querySelector('a[href="/articles/local-grape"]');
+      const link = root.querySelector(`a[href="${href}"]`);
       if (!disclosure || !link) return false;
       const rect = link.getBoundingClientRect();
       return (
@@ -2735,10 +2916,11 @@ try {
         rect.height >= 24
       );
     },
+    grapeHref,
     { timeout: 5000 },
   );
   await page.screenshot({ path: "screenshots/site-聊天流式回复.png" });
-  check("AI 助手：点击引用角标展开参考来源并指向 /articles/local-grape", true);
+  check(`AI 助手：点击引用角标展开参考来源并指向 ${grapeHref}`, true);
 
   // Start new chat -> open history dropdown -> verify saved session & switch back
   await page.click("#agent-chat-new");
@@ -2787,6 +2969,42 @@ try {
   });
   await openChat.waitFor({ state: "visible", timeout: 5000 });
   check("AI 助手：Markdown 链接打开文章并保留查询参数、锚点和聊天面板", true, page.url());
+  await page.locator("#agent-chat-context").waitFor({ state: "visible", timeout: 5000 });
+  await page.waitForFunction(
+    () => !document.documentElement.hasAttribute("data-page-transition"),
+    undefined,
+    { timeout: 3000 },
+  );
+  const contextMeta = await page.evaluate(() => {
+    const title = document.querySelector("#agent-chat-panel h2")?.getBoundingClientRect();
+    const chip = document.getElementById("agent-chat-context");
+    const chipRect = chip?.getBoundingClientRect();
+    const history = document.getElementById("agent-chat-history")?.getBoundingClientRect();
+    const sameRow = Boolean(
+      title &&
+      chipRect &&
+      history &&
+      Math.abs((title.top + title.bottom) / 2 - (chipRect.top + chipRect.bottom) / 2) <= 4,
+    );
+    const nonOverlapping = Boolean(
+      title &&
+      chipRect &&
+      history &&
+      chipRect.left >= title.right - 0.5 &&
+      chipRect.right <= history.left + 0.5,
+    );
+    return {
+      text: chip?.innerText.trim() ?? "",
+      sameRow,
+      nonOverlapping,
+    };
+  });
+  await page.screenshot({ path: "screenshots/site-AI上下文关联.png" });
+  check(
+    "AI 助手：文章详情页标题栏内显示纯文章标题关联标签",
+    contextMeta.text === "葡萄种植指南" && contextMeta.sameRow && contextMeta.nonOverlapping,
+    JSON.stringify(contextMeta),
+  );
   await page.click("#agent-chat-new");
   await page.fill("#agent-chat-input", pageContextQuestion);
   const [pageContextRequest] = await Promise.all([
@@ -2797,17 +3015,36 @@ try {
     page.click("#agent-chat-send"),
   ]);
   const { currentPath } = pageContextRequest.postDataJSON();
-  check("AI 助手：请求携带当前文章路径", currentPath === "/articles/local-grape", currentPath);
+  check("AI 助手：请求携带当前文章路径", currentPath === grapeHref, currentPath);
 
   await openChat
     .getByRole("button", { name: "复制回复" })
     .waitFor({ state: "visible", timeout: 5000 });
   check(
     "AI 助手：mock 收到优先引用的当前文章与正文摘录",
-    pageContextPrompt.includes("- [1] 葡萄种植指南 — /articles/local-grape") &&
+    pageContextPrompt.includes(`- [1] 葡萄种植指南 — ${grapeHref}`) &&
       pageContextPrompt.includes("当前正在浏览") &&
       pageContextPrompt.includes("阳光充足"),
   );
+  await page.click("#agent-chat-context-dismiss");
+  await page.locator("#agent-chat-context").waitFor({ state: "hidden", timeout: 3000 });
+  await page.fill("#agent-chat-input", "取消关联测试");
+  const [dismissedRequest] = await Promise.all([
+    page.waitForRequest(
+      (request) => request.url() === `${base}/api/ai/chat` && request.method() === "POST",
+      { timeout: 5000 },
+    ),
+    page.click("#agent-chat-send"),
+  ]);
+  const dismissedBody = dismissedRequest.postDataJSON();
+  check(
+    "AI 助手：点击 × 取消关联后不再携带 currentPath",
+    dismissedBody.currentPath === undefined,
+    JSON.stringify(dismissedBody),
+  );
+  await openChat
+    .getByRole("button", { name: "复制回复" })
+    .waitFor({ state: "visible", timeout: 5000 });
   check(
     "AI 助手：mock 收到关于页引用与简介",
     pageContextPrompt.includes("- [2] 关于博主 — /about") &&

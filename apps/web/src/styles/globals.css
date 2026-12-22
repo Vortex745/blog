@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @source "../../../../packages/ui/src";
 @import "tw-animate-css";
+@import "katex/dist/katex.min.css";
 @plugin "@tailwindcss/typography";
 @import "allo-font/friendly" layer(base);
 @import "@fontsource-variable/geist-mono" layer(base);
@@ -199,6 +200,18 @@
   --sidebar-primary: var(--color-neutral-800);
   --sidebar-primary-foreground: var(--color-neutral-50);
   --sidebar-ring: var(--color-neutral-400);
+  --hljs-comment: #6e7781;
+  --hljs-keyword: #cf222e;
+  --hljs-string: #0a3069;
+  --hljs-number: #0550ae;
+  --hljs-title: #8250df;
+  --hljs-attr: #0550ae;
+  --hljs-variable: #953800;
+  --hljs-built-in: #953800;
+  --hljs-addition-fg: #116329;
+  --hljs-addition-bg: #dafbe1;
+  --hljs-deletion-fg: #82071e;
+  --hljs-deletion-bg: #ffebe9;
 }
 
 .dark,
@@ -247,6 +260,18 @@
   --sidebar-ring: var(--color-neutral-400);
   --public-canvas: oklch(0.15 0 0);
   --public-card: oklch(0.21 0 0);
+  --hljs-comment: #8b949e;
+  --hljs-keyword: #ff7b72;
+  --hljs-string: #a5d6ff;
+  --hljs-number: #79c0ff;
+  --hljs-title: #d2a8ff;
+  --hljs-attr: #79c0ff;
+  --hljs-variable: #ffa657;
+  --hljs-built-in: #ffa657;
+  --hljs-addition-fg: #aff5b4;
+  --hljs-addition-bg: rgb(46 160 67 / 0.18);
+  --hljs-deletion-fg: #ffdcd7;
+  --hljs-deletion-bg: rgb(248 81 73 / 0.18);
 }
 
 .public-surface {
@@ -348,6 +373,127 @@
 .prose-coss pre {
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
+}
+
+.prose.prose-coss :where(code):not(:where(pre *, [class~="not-prose"], [class~="not-prose"] *)) {
+  font-size: 0.85em;
+  font-weight: 500;
+  padding: 0.15em 0.4em;
+  border-radius: var(--radius-sm);
+  background-color: color-mix(in srgb, var(--foreground) 6.5%, transparent);
+  color: var(--code-foreground);
+}
+
+.prose.prose-coss :where(code):not(:where([class~="not-prose"], [class~="not-prose"] *))::before,
+.prose.prose-coss :where(code):not(:where([class~="not-prose"], [class~="not-prose"] *))::after {
+  content: none;
+}
+
+.prose.prose-coss pre code.hljs {
+  background: transparent;
+  padding: 0;
+  color: var(--code-foreground);
+}
+
+.prose.prose-coss .hljs-comment,
+.prose.prose-coss .hljs-quote {
+  color: var(--hljs-comment);
+}
+
+.prose.prose-coss .hljs-keyword,
+.prose.prose-coss .hljs-selector-tag,
+.prose.prose-coss .hljs-subst,
+.prose.prose-coss .hljs-meta-keyword {
+  color: var(--hljs-keyword);
+}
+
+.prose.prose-coss .hljs-string,
+.prose.prose-coss .hljs-doctag,
+.prose.prose-coss .hljs-regexp {
+  color: var(--hljs-string);
+}
+
+.prose.prose-coss .hljs-number,
+.prose.prose-coss .hljs-literal,
+.prose.prose-coss .hljs-symbol,
+.prose.prose-coss .hljs-bullet {
+  color: var(--hljs-number);
+}
+
+.prose.prose-coss .hljs-title,
+.prose.prose-coss .hljs-section {
+  color: var(--hljs-title);
+}
+
+.prose.prose-coss .hljs-attr,
+.prose.prose-coss .hljs-attribute,
+.prose.prose-coss .hljs-selector-attr,
+.prose.prose-coss .hljs-selector-class,
+.prose.prose-coss .hljs-selector-id,
+.prose.prose-coss .hljs-property {
+  color: var(--hljs-attr);
+}
+
+.prose.prose-coss .hljs-variable,
+.prose.prose-coss .hljs-template-variable,
+.prose.prose-coss .hljs-name,
+.prose.prose-coss .hljs-type,
+.prose.prose-coss .hljs-params {
+  color: var(--hljs-variable);
+}
+
+.prose.prose-coss .hljs-built_in,
+.prose.prose-coss .hljs-meta {
+  color: var(--hljs-built-in);
+}
+
+.prose.prose-coss .hljs-addition {
+  color: var(--hljs-addition-fg);
+  background-color: var(--hljs-addition-bg);
+}
+
+.prose.prose-coss .hljs-deletion {
+  color: var(--hljs-deletion-fg);
+  background-color: var(--hljs-deletion-bg);
+}
+
+.prose.prose-coss .hljs-emphasis {
+  font-style: italic;
+}
+
+.prose.prose-coss .hljs-strong {
+  font-weight: 600;
+}
+
+.prose.prose-coss .katex {
+  font-size: 1.08em;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+.markdown-math-block {
+  width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  margin: 1.25em 0;
+  padding: 0.25em 0;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+.markdown-math-block > .katex-display {
+  margin: 0;
+}
+
+.prose.prose-coss ul.task-list {
+  list-style: none;
+  padding-inline-start: 0.25rem;
+}
+
+.prose.prose-coss li.task-list-item > .task-list-checkbox {
+  margin: 0 0.45em 0 0;
+  vertical-align: middle;
+  accent-color: var(--foreground);
 }
 
 .prose.prose-coss :where(img):not(:where([class~="not-prose"], [class~="not-prose"] *)) {

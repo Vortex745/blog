@@ -1,3 +1,41 @@
+import hljs from "highlight.js/lib/core";
+import bash from "highlight.js/lib/languages/bash";
+import c from "highlight.js/lib/languages/c";
+import cpp from "highlight.js/lib/languages/cpp";
+import csharp from "highlight.js/lib/languages/csharp";
+import css from "highlight.js/lib/languages/css";
+import diff from "highlight.js/lib/languages/diff";
+import dockerfile from "highlight.js/lib/languages/dockerfile";
+import go from "highlight.js/lib/languages/go";
+import ini from "highlight.js/lib/languages/ini";
+import java from "highlight.js/lib/languages/java";
+import javascript from "highlight.js/lib/languages/javascript";
+import json from "highlight.js/lib/languages/json";
+import kotlin from "highlight.js/lib/languages/kotlin";
+import markdownLang from "highlight.js/lib/languages/markdown";
+import php from "highlight.js/lib/languages/php";
+import plaintext from "highlight.js/lib/languages/plaintext";
+import python from "highlight.js/lib/languages/python";
+import ruby from "highlight.js/lib/languages/ruby";
+import rust from "highlight.js/lib/languages/rust";
+import scss from "highlight.js/lib/languages/scss";
+import shell from "highlight.js/lib/languages/shell";
+import sql from "highlight.js/lib/languages/sql";
+import swift from "highlight.js/lib/languages/swift";
+import typescript from "highlight.js/lib/languages/typescript";
+import xml from "highlight.js/lib/languages/xml";
+import yaml from "highlight.js/lib/languages/yaml";
+import katex from "katex";
+import MarkdownIt, { type StateBlock, type StateInline, type Token } from "markdown-it";
+import {
+  findDoubleDollarClose,
+  findInlineMathClose,
+  isBackslashEscaped,
+  stripMarkdown,
+} from "./markdown-text";
+
+export { stripMarkdown };
+
 export type MarkdownTocItem = {
   depth: number;
   id: string;
@@ -9,6 +47,39 @@ type RenderMarkdownOptions = {
   includeToc?: boolean;
   headingIdPrefix?: string;
 };
+
+const REGISTERED_LANGUAGES = [
+  ["bash", bash],
+  ["c", c],
+  ["cpp", cpp],
+  ["csharp", csharp],
+  ["css", css],
+  ["diff", diff],
+  ["dockerfile", dockerfile],
+  ["go", go],
+  ["ini", ini],
+  ["java", java],
+  ["javascript", javascript],
+  ["json", json],
+  ["kotlin", kotlin],
+  ["markdown", markdownLang],
+  ["php", php],
+  ["plaintext", plaintext],
+  ["python", python],
+  ["ruby", ruby],
+  ["rust", rust],
+  ["scss", scss],
+  ["shell", shell],
+  ["sql", sql],
+  ["swift", swift],
+  ["typescript", typescript],
+  ["xml", xml],
+  ["yaml", yaml],
+] as const;
+
+for (const [name, definition] of REGISTERED_LANGUAGES) {
+  hljs.registerLanguage(name, definition);
+}
 
 const HTML_ENTITIES: Record<string, string> = {
   "&": "&amp;",
@@ -22,9 +93,17 @@ export function escapeHtml(value: unknown): string {
   return String(value ?? "").replace(/[&<>"']/g, (char) => HTML_ENTITIES[char] ?? char);
 }
 
+function hasControlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+}
+
 function safeUrl(value: string, allowImageData = false): string {
   const raw = value.trim();
-  if (!raw) return "";
+  if (!raw || hasControlChar(raw)) return "";
   if (raw.startsWith("/") && !raw.startsWith("//") && !raw.startsWith("/\\")) return raw;
   if (raw.startsWith("#") || raw.startsWith("./") || raw.startsWith("../")) {
     return raw;
@@ -34,16 +113,18 @@ function safeUrl(value: string, allowImageData = false): string {
   return "";
 }
 
-export function stripMarkdown(value: string, { preserveWordPunctuation = false } = {}): string {
-  return value
-    .replace(/!\[[^\]]*]\([^)]*\)/g, "")
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-    .replace(
-      preserveWordPunctuation ? /((?<=[a-z0-9])[-_]+(?=[a-z0-9]))|[`*_>#-]/gi : /[`*_>#-]/g,
-      preserveWordPunctuation ? "$1" : "",
-    )
-    .replace(/\s+/g, " ")
-    .trim();
+function isExternalHref(href: string): boolean {
+  return /^(https?:|mailto:|tel:)/i.test(href);
+}
+
+function renderKatex(tex: string, displayMode: boolean): string {
+  return katex.renderToString(tex, {
+    displayMode,
+    throwOnError: false,
+    trust: false,
+    strict: false,
+    output: "htmlAndMathml",
+  });
 }
 
 export function extractReadmeSummary(markdown: string): string | null {
@@ -134,75 +215,13 @@ export function cleanReadmeContent(markdown: string): string | null {
   return text.length > 50 ? text.slice(0, 4000) : null;
 }
 
-type TableColumnAlign = "left" | "center" | "right" | null;
-
-type ParsedTable = {
-  headers: string[];
-  alignments: TableColumnAlign[];
-  rows: string[][];
-};
-
-type ScannedTableLine = {
-  cells: string[];
-  hasPipe: boolean;
-  hasLeadingPipe: boolean;
-  hasTrailingPipe: boolean;
-};
-
-const HORIZONTAL_RULE_RE = /^(?:(?:\*\s*){3,}|(?:_\s*){3,}|(?:-\s*){3,})$/;
-
-function isHorizontalRule(line: string): boolean {
-  return HORIZONTAL_RULE_RE.test(line);
-}
-
-function renderInline(value: string): string {
-  const placeholders: string[] = [];
-  const stash = (html: string) => {
-    const key = `\uE000${placeholders.length}\uE000`;
-    placeholders.push(html);
-    return key;
-  };
-
-  let text = value
-    .replaceAll("\uE000", "")
-    .replace(/`([^`]+)`/g, (_match, code) => stash(`<code>${escapeHtml(code)}</code>`))
-    .replace(/!\[([^\]]*)]\(([^()]*(?:\([^()]*\)[^()]*)*)\)/g, (match, alt, url) => {
-      if (!url) return match;
-      const safe = safeUrl(url, true);
-      if (!safe) return "";
-      return stash(`<img src="${escapeHtml(safe)}" alt="${escapeHtml(alt)}" loading="lazy" />`);
-    })
-    .replace(/\[([^\]]+)]\(([^()]*(?:\([^()]*\)[^()]*)*)\)/g, (match, label, url) => {
-      if (!url) return match;
-      const safe = safeUrl(url);
-      if (!safe) return stash(escapeHtml(label));
-      return stash(
-        `<a href="${escapeHtml(safe)}" target="_blank" rel="noreferrer">${escapeHtml(label)}</a>`,
-      );
-    });
-
-  text = escapeHtml(text)
-    .replace(/(?<!~)~~(?!~)((?:(?!~~)[^\n])+?)(?<!~)~~(?!~)/g, "<del>$1</del>")
-    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
-    .replace(/__([^_]+)__/g, "<strong>$1</strong>")
-    .replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, "$1<em>$2</em>")
-    .replace(/(^|[^_])_([^_\n]+)_(?!_)/g, "$1<em>$2</em>");
-
-  if (placeholders.length === 0) return text;
-  return text.replace(/\uE000(\d+)\uE000/g, (_, idx) => placeholders[Number(idx)] ?? "");
-}
-
 function findClosingBackticks(text: string, startIndex: number, tickCount: number): number {
   let index = startIndex;
   while (index < text.length) {
     if (text[index] === "`") {
       let runEnd = index;
-      while (runEnd < text.length && text[runEnd] === "`") {
-        runEnd += 1;
-      }
-      if (runEnd - index === tickCount) {
-        return index;
-      }
+      while (runEnd < text.length && text[runEnd] === "`") runEnd += 1;
+      if (runEnd - index === tickCount) return index;
       index = runEnd;
       continue;
     }
@@ -211,195 +230,489 @@ function findClosingBackticks(text: string, startIndex: number, tickCount: numbe
   return -1;
 }
 
-function scanTableLine(line: string): ScannedTableLine {
+function isTableDividerLine(line: string): boolean {
   const trimmed = line.trim();
-  if (!trimmed) {
-    return {
-      cells: [],
-      hasPipe: false,
-      hasLeadingPipe: false,
-      hasTrailingPipe: false,
-    };
-  }
+  if (!trimmed.includes("|")) return false;
+  const cells = trimmed
+    .replace(/^\|/, "")
+    .replace(/\|$/, "")
+    .split("|")
+    .map((cell) => cell.trim());
+  if (cells.length === 0) return false;
+  if (cells.length === 1 && !(trimmed.startsWith("|") && trimmed.endsWith("|"))) return false;
+  return cells.every((cell) => /^:?-{1,}:?$/.test(cell));
+}
 
-  const rawCells: string[] = [];
-  let current = "";
-  let hasPipe = false;
-  let hasLeadingPipe = false;
-  let hasTrailingPipe = false;
+function replacePipesInTableInlineSpans(
+  line: string,
+  sentinel: string,
+): { line: string; changed: boolean } {
+  let result = "";
+  let changed = false;
   let index = 0;
 
-  while (index < trimmed.length) {
-    const char = trimmed[index];
+  while (index < line.length) {
+    const ch = line.charCodeAt(index);
 
-    if (char === "\\" && trimmed[index + 1] === "|") {
-      current += "|";
-      index += 2;
-      continue;
-    }
-
-    if (char === "`") {
+    if (ch === 0x60) {
       let runEnd = index;
-      while (runEnd < trimmed.length && trimmed[runEnd] === "`") {
-        runEnd += 1;
-      }
+      while (runEnd < line.length && line.charCodeAt(runEnd) === 0x60) runEnd += 1;
       const tickCount = runEnd - index;
-      const closeIndex = findClosingBackticks(trimmed, runEnd, tickCount);
+      const closeIndex = findClosingBackticks(line, runEnd, tickCount);
       if (closeIndex !== -1) {
         const spanEnd = closeIndex + tickCount;
-        for (let cursor = index; cursor < spanEnd; cursor += 1) {
-          if (trimmed[cursor] === "\\" && trimmed[cursor + 1] === "|") {
-            current += "|";
-            cursor += 1;
+        const inner = line.slice(runEnd, closeIndex);
+        let rewritten = "";
+        for (let cursor = 0; cursor < inner.length; cursor += 1) {
+          if (inner[cursor] === "|" && !isBackslashEscaped(inner, cursor)) {
+            rewritten += sentinel;
+            changed = true;
           } else {
-            current += trimmed[cursor];
+            rewritten += inner[cursor];
           }
         }
+        result += line.slice(index, runEnd) + rewritten + line.slice(closeIndex, spanEnd);
         index = spanEnd;
         continue;
       }
-      current += trimmed.slice(index, runEnd);
+      result += line.slice(index, runEnd);
       index = runEnd;
       continue;
     }
 
-    if (char === "|") {
-      hasPipe = true;
-      if (index === 0) hasLeadingPipe = true;
-      if (index === trimmed.length - 1) hasTrailingPipe = true;
-      rawCells.push(current);
-      current = "";
-      index += 1;
+    if (ch === 0x24 && !isBackslashEscaped(line, index)) {
+      if (line.charCodeAt(index + 1) === 0x24) {
+        const closeIndex = findDoubleDollarClose(line, index + 2, line.length);
+        if (closeIndex !== -1) {
+          const inner = line.slice(index + 2, closeIndex);
+          if (inner.includes("|")) {
+            result += `$$${inner.replaceAll("|", sentinel)}$$`;
+            changed = true;
+          } else {
+            result += line.slice(index, closeIndex + 2);
+          }
+          index = closeIndex + 2;
+          continue;
+        }
+      } else {
+        const closeIndex = findInlineMathClose(line, index, line.length);
+        if (closeIndex !== -1) {
+          const inner = line.slice(index + 1, closeIndex);
+          if (inner.includes("|")) {
+            result += `$${inner.replaceAll("|", sentinel)}$`;
+            changed = true;
+          } else {
+            result += line.slice(index, closeIndex + 1);
+          }
+          index = closeIndex + 1;
+          continue;
+        }
+      }
+    }
+
+    result += line[index];
+    index += 1;
+  }
+
+  return { line: result, changed };
+}
+
+/**
+ * Shields unescaped `|` inside backtick code spans and inline math within GFM
+ * table rows so markdown-it's table splitter keeps cells like `` `a | b` `` intact.
+ */
+function protectTableInlinePipes(source: string): { text: string; sentinel: string | null } {
+  if (!source.includes("|") || (!source.includes("`") && !source.includes("$"))) {
+    return { text: source, sentinel: null };
+  }
+
+  let sentinel = "\uE000PIPE\uE000";
+  while (source.includes(sentinel)) {
+    sentinel += "_";
+  }
+
+  const lines = source.split("\n");
+  const fenceChar = { marker: "", length: 0 };
+  let inTable = false;
+  let changed = false;
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const trimmed = lines[i].trimStart();
+    const fenceMatch = /^(`{3,}|~{3,})/.exec(trimmed);
+    if (fenceMatch) {
+      const marker = fenceMatch[1][0];
+      const length = fenceMatch[1].length;
+      if (!fenceChar.marker) {
+        fenceChar.marker = marker;
+        fenceChar.length = length;
+      } else if (
+        marker === fenceChar.marker &&
+        length >= fenceChar.length &&
+        trimmed.slice(length).trim() === ""
+      ) {
+        fenceChar.marker = "";
+        fenceChar.length = 0;
+      }
+      inTable = false;
+      continue;
+    }
+    if (fenceChar.marker) continue;
+
+    if (!inTable) {
+      if (i + 1 < lines.length && lines[i].includes("|") && isTableDividerLine(lines[i + 1])) {
+        const replaced = replacePipesInTableInlineSpans(lines[i], sentinel);
+        if (replaced.changed) {
+          lines[i] = replaced.line;
+          changed = true;
+        }
+        inTable = true;
+        i += 1;
+      }
       continue;
     }
 
-    current += char;
-    index += 1;
-  }
+    if (!lines[i].trim() || !lines[i].includes("|")) {
+      inTable = false;
+      continue;
+    }
 
-  rawCells.push(current);
-
-  let start = hasLeadingPipe ? 1 : 0;
-  let end = hasTrailingPipe ? rawCells.length - 1 : rawCells.length;
-  if (end < start) {
-    start = end;
-  }
-
-  const cells = rawCells.slice(start, end).map((cell) => cell.trim());
-  return {
-    cells,
-    hasPipe,
-    hasLeadingPipe,
-    hasTrailingPipe,
-  };
-}
-
-function parseTableAlignments(line: string): TableColumnAlign[] | null {
-  if (!line.includes("|")) return null;
-  const scanned = scanTableLine(line);
-  if (!scanned.hasPipe || scanned.cells.length === 0) return null;
-  if (scanned.cells.length === 1 && !(scanned.hasLeadingPipe && scanned.hasTrailingPipe)) {
-    return null;
-  }
-
-  const alignments: TableColumnAlign[] = [];
-  for (const cell of scanned.cells) {
-    if (!/^:?-{1,}:?$/.test(cell)) return null;
-    const startsWithColon = cell.startsWith(":");
-    const endsWithColon = cell.endsWith(":");
-    if (startsWithColon && endsWithColon) {
-      alignments.push("center");
-    } else if (endsWithColon) {
-      alignments.push("right");
-    } else if (startsWithColon) {
-      alignments.push("left");
-    } else {
-      alignments.push(null);
+    const replaced = replacePipesInTableInlineSpans(lines[i], sentinel);
+    if (replaced.changed) {
+      lines[i] = replaced.line;
+      changed = true;
     }
   }
 
-  return alignments;
+  return changed ? { text: lines.join("\n"), sentinel } : { text: source, sentinel: null };
 }
 
-function normalizeTableRow(cells: string[], columnCount: number): string[] {
-  if (cells.length === columnCount) return cells;
-  if (cells.length > columnCount) return cells.slice(0, columnCount);
-  return [...cells, ...Array.from({ length: columnCount - cells.length }, () => "")];
+function restoreSentinelInTokens(tokens: Token[], sentinel: string): void {
+  for (const token of tokens) {
+    if (token.content.includes(sentinel)) {
+      token.content = token.content.replaceAll(sentinel, "|");
+    }
+    if (token.children) {
+      restoreSentinelInTokens(token.children, sentinel);
+    }
+  }
 }
 
-function parseTableHeader(
-  lines: string[],
-  index: number,
-): { headers: string[]; alignments: TableColumnAlign[] } | null {
-  if (index + 1 >= lines.length) return null;
-  const headerLine = lines[index];
-  if (!headerLine.includes("|")) return null;
-  const dividerLine = lines[index + 1];
-  if (!dividerLine.includes("|")) return null;
-  const scannedHeader = scanTableLine(headerLine);
-  if (!scannedHeader.hasPipe || scannedHeader.cells.length === 0) return null;
-  const alignments = parseTableAlignments(dividerLine);
-  if (!alignments || scannedHeader.cells.length !== alignments.length) return null;
-  return { headers: scannedHeader.cells, alignments };
-}
-
-function isTableStart(lines: string[], index: number): boolean {
-  return parseTableHeader(lines, index) !== null;
-}
-
-function parseTable(
-  lines: string[],
-  startIndex: number,
-): { table: ParsedTable; nextIndex: number } | null {
-  const parsedHeader = parseTableHeader(lines, startIndex);
-  if (!parsedHeader) return null;
-  const { headers, alignments } = parsedHeader;
-
-  const columnCount = headers.length;
-  const rows: string[][] = [];
-  let index = startIndex + 2;
-
-  while (index < lines.length) {
-    const trimmed = lines[index].trim();
-    if (!trimmed || !trimmed.includes("|")) break;
-    const scanned = scanTableLine(trimmed);
-    if (!scanned.hasPipe) break;
-    rows.push(normalizeTableRow(scanned.cells, columnCount));
-    index += 1;
+function mathBlockRule(
+  state: StateBlock,
+  startLine: number,
+  endLine: number,
+  silent: boolean,
+): boolean {
+  const startPos = state.bMarks[startLine] + state.tShift[startLine];
+  const maxPos = state.eMarks[startLine];
+  if (startPos + 2 > maxPos) return false;
+  if (state.src.charCodeAt(startPos) !== 0x24 || state.src.charCodeAt(startPos + 1) !== 0x24) {
+    return false;
   }
 
-  return {
-    table: { headers, alignments, rows },
-    nextIndex: index,
+  const firstLine = state.src.slice(startPos + 2, maxPos).trim();
+  if (firstLine.endsWith("$$") && firstLine.length > 2) {
+    if (silent) return true;
+    const token = state.push("math_block", "div", 0);
+    token.block = true;
+    token.content = firstLine.slice(0, -2).trim();
+    token.map = [startLine, startLine + 1];
+    state.line = startLine + 1;
+    return true;
+  }
+
+  if (firstLine.length > 0) return false;
+
+  let nextLine = startLine + 1;
+  let foundClosing = false;
+  while (nextLine < endLine) {
+    const lineStart = state.bMarks[nextLine] + state.tShift[nextLine];
+    const lineEnd = state.eMarks[nextLine];
+    if (lineStart < lineEnd && state.sCount[nextLine] < state.blkIndent) break;
+    if (state.src.slice(lineStart, lineEnd).trim() === "$$") {
+      foundClosing = true;
+      break;
+    }
+    nextLine += 1;
+  }
+
+  if (!foundClosing) return false;
+  if (silent) return true;
+
+  const content = state.getLines(startLine + 1, nextLine, state.blkIndent, true).trim();
+  const token = state.push("math_block", "div", 0);
+  token.block = true;
+  token.content = content;
+  token.map = [startLine, nextLine + 1];
+  state.line = nextLine + 1;
+  return true;
+}
+
+function mathInlineRule(state: StateInline, silent: boolean): boolean {
+  const start = state.pos;
+  const max = state.posMax;
+  if (state.src.charCodeAt(start) !== 0x24) return false;
+
+  if (start + 1 < max && state.src.charCodeAt(start + 1) === 0x24) {
+    const close = findDoubleDollarClose(state.src, start + 2, max);
+    if (close === -1) return false;
+    const content = state.src.slice(start + 2, close).trim();
+    if (!content) return false;
+    if (!silent) {
+      const token = state.push("math_inline_display", "span", 0);
+      token.content = content;
+    }
+    state.pos = close + 2;
+    return true;
+  }
+
+  const close = findInlineMathClose(state.src, start, max);
+  if (close === -1) return false;
+  if (!silent) {
+    const token = state.push("math_inline", "span", 0);
+    token.content = state.src.slice(start + 1, close);
+  }
+  state.pos = close + 1;
+  return true;
+}
+
+/**
+ * Replaces markdown-it's strikethrough rule so only exact `~~...~~` pairs match
+ * and triple-tilde sequences like `~~~text~~~` stay literal.
+ */
+function strictStrikethroughRule(state: StateInline, silent: boolean): boolean {
+  const start = state.pos;
+  if (state.src.charCodeAt(start) !== 0x7e) return false;
+  const scanned = state.scanDelims(start, true);
+  if (scanned.length !== 2) {
+    if (!silent) state.pending += "~".repeat(scanned.length);
+    state.pos += scanned.length;
+    return true;
+  }
+  if (silent) return false;
+
+  const token = state.push("text", "", 0);
+  token.content = "~~";
+  state.delimiters.push({
+    marker: 0x7e,
+    length: 0,
+    token: state.tokens.length - 1,
+    end: -1,
+    open: scanned.can_open,
+    close: scanned.can_close,
+  });
+  state.pos += 2;
+  return true;
+}
+
+function sanitizeUrlTokens(tokens: Token[]): void {
+  const strippedLinks: boolean[] = [];
+
+  for (const token of tokens) {
+    if (token.type === "link_open") {
+      const safe = safeUrl(String(token.attrGet("href") ?? ""), false);
+      if (!safe) {
+        strippedLinks.push(true);
+        token.type = "text";
+        token.tag = "";
+        token.nesting = 0;
+        token.content = "";
+        token.attrs = null;
+      } else {
+        strippedLinks.push(false);
+        token.attrSet("href", safe);
+        if (isExternalHref(safe)) {
+          token.attrSet("target", "_blank");
+          token.attrSet("rel", "noreferrer");
+        }
+      }
+      continue;
+    }
+
+    if (token.type === "link_close") {
+      const stripped = strippedLinks.pop() ?? false;
+      if (stripped) {
+        token.type = "text";
+        token.tag = "";
+        token.nesting = 0;
+        token.content = "";
+      }
+      continue;
+    }
+
+    if (token.type === "image") {
+      const safe = safeUrl(String(token.attrGet("src") ?? ""), true);
+      if (!safe) {
+        token.type = "text";
+        token.tag = "";
+        token.nesting = 0;
+        token.content = "";
+        token.attrs = null;
+        token.children = null;
+      } else {
+        token.attrSet("src", safe);
+        token.attrSet("loading", "lazy");
+      }
+    }
+  }
+}
+
+function extractInlinePlainText(tokens: Token[] | null): string {
+  if (!tokens) return "";
+  let out = "";
+  for (const token of tokens) {
+    if (
+      token.type === "text" ||
+      token.type === "code_inline" ||
+      token.type === "math_inline" ||
+      token.type === "math_inline_display"
+    ) {
+      out += token.content;
+    } else if (token.type === "image" && token.children) {
+      out += extractInlinePlainText(token.children);
+    }
+  }
+  return out.replace(/\s+/g, " ").trim();
+}
+
+function applyStandaloneImageFigures(tokens: Token[]): void {
+  for (let i = 0; i + 2 < tokens.length; i += 1) {
+    if (
+      tokens[i].type === "paragraph_open" &&
+      tokens[i + 1].type === "inline" &&
+      tokens[i + 2].type === "paragraph_close"
+    ) {
+      const children = tokens[i + 1].children;
+      if (children && children.length === 1 && children[0].type === "image") {
+        tokens[i].tag = "figure";
+        tokens[i + 2].tag = "figure";
+      }
+    }
+  }
+}
+
+function applyTaskLists(tokens: Token[], TokenCtor: StateBlock["Token"]): void {
+  const listStack: number[] = [];
+
+  for (let i = 0; i < tokens.length; i += 1) {
+    const token = tokens[i];
+    if (token.type === "bullet_list_open" || token.type === "ordered_list_open") {
+      listStack.push(i);
+      continue;
+    }
+    if (token.type === "bullet_list_close" || token.type === "ordered_list_close") {
+      listStack.pop();
+      continue;
+    }
+    if (
+      token.type !== "list_item_open" ||
+      tokens[i + 1]?.type !== "paragraph_open" ||
+      tokens[i + 2]?.type !== "inline"
+    ) {
+      continue;
+    }
+    const inlineChildren = tokens[i + 2].children;
+    const first = inlineChildren?.[0];
+    if (!inlineChildren || !first || first.type !== "text") continue;
+
+    const match = /^\[([ xX])\]\s+/.exec(first.content);
+    if (!match) continue;
+
+    const checked = match[1].toLowerCase() === "x";
+    first.content = first.content.slice(match[0].length);
+    const checkboxToken = new TokenCtor("html_inline", "", 0);
+    checkboxToken.content = checked
+      ? '<input type="checkbox" class="task-list-checkbox" checked="" disabled="" /> '
+      : '<input type="checkbox" class="task-list-checkbox" disabled="" /> ';
+    inlineChildren.unshift(checkboxToken);
+
+    token.attrJoin("class", "task-list-item");
+    const parentIdx = listStack.at(-1);
+    if (parentIdx !== undefined) {
+      const existing = String(tokens[parentIdx].attrGet("class") ?? "");
+      if (!existing.split(/\s+/).includes("task-list")) {
+        tokens[parentIdx].attrJoin("class", "task-list");
+      }
+    }
+  }
+}
+
+function createMarkdownRenderer(): InstanceType<typeof MarkdownIt> {
+  const md = new MarkdownIt({
+    html: false,
+    xhtmlOut: true,
+    breaks: true,
+    linkify: true,
+    typographer: false,
+  });
+
+  md.linkify.set({ fuzzyLink: false, fuzzyEmail: false });
+  // Parse all link/image syntax so sanitizeUrlTokens strips unsafe URLs cleanly instead of leaking raw syntax.
+  md.validateLink = () => true;
+
+  md.block.ruler.before("fence", "math_block", mathBlockRule, {
+    alt: ["paragraph", "reference", "blockquote", "list"],
+  });
+  md.inline.ruler.after("escape", "math_inline", mathInlineRule);
+  md.inline.ruler.at("strikethrough", strictStrikethroughRule);
+
+  md.core.ruler.after("inline", "blog_postprocess", (state) => {
+    const sentinel = typeof state.env?.pipeSentinel === "string" ? state.env.pipeSentinel : null;
+    if (sentinel) {
+      restoreSentinelInTokens(state.tokens, sentinel);
+    }
+    for (const token of state.tokens) {
+      if (token.type === "inline" && token.children) {
+        sanitizeUrlTokens(token.children);
+      }
+    }
+    applyStandaloneImageFigures(state.tokens);
+    applyTaskLists(state.tokens, state.Token);
+  });
+
+  const defaultRenderToken = md.renderer.renderToken.bind(md.renderer);
+  md.renderer.renderToken = (tokens, idx, options) => {
+    const rendered = defaultRenderToken(tokens, idx, options);
+    return rendered.endsWith("\n") ? rendered.slice(0, -1) : rendered;
   };
+
+  md.renderer.rules.softbreak = () => "<br>";
+  md.renderer.rules.hardbreak = () => "<br>";
+  md.renderer.rules.hr = () => "<hr />";
+  md.renderer.rules.s_open = () => "<del>";
+  md.renderer.rules.s_close = () => "</del>";
+  md.renderer.rules.table_open = () => '<div class="markdown-table-wrap"><table>';
+  md.renderer.rules.table_close = () => "</table></div>";
+
+  md.renderer.rules.math_block = (tokens, idx) =>
+    `<div class="markdown-math-block">${renderKatex(tokens[idx].content, true)}</div>`;
+  md.renderer.rules.math_inline = (tokens, idx) => renderKatex(tokens[idx].content, false);
+  md.renderer.rules.math_inline_display = (tokens, idx) => renderKatex(tokens[idx].content, true);
+
+  md.renderer.rules.fence = (tokens, idx) => {
+    const token = tokens[idx];
+    const code = token.content.endsWith("\n") ? token.content.slice(0, -1) : token.content;
+    const lang = token.info.trim().split(/\s+/)[0]?.toLowerCase() ?? "";
+    if (lang && hljs.getLanguage(lang)) {
+      const highlighted = hljs.highlight(code, { language: lang, ignoreIllegals: true }).value;
+      return `<pre><code class="hljs language-${escapeHtml(lang)}">${highlighted}</code></pre>`;
+    }
+    if (lang) {
+      return `<pre><code class="language-${escapeHtml(lang)}">${escapeHtml(code)}</code></pre>`;
+    }
+    return `<pre><code>${escapeHtml(code)}</code></pre>`;
+  };
+
+  md.renderer.rules.code_block = (tokens, idx) => {
+    const content = tokens[idx].content;
+    const code = content.endsWith("\n") ? content.slice(0, -1) : content;
+    return `<pre><code>${escapeHtml(code)}</code></pre>`;
+  };
+
+  return md;
 }
 
-function renderTableCell(tag: "th" | "td", cell: string, align: TableColumnAlign): string {
-  const styleAttr = align ? ` style="text-align:${align}"` : "";
-  return `<${tag}${styleAttr}>${renderInline(cell)}</${tag}>`;
-}
-
-function renderTable(table: ParsedTable): string {
-  const headHtml = table.headers
-    .map((cell, columnIndex) => renderTableCell("th", cell, table.alignments[columnIndex] ?? null))
-    .join("");
-  const bodyHtml = table.rows
-    .map(
-      (row) =>
-        `<tr>${row
-          .map((cell, columnIndex) =>
-            renderTableCell("td", cell, table.alignments[columnIndex] ?? null),
-          )
-          .join("")}</tr>`,
-    )
-    .join("");
-  return `<div class="markdown-table-wrap"><table><thead><tr>${headHtml}</tr></thead><tbody>${bodyHtml}</tbody></table></div>`;
-}
-
-function renderParagraph(lines: string[]): string {
-  const content = lines.map((line) => renderInline(line.trim())).join("<br>");
-  return content ? `<p>${content}</p>` : "";
-}
+const markdownRenderer = createMarkdownRenderer();
 
 export function renderMarkdownDocument(
   markdown: string,
@@ -411,129 +724,30 @@ export function renderMarkdownDocument(
 
   const includeToc = options.includeToc === true;
   const headingIdPrefix = includeToc ? options.headingIdPrefix || "md-heading" : "";
-  const lines = source.split("\n");
-  const html: string[] = [];
+  const { text: protectedSource, sentinel } = protectTableInlinePipes(source);
+  const env = sentinel ? { pipeSentinel: sentinel } : {};
+  const tokens = markdownRenderer.parse(protectedSource, env);
   const toc: MarkdownTocItem[] = [];
-  let headingIndex = 0;
-  let index = 0;
 
-  while (index < lines.length) {
-    const line = lines[index];
-    const trimmed = line.trim();
-
-    if (!trimmed) {
-      index += 1;
-      continue;
-    }
-
-    if (trimmed.startsWith("```")) {
-      const codeLines: string[] = [];
-      index += 1;
-      while (index < lines.length && !lines[index].trim().startsWith("```")) {
-        codeLines.push(lines[index]);
-        index += 1;
-      }
-      if (index < lines.length) index += 1;
-      html.push(`<pre><code>${escapeHtml(codeLines.join("\n"))}</code></pre>`);
-      continue;
-    }
-
-    const heading = trimmed.match(/^(#{1,6})\s+(.+)$/);
-    if (heading) {
-      const level = heading[1].length;
-      const text = stripMarkdown(heading[2]) || `段落 ${headingIndex + 1}`;
-      const id = headingIdPrefix ? `${headingIdPrefix}-${headingIndex + 1}` : "";
-      const attrs = id ? ` id="${escapeHtml(id)}"` : "";
-      html.push(`<h${level}${attrs}>${renderInline(heading[2])}</h${level}>`);
-      if (includeToc && id) {
-        toc.push({ depth: level, id, text });
-      }
+  if (includeToc && headingIdPrefix) {
+    let headingIndex = 0;
+    for (let i = 0; i < tokens.length; i += 1) {
+      const token = tokens[i];
+      if (token.type !== "heading_open") continue;
+      const depth = Number(token.tag.slice(1));
+      const inlineToken = tokens[i + 1];
+      const text =
+        extractInlinePlainText(inlineToken?.type === "inline" ? inlineToken.children : null) ||
+        `段落 ${headingIndex + 1}`;
+      const id = `${headingIdPrefix}-${headingIndex + 1}`;
+      token.attrSet("id", id);
+      toc.push({ depth, id, text });
       headingIndex += 1;
-      index += 1;
-      continue;
     }
-
-    const image = trimmed.match(/^!\[([^\]]*)]\(([^)]+)\)$/);
-    if (image) {
-      const url = safeUrl(image[2], true);
-      if (url) {
-        html.push(
-          `<figure><img src="${escapeHtml(url)}" alt="${escapeHtml(image[1])}" loading="lazy" /></figure>`,
-        );
-      }
-      index += 1;
-      continue;
-    }
-
-    const parsedTable = parseTable(lines, index);
-    if (parsedTable) {
-      html.push(renderTable(parsedTable.table));
-      index = parsedTable.nextIndex;
-      continue;
-    }
-
-    if (isHorizontalRule(trimmed)) {
-      html.push("<hr />");
-      index += 1;
-      continue;
-    }
-
-    if (/^>\s?/.test(trimmed)) {
-      const quoteLines: string[] = [];
-      while (index < lines.length && /^>\s?/.test(lines[index].trim())) {
-        quoteLines.push(lines[index].trim().replace(/^>\s?/, ""));
-        index += 1;
-      }
-      html.push(`<blockquote>${renderParagraph(quoteLines)}</blockquote>`);
-      continue;
-    }
-
-    if (/^[-*+]\s+/.test(trimmed)) {
-      const items: string[] = [];
-      while (
-        index < lines.length &&
-        /^[-*+]\s+/.test(lines[index].trim()) &&
-        !isHorizontalRule(lines[index].trim())
-      ) {
-        items.push(lines[index].trim().replace(/^[-*+]\s+/, ""));
-        index += 1;
-      }
-      html.push(`<ul>${items.map((item) => `<li>${renderInline(item)}</li>`).join("")}</ul>`);
-      continue;
-    }
-
-    if (/^\d+\.\s+/.test(trimmed)) {
-      const items: string[] = [];
-      while (index < lines.length && /^\d+\.\s+/.test(lines[index].trim())) {
-        items.push(lines[index].trim().replace(/^\d+\.\s+/, ""));
-        index += 1;
-      }
-      html.push(`<ol>${items.map((item) => `<li>${renderInline(item)}</li>`).join("")}</ol>`);
-      continue;
-    }
-
-    const paragraph: string[] = [line];
-    index += 1;
-    while (
-      index < lines.length &&
-      lines[index].trim() &&
-      !lines[index].trim().startsWith("```") &&
-      !/^#{1,6}\s+/.test(lines[index].trim()) &&
-      !/^!\[([^\]]*)]\(([^)]+)\)$/.test(lines[index].trim()) &&
-      !isHorizontalRule(lines[index].trim()) &&
-      !/^>\s?/.test(lines[index].trim()) &&
-      !/^[-*+]\s+/.test(lines[index].trim()) &&
-      !/^\d+\.\s+/.test(lines[index].trim()) &&
-      !isTableStart(lines, index)
-    ) {
-      paragraph.push(lines[index]);
-      index += 1;
-    }
-    html.push(renderParagraph(paragraph));
   }
 
   return {
-    html: html.filter(Boolean).join(""),
+    html: markdownRenderer.renderer.render(tokens, markdownRenderer.options, env),
     toc,
   };
 }

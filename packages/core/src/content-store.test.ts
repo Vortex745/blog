@@ -340,3 +340,71 @@ test("snapshot cache invalidates on raw SQL writes and external SQLite connectio
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("assigns immutable YYYYMMDDNN publicIds, never reuses deleted codes, and backfills legacy rows", async () => {
+  const db = new Database(":memory:");
+  try {
+    db.exec(`
+      CREATE TABLE admin_articles (
+        id text primary key,
+        title text not null default '',
+        content text not null default '',
+        description text not null default '',
+        cover_image text not null default '',
+        tags text not null default '[]',
+        date text not null,
+        updated_at text
+      );
+      INSERT INTO admin_articles (id, title, content, date) VALUES
+        ('old-2', 'Second', 'body', '2026-12-23T05:00:00.000Z'),
+        ('old-1', 'First', 'body', '2026-12-23T01:00:00.000Z');
+    `);
+    ensureBlogSchema(db);
+    const backfilled = await readContentArticles({ db });
+    const byId = new Map(backfilled.map((item) => [item.id, item]));
+    assert.equal(byId.get("old-1")?.publicId, "2026122301");
+    assert.equal(byId.get("old-1")?.href, "/articles/2026122301");
+    assert.equal(byId.get("old-2")?.publicId, "2026122302");
+    assert.equal(byId.get("old-2")?.href, "/articles/2026122302");
+
+    // Delete old-2 and add a new article on the same UTC date: must receive 03, not reuse 02.
+    // Edit old-1 title: must preserve 2026122301.
+    const saved = await writeContentArticles(
+      [
+        {
+          id: "old-1",
+          title: "First Renamed",
+          content: "body updated",
+          date: "2026-12-23T01:00:00.000Z",
+        },
+        {
+          id: "new-3",
+          title: "Third",
+          content: "body",
+          date: "2026-12-23T09:00:00.000Z",
+        },
+      ],
+      { db },
+    );
+    const savedById = new Map(saved.map((item) => [item.id, item]));
+    assert.equal(savedById.get("old-1")?.publicId, "2026122301");
+    assert.equal(savedById.get("new-3")?.publicId, "2026122303");
+    assert.equal(savedById.get("new-3")?.href, "/articles/2026122303");
+
+    const projects = await writeContentProjects(
+      [
+        {
+          id: "proj-1",
+          title: "Project One",
+          description: "desc",
+          date: "2026-12-23T02:00:00.000Z",
+        },
+      ],
+      { db },
+    );
+    assert.equal(projects[0].publicId, "2026122301");
+    assert.equal(projects[0].href, "/projects/2026122301");
+  } finally {
+    db.close();
+  }
+});

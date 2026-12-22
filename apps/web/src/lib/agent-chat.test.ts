@@ -413,9 +413,10 @@ test("POST /api/ai/chat returns a Chinese 503 if neither LLM nor Gateway is conf
 
 test("POST /api/ai/chat keeps SSE headers, framing, reasoning, text, and current-page citations", async () => {
   const upstream = await startMockProvider();
-  await writeContentArticles([
+  const [savedArticle] = await writeContentArticles([
     { ...article, id: "grape-guide", content: "**灌溉策略**改善土壤湿度" },
   ]);
+  const expectedArticleUrl = savedArticle.href;
   await writeContentAbout({ name: "长夜", bio: "维护这个博客", skills: ["Rust", "SQLite"] });
   onTestFinished(async () => {
     await writeContentArticles([], { dbPath: ":memory:" });
@@ -443,7 +444,7 @@ test("POST /api/ai/chat keeps SSE headers, framing, reasoning, text, and current
   assert.ok(encodedSources);
   assert.match(encodedSources, /^[A-Za-z0-9_-]+$/);
   assert.deepEqual(JSON.parse(Buffer.from(encodedSources, "base64url").toString("utf8")), [
-    { id: "local-grape-guide", title: article.title, url: article.url, kind: "article" },
+    { id: "local-grape-guide", title: article.title, url: expectedArticleUrl, kind: "article" },
     { id: "site-about", title: "关于博主", url: "/about", kind: "about" },
   ] satisfies AgentSourceRef[]);
 
@@ -454,7 +455,7 @@ test("POST /api/ai/chat keeps SSE headers, framing, reasoning, text, and current
   assert.equal(system.role, "system");
   assert.match(system.content, /标注 \[1\]、\[2\]/);
   assert.equal(question.role, "user");
-  assert.match(question.content, /^- \[1\] 种植指南 — \/articles\/local-grape-guide$/m);
+  assert.match(question.content, new RegExp(`^- \\[1\\] 种植指南 — ${expectedArticleUrl}$`, "m"));
   assert.match(question.content, /当前正在浏览[\s\S]*灌溉策略改善土壤湿度/);
   assert.doesNotMatch(question.content, /\*\*灌溉策略\*\*|view=1|#intro/);
   assert.match(question.content, /^- \[2\] 关于博主 — \/about$/m);
@@ -566,10 +567,10 @@ test("request abort and reader cancel stop overlapping runs without pruning the 
 
 test("project citations use the same ordinals on the wire and in the upstream prompt", async () => {
   const upstream = await startMockProvider();
-  await writeContentArticles([
+  const [savedArticle] = await writeContentArticles([
     { ...article, id: "grape-guide", title: "葡萄种植指南", content: "从零开始的葡萄种植笔记正文" },
   ]);
-  await writeContentProjects([
+  const [savedProject] = await writeContentProjects([
     {
       id: "grape-monitor",
       title: "葡萄园温湿度看板",
@@ -586,7 +587,7 @@ test("project citations use the same ordinals on the wire and in the upstream pr
   });
 
   const response = await sendChat(uuids(), "葡萄怎么种", {
-    currentPath: "/articles/local-grape-guide",
+    currentPath: savedArticle.href,
   });
   assert.match(await response.text(), /run\.completed/);
   const encoded = response.headers.get("x-agent-sources");
@@ -595,19 +596,19 @@ test("project citations use the same ordinals on the wire and in the upstream pr
     {
       id: "local-grape-guide",
       title: "葡萄种植指南",
-      url: "/articles/local-grape-guide",
+      url: savedArticle.href,
       kind: "article",
     },
     {
       id: "local-grape-monitor",
       title: "葡萄园温湿度看板",
-      url: "/projects/local-grape-monitor",
+      url: savedProject.href,
       kind: "project",
     },
   ] satisfies AgentSourceRef[]);
   const question = upstream[0].payload.messages[1].content;
-  assert.match(question, /^- \[1\] 葡萄种植指南 — \/articles\/local-grape-guide$/m);
-  assert.match(question, /^- \[2\] 葡萄园温湿度看板 — \/projects\/local-grape-monitor$/m);
+  assert.match(question, new RegExp(`^- \\[1\\] 葡萄种植指南 — ${savedArticle.href}$`, "m"));
+  assert.match(question, new RegExp(`^- \\[2\\] 葡萄园温湿度看板 — ${savedProject.href}$`, "m"));
   assert.match(question, /从零开始的葡萄种植笔记正文/);
   assert.match(question, /TypeScript \/ SQLite/);
   assert.match(question, /数据可视化/);

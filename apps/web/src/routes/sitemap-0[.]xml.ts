@@ -48,18 +48,14 @@ export async function GET(): Promise<Response> {
 
   for (const article of sqliteArticles) {
     entries.push({
-      loc: siteUrl(
-        `/articles/local-${encodeURIComponent(String(article.id || article.title || ""))}`,
-      ),
+      loc: siteUrl(article.href),
       lastmod: (article.updatedAt ?? article.date).toISOString(),
     });
   }
 
   for (const project of sqliteProjects) {
     entries.push({
-      loc: siteUrl(
-        `/projects/local-${encodeURIComponent(String(project.id || project.title || ""))}`,
-      ),
+      loc: siteUrl(project.href),
       lastmod: (project.updatedAt ?? project.date).toISOString(),
     });
   }

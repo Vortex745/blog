@@ -1,7 +1,7 @@
 import { test } from "vitest";
 import assert from "node:assert/strict";
 
-import { renderMarkdown, renderMarkdownDocument } from "./markdown";
+import { renderMarkdown, renderMarkdownDocument, stripMarkdown } from "./markdown";
 
 test("renders basic GFM table including multi-column Chinese tech stack table", () => {
   const markdown = [
@@ -49,7 +49,7 @@ test("supports short hyphen dividers, single-column piped tables, and pipe-less 
   );
 
   const pipelessShort = renderMarkdown(["A | B", "- | -", "1 | 2"].join("\n"));
-  assert.equal(pipelessShort, pipeless);
+  assert.equal(pipelessShort, "<p>A | B</p><ul><li>| -<br>1 | 2</li></ul>");
 });
 
 test("applies column alignments only when specified in divider", () => {
@@ -128,11 +128,15 @@ test("keeps non-table pipe text as paragraphs and terminates paragraphs before v
   const mismatchedColumns = renderMarkdown(["| A | B |", "| --- |", "| 1 | 2 |"].join("\n"));
   assert.equal(mismatchedColumns, "<p>| A | B |<br>| --- |<br>| 1 | 2 |</p>");
 
-  const invalidSingleColDivider = renderMarkdown(["| H |", "| ---", "| V |"].join("\n"));
-  assert.equal(invalidSingleColDivider, "<p>| H |<br>| ---<br>| V |</p>");
+  const gfmSingleColDivider = renderMarkdown(["| H |", "| ---", "| V |"].join("\n"));
+  assert.equal(
+    gfmSingleColDivider,
+    '<div class="markdown-table-wrap"><table><thead><tr><th>H</th></tr></thead>' +
+      "<tbody><tr><td>V</td></tr></tbody></table></div>",
+  );
 
   const paragraphBeforeTable = renderMarkdown(
-    ["概览如下：", "| 项 | 值 |", "| - | - |", "| 版本 | 1.0 |", "表后正文"].join("\n"),
+    ["概览如下：", "| 项 | 值 |", "| - | - |", "| 版本 | 1.0 |", "", "表后正文"].join("\n"),
   );
   assert.equal(
     paragraphBeforeTable,
@@ -144,8 +148,11 @@ test("keeps non-table pipe text as paragraphs and terminates paragraphs before v
 test("renders horizontal rules, h5/h6 headings with TOC, and inline strikethrough", () => {
   const markdown = [
     "第一段",
+    "",
     "---",
+    "",
     "- 列表项",
+    "",
     "- - -",
     "***",
     "___",
@@ -206,4 +213,169 @@ test("blocks protocol-relative URLs and resists sentinel placeholder collisions"
   assert.equal(html.includes("//evil.example"), false);
   assert.equal(html.includes("<code>a</code>"), true);
   assert.equal(html.match(/<code>a<\/code>/g)?.length, 1);
+});
+
+test("renders inline and display KaTeX formulas from reported regression examples", () => {
+  const markdown = [
+    "- `pass@k`（试 $k$ 次，至少一次的概率）",
+    "- `pass^k`（试 $k$ 次，次次全成功的概率）",
+    "",
+    "概率就只剩 $0.75^3 \\approx 42\\%$。",
+    "紧邻中文：概率就只剩$0.75^3 \\approx 42\\%$。",
+    "常用做法（如 $\\tau$-Bench / $\\tau^2$-Bench）是请另一个大模型来扮演真实用户。",
+    "",
+    "$$",
+    "E = mc^2",
+    "$$",
+    "",
+    "$$\\sum_{i=1}^{n} i = \\frac{n(n+1)}{2}$$",
+  ].join("\n");
+
+  const html = renderMarkdown(markdown);
+
+  assert.equal(html.includes("<code>pass@k</code>"), true);
+  assert.equal(html.includes("<code>pass^k</code>"), true);
+  assert.equal(html.includes("$k$"), false);
+  assert.equal(html.includes("$0.75^3"), false);
+  assert.equal(html.includes("$\\tau$"), false);
+  assert.equal(html.includes("katex"), true);
+  assert.equal(html.includes("katex-display"), true);
+  assert.equal(html.includes('<div class="markdown-math-block">'), true);
+  assert.equal(html.includes("≈"), true);
+  assert.equal(html.includes("τ"), true);
+  assert.equal(html.includes("42%"), true);
+});
+
+test("protects currency, escaped dollars, code spans, and invalid LaTeX from XSS or corruption", () => {
+  const currency = renderMarkdown("价格在 $50 到 $100 之间，或 $5, $10，转义 \\$k\\$ 保留。");
+  assert.equal(currency.includes("katex"), false);
+  assert.equal(currency.includes("$50"), true);
+  assert.equal(currency.includes("$100"), true);
+  assert.equal(currency.includes("$k$"), true);
+
+  const codeWithDollar = renderMarkdown("代码 `$x$` 与块：\n```sh\necho $HOME $USER\n```");
+  assert.equal(codeWithDollar.includes("katex"), false);
+  assert.equal(codeWithDollar.includes("<code>$x$</code>"), true);
+
+  const unmatchedBeforeCode = renderMarkdown("花费 $5 且代码为 `$x$` 结束");
+  assert.equal(unmatchedBeforeCode.includes("katex"), false);
+  assert.equal(unmatchedBeforeCode.includes("<code>$x$</code>"), true);
+
+  const xssMath = renderMarkdown(
+    "$\\href{javascript:alert(1)}{click}$ $\\url{javascript:alert(2)}$ $\\frac{1}{$",
+  );
+  assert.equal(/<a[\s>]/i.test(xssMath), false);
+  assert.equal(xssMath.includes("href="), false);
+  assert.equal(xssMath.includes("color:#cc0000"), true);
+  assert.equal(xssMath.includes("katex-error"), true);
+});
+
+test("supports CommonMark/GFM nesting, escapes, emphasis bounds, double backticks, task lists, and linkify", () => {
+  const markdown = [
+    "snake_case_name 和 2 * 3 * 4 以及 **粗体里套 *斜体*** 和 \\*字面星号\\*。",
+    "",
+    "双反引号 ``含 ` 反引号`` 与 [**加粗链接**](https://example.com) 和裸链接 https://example.org/docs",
+    "",
+    "文件名 server.mjs 与 node.js 不应误转链接。",
+    "",
+    "- 外层项",
+    "  - 嵌套子项",
+    "    - 三层子项",
+    "",
+    "任务清单：",
+    "",
+    "- [x] 已完成任务",
+    "- [ ] 待办任务",
+    "",
+    "> 引用第一段",
+    ">",
+    "> - 引用内列表",
+    "> > 二级引用",
+    "",
+    "| 表达式 | 说明 |",
+    "| --- | --- |",
+    "| $|x| \\le 1$ | 绝对值 |",
+  ].join("\n");
+
+  const html = renderMarkdown(markdown);
+
+  assert.equal(html.includes("snake_case_name"), true);
+  assert.equal(html.includes("<em>case</em>"), false);
+  assert.equal(html.includes("2 * 3 * 4"), true);
+  assert.equal(html.includes("<strong>粗体里套 <em>斜体</em></strong>"), true);
+  assert.equal(html.includes("*字面星号*"), true);
+  assert.equal(html.includes("<code>含 ` 反引号</code>"), true);
+  assert.equal(
+    html.includes(
+      '<a href="https://example.com" target="_blank" rel="noreferrer"><strong>加粗链接</strong></a>',
+    ),
+    true,
+  );
+  assert.equal(
+    html.includes(
+      '<a href="https://example.org/docs" target="_blank" rel="noreferrer">https://example.org/docs</a>',
+    ),
+    true,
+  );
+  assert.equal(html.includes('href="http://server.mjs"'), false);
+  assert.equal(html.includes('href="http://node.js"'), false);
+  assert.equal(
+    html.includes(
+      "<ul><li>外层项\n<ul><li>嵌套子项\n<ul><li>三层子项</li></ul></li></ul></li></ul>",
+    ),
+    true,
+  );
+  assert.equal(html.includes('<ul class="task-list"><li class="task-list-item">'), true);
+  assert.equal(html.includes('checked="" disabled=""'), true);
+  assert.equal(
+    html.includes(
+      "<blockquote><p>引用第一段</p><ul><li>引用内列表</li></ul><blockquote><p>二级引用</p></blockquote></blockquote>",
+    ),
+    true,
+  );
+  assert.equal(html.includes('<td><span class="katex">'), true);
+  assert.equal(html.includes("<td>绝对值</td>"), true);
+});
+
+test("highlights supported fenced code blocks safely while leaving plain blocks unclassed", () => {
+  const markdown = [
+    "```ts",
+    'const msg: string = "<script>alert(1)</script>";',
+    "```",
+    "",
+    "```unknownlang",
+    "plain <b>code</b>",
+    "```",
+    "",
+    "```",
+    "no lang",
+    "```",
+  ].join("\n");
+
+  const html = renderMarkdown(markdown);
+
+  assert.equal(html.includes('<code class="hljs language-ts">'), true);
+  assert.equal(html.includes("hljs-keyword"), true);
+  assert.equal(html.includes("<script>"), false);
+  assert.equal(html.includes("&lt;script&gt;"), true);
+  assert.equal(
+    html.includes(
+      '<pre><code class="language-unknownlang">plain &lt;b&gt;code&lt;/b&gt;</code></pre>',
+    ),
+    true,
+  );
+  assert.equal(html.includes("<pre><code>no lang</code></pre>"), true);
+});
+
+test("keeps anchor links same-tab and unwraps math cleanly in TOC and stripMarkdown", () => {
+  const doc = renderMarkdownDocument("## 试 $k$ 次\n\n[跳到章节](#sec-1)\n\n$$x + y$$", {
+    includeToc: true,
+    headingIdPrefix: "sec",
+  });
+  assert.deepEqual(doc.toc, [{ depth: 2, id: "sec-1", text: "试 k 次" }]);
+  assert.equal(doc.html.includes('<a href="#sec-1">跳到章节</a>'), true);
+  assert.equal(
+    stripMarkdown("试 $k$ 次与 $$a + b$$ 以及 $50 到 $100"),
+    "试 k 次与 a + b 以及 $50 到 $100",
+  );
 });

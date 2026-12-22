@@ -6,6 +6,7 @@ export * from "./agent-markdown";
 export * from "./agent-primitives";
 export * from "./animated-badge";
 export * from "./animated-sidebar";
+export * from "./back-to-top";
 export * from "./bar-chart";
 export * from "./collapsible";
 export * from "./digit-swap";

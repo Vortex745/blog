@@ -30,6 +30,7 @@ import { EyeIcon, ImagesIcon, Link2Icon, Trash2Icon, UploadIcon } from "@blog/ui
 import { useCallback, useRef, useState } from "react";
 import { useAdminListResource, type StatusBanner } from "../../components/admin/useAdminResource";
 import { useImageUrlValidator } from "../../components/admin/useImageUrlValidator";
+import { formatDate } from "../../lib/admin-content";
 import { useUndoableText } from "../../lib/admin-undo";
 import { buildHead } from "../../lib/seo";
 import {
@@ -526,7 +527,9 @@ function AdminGalleryPage() {
                       {title}
                     </div>
                     <div className="truncate text-muted-foreground text-xs">
-                      {fileLabel} · {formatBytes(img.size)}
+                      {fileLabel}
+                      {img.date ? ` · ${formatDate(img.date, "iso")}` : ""}
+                      {Number(img.size) > 0 ? ` · ${formatBytes(img.size)}` : ""}
                     </div>
                   </CardPanel>
                   <CardFooter className="justify-end gap-1.5 border-t px-3 py-2">
@@ -573,7 +576,14 @@ function AdminGalleryPage() {
                 : ""}
             </DialogTitle>
             <DialogDescription id="preview-size">
-              {previewItem ? formatBytes(previewItem.size) : ""}
+              {previewItem
+                ? [
+                    previewItem.date ? `上传于 ${formatDate(previewItem.date, "iso")}` : "",
+                    Number(previewItem.size) > 0 ? formatBytes(previewItem.size) : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")
+                : ""}
             </DialogDescription>
           </DialogHeader>
           <DialogPanel>

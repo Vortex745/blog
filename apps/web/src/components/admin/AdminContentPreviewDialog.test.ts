@@ -189,7 +189,17 @@ describe("buildPublicArticleHref & buildPublicProjectHref", () => {
       ]),
   });
 
-  test("keeps local links relative and falls back to title then index", async () => {
+  test("prefers structured numeric publicId and falls back to local-* token for legacy items", async () => {
+    const { fetch: renderPublicIds } = createServerEntry({
+      fetch: () =>
+        Response.json([
+          buildPublicArticleHref({ publicId: "2026122301", id: "post-a", title: "标题" }, 0),
+          buildPublicProjectHref({ publicId: "2026122302", id: "proj-b", title: "项目" }, 0),
+        ]),
+    });
+    const publicRes = await renderPublicIds(new Request("http://127.0.0.1:4321/admin"));
+    assert.deepEqual(await publicRes.json(), ["/articles/2026122301", "/projects/2026122302"]);
+
     const response = await renderLinks(new Request("http://127.0.0.1:4321/admin"));
     assert.deepEqual(await response.json(), [
       "/articles/local-post%201%2Fa",

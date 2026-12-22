@@ -16,7 +16,6 @@ import { GET as projectsGet, PUT as projectsPut } from "../routes/api/projects";
 import { GET as aboutGet, PUT as aboutPut } from "../routes/api/about";
 import { GET as galleryGet, PUT as galleryPut } from "../routes/api/gallery";
 import { POST as uploadContentPost } from "../routes/api/upload/content";
-import { GET as rssGet } from "../routes/rss[.]xml";
 import { GET as sitemapGet } from "../routes/sitemap-0[.]xml";
 
 await ensureAdminUser();
@@ -307,24 +306,45 @@ test("gallery round-trip and image upload validation", async () => {
   assert.equal(spoofedPng.status, 400);
 });
 
-test("RSS and sitemap do not double-encode non-ASCII slugs", async () => {
+test("sitemap uses structured multi-digit numeric publicIds for articles and projects", async () => {
   await articlesPut(
     context(
       new Request("https://example.com/api/articles", {
         method: "PUT",
-        body: JSON.stringify([{ id: "中文标识", title: "中文文章", content: "正文" }]),
+        body: JSON.stringify([
+          {
+            id: "中文标识",
+            title: "中文文章",
+            content: "正文",
+            date: "2026-12-23T00:00:00.000Z",
+          },
+        ]),
         headers: AUTH,
       }),
     ),
   );
-  const encoded = encodeURIComponent("中文标识");
-  const rss = await (await rssGet()).text();
+  await projectsPut(
+    context(
+      new Request("https://example.com/api/projects", {
+        method: "PUT",
+        body: JSON.stringify([
+          {
+            id: "中文项目",
+            title: "中文项目",
+            description: "项目说明",
+            date: "2026-12-23T00:00:00.000Z",
+          },
+        ]),
+        headers: AUTH,
+      }),
+    ),
+  );
   const sitemap = await (await sitemapGet()).text();
 
-  assert.equal(rss.includes(`/articles/local-${encoded}`), true);
-  assert.equal(rss.includes("%25"), false);
-  assert.equal(sitemap.includes(`/articles/local-${encoded}`), true);
+  assert.match(sitemap, /\/articles\/20261223\d{2,}/);
+  assert.match(sitemap, /\/projects\/20261223\d{2,}/);
   assert.equal(sitemap.includes("%25"), false);
+  assert.equal(sitemap.includes("/articles/local-"), false);
 });
 
 test("content PUT routes return 400 on malformed JSON instead of 500", async () => {

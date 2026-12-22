@@ -9,6 +9,7 @@
     ".": "./src/index.ts",
     "./domain-types": "./src/domain-types.ts",
     "./markdown": "./src/markdown.ts",
+    "./markdown-text": "./src/markdown-text.ts",
     "./placeholder-images": "./src/placeholder-images.ts"
   },
   "dependencies": {
@@ -17,6 +18,9 @@
     "better-auth": "^1.7.27",
     "better-sqlite3": "12.10.0",
     "drizzle-orm": "^0.45.4",
+    "highlight.js": "^11.13.0",
+    "katex": "^0.19.1",
+    "markdown-it": "^15.2.0",
     "zod": "^4.6.7"
   }
 }

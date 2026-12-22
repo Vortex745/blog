@@ -30,6 +30,7 @@ export interface AnimatedBadgeProps extends Omit<HTMLMotionProps<"span">, "child
   icon?: ReactNode;
   showIcon?: boolean;
   contentKey?: string | number;
+  trailing?: ReactNode;
 }
 
 const STATUS_CLASS: Record<AnimatedBadgeStatus, string> = {
@@ -89,6 +90,7 @@ export function AnimatedBadge({
   icon,
   showIcon = true,
   contentKey,
+  trailing,
   className,
   ...props
 }: AnimatedBadgeProps) {
@@ -139,7 +141,7 @@ export function AnimatedBadge({
       )}
 
       {children !== undefined && children !== null && (
-        <span className="relative inline-flex items-center overflow-hidden">
+        <span className="relative inline-flex min-w-0 items-center overflow-hidden">
           <AnimatePresence initial={false} mode="popLayout">
             <motion.span
               key={resolvedKey}
@@ -147,13 +149,15 @@ export function AnimatedBadge({
               initial={reduce ? { opacity: 0 } : "initial"}
               animate={reduce ? REST : "animate"}
               exit={reduce ? REST_EXIT : "exit"}
-              className="inline-block leading-none"
+              className="block max-w-full truncate leading-tight"
             >
               {children}
             </motion.span>
           </AnimatePresence>
         </span>
       )}
+
+      {trailing}
     </motion.span>
   );
 }
