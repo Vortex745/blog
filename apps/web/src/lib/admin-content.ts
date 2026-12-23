@@ -1,3 +1,4 @@
+import { buildPublicItemHref } from "@blog/core/domain-types";
 import { createIsomorphicFn } from "@tanstack/react-start";
 import { getRequestHost } from "@tanstack/react-start/server";
 
@@ -8,6 +9,7 @@ const getCurrentHostname = createIsomorphicFn()
 
 export type AdminArticle = {
   id?: string;
+  publicId?: string;
   title?: string;
   content?: string;
   description?: string;
@@ -19,6 +21,7 @@ export type AdminArticle = {
 
 export type AdminProject = {
   id?: string;
+  publicId?: string;
   title?: string;
   category?: string;
   tech?: string;
@@ -62,23 +65,22 @@ export function formatDate(value: unknown, style: "short" | "long" | "iso" = "sh
 
 function buildPublicDetailHref(
   collection: "articles" | "projects",
-  item: { id?: string; title?: string },
+  item: { publicId?: string; id?: string; title?: string },
   index: number,
 ): string {
-  const token = String(item.id ?? "").trim() || String(item.title ?? "").trim() || String(index);
   const origin = getCurrentHostname() === "admin.zijin.online" ? PUBLIC_BLOG_ORIGIN : "";
-  return `${origin}/${collection}/local-${encodeURIComponent(token)}`;
+  return `${origin}${buildPublicItemHref(collection, item, index)}`;
 }
 
 export function buildPublicArticleHref(
-  article: Pick<AdminArticle, "id" | "title">,
+  article: Pick<AdminArticle, "publicId" | "id" | "title">,
   index: number,
 ): string {
   return buildPublicDetailHref("articles", article, index);
 }
 
 export function buildPublicProjectHref(
-  project: Pick<AdminProject, "id" | "title">,
+  project: Pick<AdminProject, "publicId" | "id" | "title">,
   index: number,
 ): string {
   return buildPublicDetailHref("projects", project, index);

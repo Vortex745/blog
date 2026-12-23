@@ -1,6 +1,8 @@
 .git
 .gitea
-ci
+.github
+ci/*
+!ci/smoke-test-image.sh
 Caddyfile
 docker-compose*.yml
 node_modules

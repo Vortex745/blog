@@ -10,6 +10,7 @@ import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
 export const adminArticles = sqliteTable("admin_articles", {
   id: text("id").primaryKey(),
+  public_id: text("public_id").notNull().default(""),
   title: text("title").notNull().default(""),
   content: text("content").notNull().default(""),
   description: text("description").notNull().default(""),
@@ -21,6 +22,7 @@ export const adminArticles = sqliteTable("admin_articles", {
 
 export const adminProjects = sqliteTable("admin_projects", {
   id: text("id").primaryKey(),
+  public_id: text("public_id").notNull().default(""),
   title: text("title").notNull().default(""),
   category: text("category").notNull().default(""),
   tech: text("tech").notNull().default(""),
@@ -31,6 +33,11 @@ export const adminProjects = sqliteTable("admin_projects", {
   tags: text("tags").notNull().default("[]"),
   date: text("date").notNull(),
   updated_at: text("updated_at"),
+});
+
+export const contentCounters = sqliteTable("content_counters", {
+  name: text("name").primaryKey(),
+  value: integer("value").notNull(),
 });
 
 export const adminAbout = sqliteTable("admin_about", {

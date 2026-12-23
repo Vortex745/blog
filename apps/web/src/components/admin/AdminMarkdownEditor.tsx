@@ -160,6 +160,140 @@ function linePrefixBreak(text: string, start: number): string {
   return start === 0 || text[start - 1] === "\n" ? "" : "\n";
 }
 
+function tryTogglePairedInline(
+  text: string,
+  start: number,
+  end: number,
+  marker: "**" | "*",
+): TextEditResult | null {
+  const len = marker.length;
+  const isExactItalic = (index: number) =>
+    marker === "*"
+      ? text[index] === "*" && text[index - 1] !== "*" && text[index + 1] !== "*"
+      : true;
+
+  if (
+    start >= len &&
+    end + len <= text.length &&
+    text.slice(start - len, start) === marker &&
+    text.slice(end, end + len) === marker &&
+    (marker === "**" || (isExactItalic(start - 1) && isExactItalic(end)))
+  ) {
+    return {
+      value: text.slice(0, start - len) + text.slice(start, end) + text.slice(end + len),
+      selectionStart: start - len,
+      selectionEnd: end - len,
+    };
+  }
+
+  const selected = text.slice(start, end);
+  if (
+    selected.length >= len * 2 &&
+    selected.startsWith(marker) &&
+    selected.endsWith(marker) &&
+    (marker === "**" || (!selected.startsWith("**") && !selected.endsWith("**")))
+  ) {
+    const inner = selected.slice(len, -len);
+    return {
+      value: text.slice(0, start) + inner + text.slice(end),
+      selectionStart: start,
+      selectionEnd: start + inner.length,
+    };
+  }
+
+  return null;
+}
+
+function tryToggleCodeFence(text: string, start: number, end: number): TextEditResult | null {
+  const selected = text.slice(start, end);
+  const wrapped = /^```[^\n]*\n([\s\S]*?)\n```$/.exec(selected);
+  if (wrapped) {
+    const inner = wrapped[1];
+    return {
+      value: text.slice(0, start) + inner + text.slice(end),
+      selectionStart: start,
+      selectionEnd: start + inner.length,
+    };
+  }
+
+  const before = text.slice(0, start);
+  const after = text.slice(end);
+  const openMatch = /(^|\n)```[^\n]*\n$/.exec(before);
+  const closeMatch = /^\n```(?:\n|$)/.exec(after);
+  if (openMatch && closeMatch) {
+    const openLen = openMatch[0].length - openMatch[1].length;
+    const nextStart = start - openLen;
+    return {
+      value:
+        text.slice(0, nextStart) +
+        selected +
+        after.slice(closeMatch[0].endsWith("\n") ? closeMatch[0].length - 1 : closeMatch[0].length),
+      selectionStart: nextStart,
+      selectionEnd: nextStart + selected.length,
+    };
+  }
+  return null;
+}
+
+function tryToggleLinePrefix(
+  text: string,
+  start: number,
+  end: number,
+  pattern: RegExp,
+): TextEditResult | null {
+  const lineStart = start === 0 ? 0 : text.lastIndexOf("\n", start - 1) + 1;
+  const lineEndIndex = text.indexOf("\n", end);
+  const blockEnd = lineEndIndex === -1 ? text.length : lineEndIndex;
+  const lines = text.slice(lineStart, blockEnd).split("\n");
+  if (!lines.every((line) => pattern.test(line))) return null;
+
+  let firstRemoved = 0;
+  let totalRemoved = 0;
+  const stripped = lines.map((line, index) => {
+    const match = pattern.exec(line);
+    const removeLen = match ? match[0].length : 0;
+    if (index === 0) firstRemoved = removeLen;
+    totalRemoved += removeLen;
+    return line.slice(removeLen);
+  });
+
+  const nextStart = Math.max(lineStart, start - firstRemoved);
+  return {
+    value: text.slice(0, lineStart) + stripped.join("\n") + text.slice(blockEnd),
+    selectionStart: nextStart,
+    selectionEnd: Math.max(nextStart, end - totalRemoved),
+  };
+}
+
+function tryToggleLink(text: string, start: number, end: number): TextEditResult | null {
+  const selected = text.slice(start, end);
+  const whole = /^\[([^\]]+)]\(([^)]*)\)$/.exec(selected);
+  if (whole) {
+    return {
+      value: text.slice(0, start) + whole[1] + text.slice(end),
+      selectionStart: start,
+      selectionEnd: start + whole[1].length,
+    };
+  }
+  const lineStart = start === 0 ? 0 : text.lastIndexOf("\n", start - 1) + 1;
+  const lineEndIndex = text.indexOf("\n", end);
+  const lineEnd = lineEndIndex === -1 ? text.length : lineEndIndex;
+  const line = text.slice(lineStart, lineEnd);
+  const linkRe = /\[([^\]]+)]\(([^)]*)\)/g;
+  for (let match = linkRe.exec(line); match; match = linkRe.exec(line)) {
+    const absStart = lineStart + match.index;
+    const absEnd = absStart + match[0].length;
+    if (start >= absStart && end <= absEnd) {
+      return {
+        value: text.slice(0, absStart) + match[1] + text.slice(absEnd),
+        selectionStart: absStart,
+        selectionEnd: absStart + match[1].length,
+      };
+    }
+  }
+  return null;
+}
+
 export function computeMarkdownToolbarEdit(
   text: string,
   start: number,
@@ -184,6 +318,8 @@ export function computeMarkdownToolbarEdit(
   }
 
   if (action === "link") {
+    const toggled = tryToggleLink(text, safeStart, safeEnd);
+    if (toggled) return toggled;
     if (variant === "inline-placeholders") {
       const label = selected || "链接文字";
       const urlStart = safeStart + label.length + 3;
@@ -199,6 +335,26 @@ export function computeMarkdownToolbarEdit(
       return { value: nextValue, selectionStart: urlStart, selectionEnd: urlStart + 3 };
     }
     return { value: nextValue, selectionStart: safeStart + 1, selectionEnd: safeStart + 1 };
+  }
+
+  if (action === "bold" || action === "italic") {
+    const toggled = tryTogglePairedInline(text, safeStart, safeEnd, action === "bold" ? "**" : "*");
+    if (toggled) return toggled;
+  } else if (action === "code") {
+    const toggled = tryToggleCodeFence(text, safeStart, safeEnd);
+    if (toggled) return toggled;
+  } else if (action === "heading") {
+    const toggled = tryToggleLinePrefix(text, safeStart, safeEnd, /^#{1,6}\s+/);
+    if (toggled) return toggled;
+  } else if (action === "quote") {
+    const toggled = tryToggleLinePrefix(text, safeStart, safeEnd, /^>\s?/);
+    if (toggled) return toggled;
+  } else if (action === "ul") {
+    const toggled = tryToggleLinePrefix(text, safeStart, safeEnd, /^[-*+]\s+/);
+    if (toggled) return toggled;
+  } else if (action === "ol") {
+    const toggled = tryToggleLinePrefix(text, safeStart, safeEnd, /^\d+\.\s+/);
+    if (toggled) return toggled;
   }
 
   const spec =
@@ -501,8 +657,10 @@ export function AdminMarkdownToolbar({
                     aria-pressed={active}
                     className={option.className}
                     onClick={() => {
-                      if (option.value === "preview") setTablePickerOpen(false);
-                      onModeChange(option.value);
+                      const nextMode: MarkdownEditorMode =
+                        active && option.value !== "edit" ? "edit" : option.value;
+                      if (nextMode === "preview") setTablePickerOpen(false);
+                      onModeChange(nextMode);
                     }}
                     render={
                       <Button type="button" variant={active ? "secondary" : "ghost"} size="xs" />

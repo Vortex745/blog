@@ -7,9 +7,11 @@ import {
   type BlogDatabase,
   type DrizzleBlogDatabase,
 } from "./db/sqlite";
+import { allocatePublicId, ensureCounterAtLeast } from "./db/ensure-schema";
 import { profile } from "./data/profile";
 import type { DomainArticle, DomainProject, DomainAbout, DomainGallery } from "./domain-types";
 import {
+  buildPublicItemHref,
   normalizeDomainArticle,
   normalizeDomainProject,
   normalizeDomainAbout,
@@ -32,6 +34,7 @@ export type DrizzleContentDatabase = DrizzleBlogDatabase;
 
 type ArticleRow = {
   id: string;
+  public_id: string;
   title: string;
   content: string;
   description: string;
@@ -43,6 +46,7 @@ type ArticleRow = {
 
 type ProjectRow = {
   id: string;
+  public_id: string;
   title: string;
   category: string;
   tech: string;
@@ -118,16 +122,18 @@ function getStatements(db: BlogDatabase): PreparedStatements {
       (SELECT count(*) FROM admin_gallery) AS total`),
     selectArticles: db.prepare("SELECT * FROM admin_articles ORDER BY date DESC, id DESC"),
     upsertArticle: db.prepare(`INSERT INTO admin_articles
-      (id, title, content, description, cover_image, tags, date, updated_at)
-      VALUES (@id, @title, @content, @description, @cover_image, @tags, @date, @updated_at)
+      (id, public_id, title, content, description, cover_image, tags, date, updated_at)
+      VALUES (@id, @public_id, @title, @content, @description, @cover_image, @tags, @date, @updated_at)
       ON CONFLICT(id) DO UPDATE SET
+        public_id=CASE WHEN admin_articles.public_id != '' THEN admin_articles.public_id ELSE excluded.public_id END,
         title=excluded.title, content=excluded.content, description=excluded.description,
         cover_image=excluded.cover_image, tags=excluded.tags, date=excluded.date, updated_at=excluded.updated_at`),
     selectProjects: db.prepare("SELECT * FROM admin_projects ORDER BY date DESC, id DESC"),
     upsertProject: db.prepare(`INSERT INTO admin_projects
-      (id, title, category, tech, url, github_url, description, image_data, tags, date, updated_at)
-      VALUES (@id, @title, @category, @tech, @url, @github_url, @description, @image_data, @tags, @date, @updated_at)
+      (id, public_id, title, category, tech, url, github_url, description, image_data, tags, date, updated_at)
+      VALUES (@id, @public_id, @title, @category, @tech, @url, @github_url, @description, @image_data, @tags, @date, @updated_at)
       ON CONFLICT(id) DO UPDATE SET
+        public_id=CASE WHEN admin_projects.public_id != '' THEN admin_projects.public_id ELSE excluded.public_id END,
         title=excluded.title, category=excluded.category, tech=excluded.tech, url=excluded.url,
         github_url=excluded.github_url, description=excluded.description, image_data=excluded.image_data,
         tags=excluded.tags, date=excluded.date, updated_at=excluded.updated_at`),
@@ -217,6 +223,7 @@ function rowToArticle(row: ArticleRow, index: number): DomainArticle | null {
   return normalizeDomainArticle(
     {
       id: row.id,
+      publicId: row.public_id,
       title: row.title,
       content: row.content,
       description: row.description,
@@ -233,6 +240,7 @@ function rowToProject(row: ProjectRow, index: number): DomainProject | null {
   return normalizeDomainProject(
     {
       id: row.id,
+      publicId: row.public_id,
       title: row.title,
       category: row.category,
       tech: row.tech,
@@ -325,23 +333,71 @@ export async function readContentArticles(options?: ContentStoreOptions): Promis
   return snap.articles.slice();
 }
 
+function assignCollectionPublicIds<
+  T extends { id: string; publicId: string; date: Date; href: string },
+>(db: BlogDatabase, kind: "article" | "project", items: readonly T[]): T[] {
+  const tableName = kind === "article" ? "admin_articles" : "admin_projects";
+  const collection = kind === "article" ? "articles" : "projects";
+  const existingRows = db.prepare(`SELECT id, public_id FROM ${tableName}`).all() as Array<{
+    id: string;
+    public_id: string;
+  }>;
+  const existingById = new Map(existingRows.map((row) => [row.id, row.public_id]));
+  const claimed = new Set(existingRows.map((row) => row.public_id).filter(Boolean));
+
+  return items.map((item, index) => {
+    const existing = existingById.get(item.id);
+    if (existing) {
+      return {
+        ...item,
+        publicId: existing,
+        href: buildPublicItemHref(collection, { publicId: existing, id: item.id }, index),
+      };
+    }
+    if (item.publicId && !claimed.has(item.publicId)) {
+      claimed.add(item.publicId);
+      ensureCounterAtLeast(db, kind, item.publicId);
+      return {
+        ...item,
+        href: buildPublicItemHref(collection, { publicId: item.publicId, id: item.id }, index),
+      };
+    }
+    let nextId = allocatePublicId(db, kind, item.date);
+    while (claimed.has(nextId)) {
+      nextId = allocatePublicId(db, kind, item.date);
+    }
+    claimed.add(nextId);
+    return {
+      ...item,
+      publicId: nextId,
+      href: buildPublicItemHref(collection, { publicId: nextId, id: item.id }, index),
+    };
+  });
+}
+
 export async function writeContentArticles(
   articles: unknown,
   options?: ContentStoreOptions,
 ): Promise<DomainArticle[]> {
   const normalized = normalizeArticles(articles);
   const db = resolveDb(options);
-  replaceCollection(db, "admin_articles", normalized, getStatements(db).upsertArticle, (item) => ({
-    id: item.id,
-    title: item.title,
-    content: item.content,
-    description: item.description,
-    cover_image: item.coverImage,
-    tags: JSON.stringify(item.tags),
-    date: item.date.toISOString(),
-    updated_at: item.updatedAt ? item.updatedAt.toISOString() : null,
-  }));
-  return normalized;
+  let assigned: DomainArticle[] = normalized;
+  const runTxn = db.transaction(() => {
+    assigned = assignCollectionPublicIds(db, "article", normalized);
+    replaceCollection(db, "admin_articles", assigned, getStatements(db).upsertArticle, (item) => ({
+      id: item.id,
+      public_id: item.publicId,
+      title: item.title,
+      content: item.content,
+      description: item.description,
+      cover_image: item.coverImage,
+      tags: JSON.stringify(item.tags),
+      date: item.date.toISOString(),
+      updated_at: item.updatedAt ? item.updatedAt.toISOString() : null,
+    }));
+  });
+  runTxn();
+  return assigned;
 }
 
 export async function readContentProjects(options?: ContentStoreOptions): Promise<DomainProject[]> {
@@ -362,20 +418,26 @@ export async function writeContentProjects(
 ): Promise<DomainProject[]> {
   const normalized = normalizeProjects(projects);
   const db = resolveDb(options);
-  replaceCollection(db, "admin_projects", normalized, getStatements(db).upsertProject, (item) => ({
-    id: item.id,
-    title: item.title,
-    category: item.category,
-    tech: item.tech,
-    url: item.url,
-    github_url: item.githubUrl,
-    description: item.description,
-    image_data: item.imageData,
-    tags: JSON.stringify(item.tags),
-    date: item.date.toISOString(),
-    updated_at: item.updatedAt ? item.updatedAt.toISOString() : null,
-  }));
-  return normalized;
+  let assigned: DomainProject[] = normalized;
+  const runTxn = db.transaction(() => {
+    assigned = assignCollectionPublicIds(db, "project", normalized);
+    replaceCollection(db, "admin_projects", assigned, getStatements(db).upsertProject, (item) => ({
+      id: item.id,
+      public_id: item.publicId,
+      title: item.title,
+      category: item.category,
+      tech: item.tech,
+      url: item.url,
+      github_url: item.githubUrl,
+      description: item.description,
+      image_data: item.imageData,
+      tags: JSON.stringify(item.tags),
+      date: item.date.toISOString(),
+      updated_at: item.updatedAt ? item.updatedAt.toISOString() : null,
+    }));
+  });
+  runTxn();
+  return assigned;
 }
 
 export async function readContentAbout(options?: ContentStoreOptions): Promise<DomainAbout> {

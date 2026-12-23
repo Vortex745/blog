@@ -89,6 +89,7 @@ const getAdminProjects = createServerFn({ method: "GET" }).handler(async () => {
   return {
     projects: projects.map((p) => ({
       id: p.id,
+      publicId: p.publicId,
       title: p.title,
       category: p.category,
       tech: p.tech,
@@ -394,6 +395,7 @@ function AdminProjectsPage() {
 
     const cleanProject = (existing?: AdminProject): AdminProject => ({
       id: existing?.id || Date.now().toString(36),
+      publicId: existing?.publicId,
       title: trimmedTitle,
       category: trimmedCategory,
       tech,

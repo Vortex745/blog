@@ -266,15 +266,15 @@ export const getArchivePayload = createServerFn({ method: "GET" }).handler(async
     readContentProjects().catch(() => []),
   ]);
 
-  const articleItems = sqliteArticles.map((article, index) => ({
+  const articleItems = sqliteArticles.map((article) => ({
     title: article.title || "未命名文章",
     date: article.date,
-    href: `/articles/local-${encodeURIComponent(article.id || article.title || String(index))}`,
+    href: article.href,
   }));
-  const projectItems = sqliteProjects.map((project, index) => ({
+  const projectItems = sqliteProjects.map((project) => ({
     title: project.title || "未命名项目",
     date: project.date,
-    href: `/projects/local-${encodeURIComponent(project.id || project.title || String(index))}`,
+    href: project.href,
   }));
 
   function groupPlainItemsByYear<T extends { date: Date }>(items: T[]) {
@@ -370,10 +370,13 @@ function localSlugToken(value: string): { decoded: string; encoded: string } {
   }
 }
 
-function findItemBySlug<T extends { id: string; title: string }>(
+function findItemBySlug<T extends { id: string; publicId: string; title: string }>(
   items: T[],
   slug: string,
 ): { item: T; index: number } | null {
+  const byPublicId = items.findIndex((item) => item.publicId && item.publicId === slug);
+  if (byPublicId >= 0) return { item: items[byPublicId], index: byPublicId };
+
   const direct = items.findIndex((item) => String(item.id) === slug);
   if (direct >= 0) return { item: items[direct], index: direct };
 

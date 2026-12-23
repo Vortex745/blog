@@ -1,6 +1,6 @@
 {
   "name": "@blog/core",
-  "version": "0.3.4",
+  "version": "0.4.1",
   "description": "框架无关领域层：内容存储、域类型、限流、鉴权、pi runtime 等服务端模块",
   "type": "module",
   "main": "./src/index.ts",
@@ -9,6 +9,7 @@
     ".": "./src/index.ts",
     "./domain-types": "./src/domain-types.ts",
     "./markdown": "./src/markdown.ts",
+    "./markdown-text": "./src/markdown-text.ts",
     "./placeholder-images": "./src/placeholder-images.ts"
   },
   "dependencies": {
@@ -17,6 +18,9 @@
     "better-auth": "^1.7.27",
     "better-sqlite3": "12.10.0",
     "drizzle-orm": "^0.45.4",
+    "highlight.js": "^11.13.0",
+    "katex": "^0.19.1",
+    "markdown-it": "^15.2.0",
     "zod": "^4.6.7"
   }
 }

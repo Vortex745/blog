@@ -1,6 +1,6 @@
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { buildProjectLinks } from "@blog/core/domain-types";
-import { stripMarkdown } from "@blog/core/markdown";
+import { stripMarkdown } from "@blog/core/markdown-text";
 import {
   CalendarIcon,
   ChevronRightIcon,

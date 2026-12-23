@@ -1,5 +1,12 @@
 import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { AlertCircleIcon, ArrowDownIcon, MessageCircleIcon, PlusIcon, XIcon } from "../icons";
+import {
+  AlertCircleIcon,
+  ArrowDownIcon,
+  Link2Icon,
+  MessageCircleIcon,
+  PlusIcon,
+  XIcon,
+} from "../icons";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import type {
   AgentActivityCitation,
@@ -8,6 +15,7 @@ import type {
   AgentRunPhase,
 } from "../motion/agent-activity";
 import type { AgentCitationItem } from "../motion/agent-citations";
+import { AnimatedBadge } from "../motion/animated-badge";
 import {
   AgentHistoryDropdown,
   AgentMessageRow,
@@ -419,14 +427,33 @@ function updateSessionMessages(
   };
 }
 
+export type AgentPageContext = {
+  kind: "article" | "project";
+  title: string;
+  path: string;
+};
+
 export interface AgentChatProps {
   currentPath?: string;
+  pageContext?: AgentPageContext | null;
+  dockHidden?: boolean;
+  onPanelOpenChange?: (open: boolean) => void;
   onNavigate?: (href: string) => void;
 }
 
-export function AgentChat({ currentPath, onNavigate }: AgentChatProps = {}) {
+export function AgentChat({
+  currentPath,
+  pageContext = null,
+  dockHidden = false,
+  onPanelOpenChange,
+  onNavigate,
+}: AgentChatProps = {}) {
   const reduce = useReducedMotion() ?? false;
   const [panel, setPanel] = useState<ChatPanel>("closed");
+  const [dismissedContextPath, setDismissedContextPath] = useState<string | null>(null);
+  const activeContext =
+    pageContext && pageContext.path !== dismissedContextPath ? pageContext : null;
+  const effectiveCurrentPath = pageContext ? activeContext?.path : currentPath;
   const [activeRun, setActiveRun] = useState<ActiveRun | null>(null);
   const open = panel !== "closed";
   const [input, setInput] = useState("");
@@ -516,15 +543,17 @@ export function AgentChat({ currentPath, onNavigate }: AgentChatProps = {}) {
   const closePanel = useCallback(() => {
     handleHistoryOpenChange(false);
     setPanel("closed");
+    onPanelOpenChange?.(false);
     detachEscape();
     window.requestAnimationFrame(() => {
       if (!panelRef.current?.hasAttribute("data-open")) fabRef.current?.focus();
     });
-  }, [detachEscape, handleHistoryOpenChange]);
+  }, [detachEscape, handleHistoryOpenChange, onPanelOpenChange]);
 
   const openPanel = useCallback(() => {
     handleHistoryOpenChange(false);
     setPanel("open");
+    onPanelOpenChange?.(true);
     setAnimatedIds([]);
     if (!escapeHandlerRef.current) {
       const onKeyDown = (event: KeyboardEvent) => {
@@ -540,7 +569,7 @@ export function AgentChat({ currentPath, onNavigate }: AgentChatProps = {}) {
       inputRef.current?.focus();
       scrollBottom(true);
     });
-  }, [closePanel, handleHistoryOpenChange, scrollBottom]);
+  }, [closePanel, handleHistoryOpenChange, onPanelOpenChange, scrollBottom]);
 
   const rootRef = useCallback(
     (node: HTMLDivElement | null) => {
@@ -625,7 +654,7 @@ export function AgentChat({ currentPath, onNavigate }: AgentChatProps = {}) {
     setShowJumpToBottom(false);
   }
 
-  async function sendMessage(text: string) {
+  async function sendMessage(text: string, requestPath?: string) {
     const sessionId = getStoreSnapshot().activeSessionId || createSessionId();
     const userId = nextMessageId++;
     const assistantId = nextMessageId++;
@@ -741,7 +770,11 @@ export function AgentChat({ currentPath, onNavigate }: AgentChatProps = {}) {
       const response = await fetch("/api/ai/chat", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ sessionId, message: text, ...(currentPath ? { currentPath } : {}) }),
+        body: JSON.stringify({
+          sessionId,
+          message: text,
+          ...(requestPath ? { currentPath: requestPath } : {}),
+        }),
         signal: controller.signal,
       });
       if (runRef.current !== run) return;
@@ -838,14 +871,18 @@ export function AgentChat({ currentPath, onNavigate }: AgentChatProps = {}) {
     const text = input.trim();
     if (!text) return;
     setInput("");
-    void sendMessage(text);
+    void sendMessage(text, effectiveCurrentPath);
   }
 
   return (
     <div
       ref={rootRef}
       id="agent-chat-root"
-      className="fixed right-3.5 bottom-[4.75rem] z-40 lg:right-6 min-[1440px]:bottom-6"
+      className={
+        dockHidden
+          ? "fixed right-3.5 bottom-4 z-40 lg:right-6 lg:bottom-6"
+          : "fixed right-3.5 bottom-[4.75rem] z-40 lg:right-6 min-[1440px]:bottom-6"
+      }
     >
       <motion.div
         ref={panelRef}
@@ -875,11 +912,52 @@ export function AgentChat({ currentPath, onNavigate }: AgentChatProps = {}) {
             : "invisible pointer-events-none absolute right-0 bottom-0 flex h-[min(30rem,calc(100svh-6.5rem))] w-[min(calc(100vw-2rem),23rem)] origin-bottom-right flex-col overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-[0_8px_24px_-8px_rgb(0_0_0/0.16)] min-[1440px]:h-[min(30rem,calc(100svh-5rem))]"
         }
       >
-        {/* Minimal header with history dropdown */}
-        <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-border/70 px-3.5">
-          <h2 className="truncate font-heading text-sm font-medium tracking-tight text-foreground">
+        {/* Minimal header with optional page context chip and history dropdown */}
+        <div className="flex h-11 shrink-0 items-center gap-2 border-b border-border/70 px-3.5">
+          <h2 className="shrink-0 font-heading text-sm font-medium tracking-tight text-foreground">
             AI 助手
           </h2>
+
+          <div className="flex min-w-0 flex-1 items-center justify-start">
+            <AnimatePresence initial={false}>
+              {activeContext && (
+                <motion.div
+                  key="agent-context-bar"
+                  id="agent-chat-context"
+                  initial={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.96 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.96 }}
+                  transition={{ duration: 0.16, ease: EASE_OUT }}
+                  className="flex min-w-0 max-w-full items-center"
+                >
+                  <AnimatedBadge
+                    status="info"
+                    size="sm"
+                    contentKey={activeContext.path}
+                    icon={<Link2Icon className="size-3" />}
+                    title={activeContext.title}
+                    className="min-w-0 max-w-full shrink justify-start gap-1 pr-0.5 pl-2"
+                    trailing={
+                      <Button
+                        id="agent-chat-context-dismiss"
+                        type="button"
+                        variant="ghost"
+                        size="icon-xs"
+                        aria-label="取消关联当前页面"
+                        title="取消关联当前页面"
+                        onClick={() => setDismissedContextPath(activeContext.path)}
+                        className="size-5 shrink-0 rounded-full p-0 text-info-foreground/75 before:rounded-full hover:bg-info/20 hover:text-info-foreground sm:size-4.5 [&_svg:not([class*='size-'])]:size-3 sm:[&_svg:not([class*='size-'])]:size-3"
+                      >
+                        <XIcon className="size-3" />
+                      </Button>
+                    }
+                  >
+                    {activeContext.title}
+                  </AnimatedBadge>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
 
           <div className="flex shrink-0 items-center gap-0.5">
             <AgentHistoryDropdown

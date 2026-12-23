@@ -44,6 +44,7 @@ const tagsField = z.union([z.string(), z.array(z.string())]).optional();
 /** 领域条目输入：字段按 domain-types 定型，全部可选（缺失字段由 normalize 归一化）。 */
 const articleItemSchema = z.looseObject({
   id: z.string().optional(),
+  publicId: z.string().optional(),
   title: z.string().optional(),
   content: z.string().optional(),
   description: z.string().optional(),
@@ -55,6 +56,7 @@ const articleItemSchema = z.looseObject({
 
 const projectItemSchema = z.looseObject({
   id: z.string().optional(),
+  publicId: z.string().optional(),
   title: z.string().optional(),
   category: z.string().optional(),
   tech: z.string().optional(),

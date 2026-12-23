@@ -1,7 +1,8 @@
-import { stripMarkdown } from "./markdown";
+import { stripMarkdown } from "./markdown-text";
 
 export type DomainArticle = {
   id: string;
+  publicId: string;
   title: string;
   content: string;
   description: string;
@@ -26,6 +27,7 @@ export type ProjectLinkItem = ResolvedProjectLink & {
 
 export type DomainProject = {
   id: string;
+  publicId: string;
   title: string;
   category: string;
   tech: string;
@@ -124,12 +126,29 @@ export function articleSummary(description: string, content: string): string {
   return source.length > 140 ? `${source.slice(0, 140)}...` : source;
 }
 
+export function normalizePublicId(value: unknown): string {
+  const raw = String(value ?? "").trim();
+  return /^\d{10,}$/.test(raw) ? raw : "";
+}
+
+export function buildPublicItemHref(
+  collection: "articles" | "projects",
+  item: { publicId?: string | null; id?: string | null; title?: string | null },
+  index = 0,
+): string {
+  const publicId = normalizePublicId(item.publicId);
+  if (publicId) return `/${collection}/${publicId}`;
+  const token = String(item.id ?? "").trim() || String(item.title ?? "").trim() || String(index);
+  return `/${collection}/local-${encodeURIComponent(token)}`;
+}
+
 export function normalizeDomainArticle(article: any, index: number): DomainArticle | null {
   const title = String(article.title || "").trim();
   const content = String(article.content || "").trim();
   if (!title && !content) return null;
 
   const id = String(article.id || title || index).trim() || String(index);
+  const publicId = normalizePublicId(article.publicId ?? article.public_id);
   const description = String(article.description || "").trim();
 
   const parsedDate = article.date ? new Date(String(article.date)) : new Date();
@@ -141,6 +160,7 @@ export function normalizeDomainArticle(article: any, index: number): DomainArtic
 
   return {
     id,
+    publicId,
     title: title || "未命名文章",
     content,
     description,
@@ -149,7 +169,7 @@ export function normalizeDomainArticle(article: any, index: number): DomainArtic
     tags: splitTags(article.tags),
     date,
     updatedAt,
-    href: `/articles/local-${encodeURIComponent(id)}`,
+    href: buildPublicItemHref("articles", { publicId, id, title }, index),
   };
 }
 
@@ -205,6 +225,7 @@ export function normalizeDomainProject(project: any, index: number): DomainProje
   const tags = unique([category, ...splitTags(rawTech), ...splitTags(rawTags)]);
 
   const id = String(project.id || title || index).trim() || String(index);
+  const publicId = normalizePublicId(project.publicId ?? project.public_id);
   const image = imageUrl(project.imageData || project.image_data || project.coverImage);
   const url = String(project.url ?? project.demoUrl ?? "").trim();
   const githubUrl = String(project.githubUrl ?? project.github_url ?? "").trim();
@@ -218,6 +239,7 @@ export function normalizeDomainProject(project: any, index: number): DomainProje
 
   return {
     id,
+    publicId,
     title: title || "未命名项目",
     category,
     tech: tags.filter((tag) => tag !== category).join(","),
@@ -228,7 +250,7 @@ export function normalizeDomainProject(project: any, index: number): DomainProje
     tags,
     date,
     updatedAt,
-    href: `/projects/local-${encodeURIComponent(id)}`,
+    href: buildPublicItemHref("projects", { publicId, id, title }, index),
     githubUrl,
     demoUrl: url,
   };

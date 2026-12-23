@@ -55,6 +55,7 @@ const getAdminArticles = createServerFn({ method: "GET" }).handler(async () => {
   return {
     articles: articles.map((a) => ({
       id: a.id,
+      publicId: a.publicId,
       title: a.title,
       content: a.content,
       description: a.description,
@@ -252,6 +253,7 @@ function AdminArticlesPage() {
         ...existing,
         ...article,
         id: existing.id,
+        publicId: existing.publicId,
         date: existing.date || now,
         updatedAt: now,
       };

@@ -2,13 +2,7 @@
 
 import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
-import {
-  AnimatePresence,
-  type HTMLMotionProps,
-  LayoutGroup,
-  motion,
-  useReducedMotion,
-} from "motion/react";
+import { type HTMLMotionProps, LayoutGroup, motion, useReducedMotion } from "motion/react";
 import {
   type ComponentProps,
   type CSSProperties,
@@ -19,10 +13,9 @@ import {
   useContext,
   useId,
   useMemo,
-  useRef,
   useState,
 } from "react";
-import { useHoverCapable, useMediaQuery } from "../hooks/use-media-query";
+import { useMediaQuery } from "../hooks/use-media-query";
 import { PanelLeftIcon } from "../icons";
 import { cn } from "../lib/utils";
 import { Button } from "../ui/button";
@@ -54,17 +47,8 @@ interface AnimatedSidebarContextValue {
   toggleSidebar: () => void;
 }
 
-interface AnimatedSidebarMenuContextValue {
-  hoveredId: string | null;
-  setHoverTarget: (id: string | null, fromPointer: boolean) => void;
-  hoverLayoutId: string;
-  canHover: boolean;
-  reduce: boolean;
-}
-
 const AnimatedSidebarContext = createContext<AnimatedSidebarContextValue | null>(null);
 const AnimatedSidebarCollapsedContext = createContext(false);
-const AnimatedSidebarMenuContext = createContext<AnimatedSidebarMenuContextValue | null>(null);
 
 export function useAnimatedSidebar(): AnimatedSidebarContextValue {
   const ctx = useContext(AnimatedSidebarContext);
@@ -348,66 +332,21 @@ export interface AnimatedSidebarMenuProps extends HTMLMotionProps<"ul"> {
   children?: ReactNode;
 }
 
-export function AnimatedSidebarMenu({
-  className,
-  children,
-  onMouseLeave,
-  onBlur,
-  ...props
-}: AnimatedSidebarMenuProps) {
+export function AnimatedSidebarMenu({ className, children, ...props }: AnimatedSidebarMenuProps) {
   const menuId = useId();
-  const reduce = useReducedMotion() ?? false;
-  const canHover = useHoverCapable();
-  const [hoveredId, setHoveredId] = useState<string | null>(null);
-  const pointerHoverRef = useRef(false);
-
-  const setHoverTarget = useCallback((id: string | null, fromPointer: boolean) => {
-    if (fromPointer) pointerHoverRef.current = id !== null;
-    setHoveredId(id);
-  }, []);
-
-  const menuCtx = useMemo<AnimatedSidebarMenuContextValue>(
-    () => ({
-      hoveredId,
-      setHoverTarget,
-      hoverLayoutId: `animated-sidebar-hover-${menuId}`,
-      canHover,
-      reduce,
-    }),
-    [canHover, hoveredId, menuId, reduce, setHoverTarget],
-  );
 
   return (
-    <AnimatedSidebarMenuContext.Provider value={menuCtx}>
-      <LayoutGroup id={`animated-sidebar-menu-${menuId}`}>
-        <motion.ul
-          layoutRoot
-          data-sidebar="menu"
-          data-slot="sidebar-menu"
-          onMouseLeave={(event) => {
-            pointerHoverRef.current = false;
-            if (!event.currentTarget.contains(document.activeElement)) {
-              setHoveredId(null);
-            }
-            onMouseLeave?.(event);
-          }}
-          onBlur={(event) => {
-            const next = event.relatedTarget;
-            if (
-              !pointerHoverRef.current &&
-              !(next instanceof Node && event.currentTarget.contains(next))
-            ) {
-              setHoveredId(null);
-            }
-            onBlur?.(event);
-          }}
-          className={cn("relative flex w-full min-w-0 list-none flex-col gap-0.5", className)}
-          {...props}
-        >
-          {children}
-        </motion.ul>
-      </LayoutGroup>
-    </AnimatedSidebarMenuContext.Provider>
+    <LayoutGroup id={`animated-sidebar-menu-${menuId}`}>
+      <motion.ul
+        layoutRoot
+        data-sidebar="menu"
+        data-slot="sidebar-menu"
+        className={cn("relative flex w-full min-w-0 list-none flex-col gap-0.5", className)}
+        {...props}
+      >
+        {children}
+      </motion.ul>
+    </LayoutGroup>
   );
 }
 
@@ -416,51 +355,18 @@ export interface AnimatedSidebarMenuItemProps extends ComponentProps<"li"> {
 }
 
 export function AnimatedSidebarMenuItem({
-  itemId,
+  itemId: _itemId,
   className,
   children,
-  onMouseEnter,
-  onFocus,
   ...props
 }: AnimatedSidebarMenuItemProps) {
-  const generatedId = useId();
-  const id = itemId ?? generatedId;
-  const menuCtx = useContext(AnimatedSidebarMenuContext);
-  const isHovered = menuCtx?.hoveredId === id;
-
   return (
     <li
       data-sidebar="menu-item"
       data-slot="sidebar-menu-item"
-      onMouseEnter={(event) => {
-        if (menuCtx?.canHover) menuCtx.setHoverTarget(id, true);
-        onMouseEnter?.(event);
-      }}
-      onFocus={(event) => {
-        menuCtx?.setHoverTarget(id, false);
-        onFocus?.(event);
-      }}
       className={cn("relative isolate", className)}
       {...props}
     >
-      <AnimatePresence initial={false}>
-        {menuCtx && isHovered ? (
-          <motion.span
-            aria-hidden="true"
-            data-slot="sidebar-hover-pill"
-            layoutId={menuCtx.hoverLayoutId}
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={
-              menuCtx.reduce
-                ? { duration: 0.1, ease: EASE_OUT }
-                : { layout: SPRING_LAYOUT, opacity: { duration: 0.14, ease: EASE_OUT } }
-            }
-            className="pointer-events-none absolute inset-0 z-0 rounded-full bg-sidebar-accent/70"
-          />
-        ) : null}
-      </AnimatePresence>
       {children}
     </li>
   );
@@ -489,11 +395,11 @@ export function AnimatedSidebarMenuButton({
 
   const defaultProps = {
     className: cn(
-      "relative z-10 flex h-9 w-full min-w-0 cursor-pointer items-center gap-2.5 overflow-hidden rounded-full px-2.5 text-left text-sm outline-none transition-[color,transform] duration-150 active:scale-[0.98]",
+      "relative z-10 flex h-9 w-full min-w-0 cursor-pointer items-center gap-2.5 overflow-hidden rounded-lg px-2.5 text-left text-sm outline-none transition-[background-color,color,transform] duration-150 active:scale-[0.98]",
       "focus-visible:ring-2 focus-visible:ring-sidebar-ring",
       isActive
-        ? "font-medium text-sidebar-accent-foreground"
-        : "font-normal text-sidebar-foreground hover:text-sidebar-accent-foreground",
+        ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
+        : "font-normal text-sidebar-foreground hover:bg-sidebar-accent/55 hover:text-sidebar-accent-foreground",
       className,
     ),
     "aria-current": isActive ? ("page" as const) : undefined,
@@ -509,7 +415,7 @@ export function AnimatedSidebarMenuButton({
             data-slot="sidebar-active-pill"
             layoutId={context.activeLayoutId}
             transition={context.reduce ? { duration: 0 } : SPRING_LAYOUT}
-            className="pointer-events-none absolute inset-0 z-0 rounded-full bg-sidebar-accent"
+            className="pointer-events-none absolute top-2 bottom-2 left-0 z-10 w-[3px] rounded-full bg-sidebar-primary"
           />
         ) : null}
         {icon ? (

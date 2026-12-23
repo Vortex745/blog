@@ -105,6 +105,49 @@ describe("computeMarkdownToolbarEdit", () => {
     assert.equal(link.value, "[链接文字](https://)");
     assert.equal(link.value.slice(link.selectionStart, link.selectionEnd), "https://");
   });
+
+  test("toggles formatting off when clicking the same toolbar action again", () => {
+    assert.deepEqual(computeMarkdownToolbarEdit("hello **world**", 8, 13, "bold"), {
+      value: "hello world",
+      selectionStart: 6,
+      selectionEnd: 11,
+    });
+    assert.deepEqual(computeMarkdownToolbarEdit("*hello* world", 0, 7, "italic"), {
+      value: "hello world",
+      selectionStart: 0,
+      selectionEnd: 5,
+    });
+    assert.deepEqual(computeMarkdownToolbarEdit("## 标题", 5, 5, "heading"), {
+      value: "标题",
+      selectionStart: 2,
+      selectionEnd: 2,
+    });
+    assert.deepEqual(computeMarkdownToolbarEdit("- item", 2, 6, "ul"), {
+      value: "item",
+      selectionStart: 0,
+      selectionEnd: 4,
+    });
+    assert.deepEqual(computeMarkdownToolbarEdit("1. item", 0, 7, "ol"), {
+      value: "item",
+      selectionStart: 0,
+      selectionEnd: 4,
+    });
+    assert.deepEqual(computeMarkdownToolbarEdit("> quote", 3, 3, "quote"), {
+      value: "quote",
+      selectionStart: 1,
+      selectionEnd: 1,
+    });
+    assert.deepEqual(computeMarkdownToolbarEdit("[Docs](https://example.com)", 2, 2, "link"), {
+      value: "Docs",
+      selectionStart: 0,
+      selectionEnd: 4,
+    });
+    assert.deepEqual(computeMarkdownToolbarEdit("```ts\nconst a = 1;\n```", 0, 22, "code"), {
+      value: "const a = 1;",
+      selectionStart: 0,
+      selectionEnd: 12,
+    });
+  });
 });
 
 describe("convertTsvToMarkdownTable", () => {

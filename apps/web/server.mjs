@@ -49,7 +49,6 @@ function acceptsGzip(request) {
 
 function isCacheablePublicRoute(pathname) {
   if (
-    pathname === "/rss.xml" ||
     pathname === "/sitemap-0.xml" ||
     pathname === "/sitemap-index.xml" ||
     pathname === "/api/search" ||

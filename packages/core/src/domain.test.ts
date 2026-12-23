@@ -35,6 +35,8 @@ test("normalizeDomainArticle hydrates deep domain object", () => {
   assert.ok(article?.date instanceof Date, "Date should be a Date object");
   assert.equal(article?.coverImage, "/images/test.jpg");
   assert.equal(article?.href, "/articles/local-test-1", "Should compute local href correctly");
+  const withPublicId = normalizeDomainArticle({ ...rawArticle, publicId: "2026122301" }, 0);
+  assert.equal(withPublicId?.href, "/articles/2026122301");
 });
 
 test("normalizeDomainArticle computes summary from content if no description", () => {
@@ -103,6 +105,8 @@ test("normalizeDomainProject hydrates deep domain object", () => {
   );
   assert.equal(project?.coverImage, "/images/project.jpg");
   assert.equal(project?.href, "/projects/local-Test%20Project");
+  const withPublicId = normalizeDomainProject({ ...rawProject, publicId: "2026122302" }, 0);
+  assert.equal(withPublicId?.href, "/projects/2026122302");
 });
 
 test("splitTags and normalizeDomainAbout treat empty JSON array strings as empty lists", () => {
