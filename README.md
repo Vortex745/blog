@@ -264,7 +264,7 @@ docker build -t blog-ci:local -f Dockerfile .
 
 修改 `ci/Dockerfile` 后重新执行这条命令，下一次任务会使用新的任务镜像。
 
-在 Gitea 博客仓库的 **设置 → Actions → Runners** 中获取仓库级注册 token，通过文本编辑器将它保存为 CI 主机当前目录下的 `runner-token.txt`，并执行 `chmod 600 runner-token.txt`。不要将 token 提交到仓库；项目已忽略 `ci/runner-token.txt`，镜像构建上下文也排除了整个 `ci/`。
+在 Gitea 博客仓库的 **设置 → Actions → Runners** 中获取仓库级注册 token，通过文本编辑器将它保存为 CI 主机当前目录下的 `runner-token.txt`，并执行 `chmod 600 runner-token.txt`。不要将 token 提交到仓库。项目已忽略 `ci/runner-token.txt`，博客镜像构建时只从 `ci/` 目录引入 `smoke-test-image.sh`。
 
 ```bash
 # 首次启动自动注册，之后复用 runner-data 卷中的注册信息
@@ -278,7 +278,13 @@ Runner 应以 `blog-ci` 标签上线，工作流使用相同的 `runs-on` 标签
 
 ### 已实现的 CI 与后续集成选项
 
-CI 工作流在**分支 push、pull request、手动触发**时运行，先构建 Dockerfile 的 `test` 阶段执行 vitest + oxlint + oxfmt + typecheck，再构建 `runtime` 阶段执行生产构建，并验证 `better-sqlite3` 可以加载。分支和 PR 构建均使用 `--output=type=cacheonly`，只在 CI 主机保留 BuildKit 构建缓存，不导出或保留带提交 SHA 标签的镜像。`v*` 标签由 CD 工作流处理：测试、构建、推送到 Gitea Container Registry，然后部署。Runner 容量为 1，同一 ref 上的新推送会取消仍在进行的旧运行（concurrency），并会清理不再被引用的悬空镜像。
+GitHub 和 Gitea 在分支推送、PR 和手动触发时构建同一个 Dockerfile `ci` 目标。同一分支或 PR 的新运行会取消旧运行。GitHub 使用 Actions 缓存，Gitea 的 `blog-ci` Runner 复用本机 BuildKit 缓存。两边都不导出或推送 CI 镜像。Gitea 的 `v*` 标签仍由独立的 CD 工作流发布和部署。
+
+在仓库根目录运行以下命令可复现 CI 检查。
+
+```sh
+docker build --progress=plain --target ci --output=type=cacheonly .
+```
 
 | 选项                         | 功能与接入方式                                                          | 状态 / 建议                                                   |
 | ---------------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------- |
@@ -294,7 +300,7 @@ CI 工作流在**分支 push、pull request、手动触发**时运行，先构�
 | 缓存与清理                   | 复用 Docker 构建缓存，清理悬空镜像                                      | 部分实现；Gitea 镜像保留策略待配置                            |
 | 依赖与镜像扫描               | 定时检查 npm 依赖、容器漏洞及版本升级                                   | 待做：需引入扫描工具及阻断标准                                |
 
-CI 在 Dockerfile 的 `test` 阶段运行 lint、格式检查、测试和类型检查，仓库使用 SQLite，工作流不需要额外的数据库服务；CI 不读取博客 `.env`，也不调用真实 AI API。
+`test` 阶段运行格式检查、lint、类型检查和单元测试。生产构建验证 `better-sqlite3` 可以加载。两者通过后，`ci` 阶段在禁用外网的环境中启动生产服务，检查 `/favicon.svg` 和 `/api/articles`，确认应用能从内存 SQLite 读取文章。检查不需要博客 `.env` 或真实 AI 服务。
 
 ### CD：标签发布与部署
 

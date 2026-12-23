@@ -5,7 +5,7 @@ WORKDIR /app
 # Bun drives the workspace install/build; Node runs the built server at runtime.
 COPY --from=oven/bun:1 --chown=0:0 /usr/local/bin/bun /usr/local/bin/bun
 
-FROM base AS dependencies
+FROM base AS manifests
 # Native SQLite modules may need to compile when no prebuilt binary is available.
 # The slim base has no system CA bundle. Use Node's bundled roots for HTTPS mirrors.
 ARG DEBIAN_MIRROR=
@@ -32,8 +32,9 @@ COPY package.json bun.lock bunfig.toml ./
 COPY apps/web/package.json apps/web/package.json
 COPY packages/core/package.json packages/core/package.json
 COPY packages/ui/package.json packages/ui/package.json
-RUN bun install --frozen-lockfile
 
+FROM manifests AS dependencies
+RUN bun install --frozen-lockfile
 COPY . .
 
 # CI can verify the application independently of the production build.
@@ -48,12 +49,11 @@ RUN bun run build
 
 # Fresh production-only dependency tree for the runtime image, then prove the
 # native SQLite module loads from the hoisted workspace node_modules.
-FROM dependencies AS prod-deps
-RUN rm -rf node_modules \
-    && bun install --frozen-lockfile --production \
+FROM manifests AS prod-deps
+RUN bun install --frozen-lockfile --production \
     && node -e "const db = require('better-sqlite3')(':memory:'); db.close()"
 
-FROM base AS runtime
+FROM base AS production
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     PORT=4321 \
@@ -79,3 +79,11 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
 # server.mjs wraps the built Start fetch handler (dist/server/server.js) with
 # static serving for dist/client and the uploads dir, then runs it on srvx.
 CMD ["node", "--env-file-if-exists=.env", "server.mjs"]
+
+# The bind mount makes CI depend on both the test and production stages.
+FROM production AS ci
+RUN --network=none \
+    --mount=type=bind,from=test,source=/app/ci/smoke-test-image.sh,target=/tmp/smoke-test-image.sh \
+    sh /tmp/smoke-test-image.sh
+
+FROM production AS runtime
