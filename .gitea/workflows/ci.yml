@@ -26,11 +26,5 @@ jobs:
         with:
           persist-credentials: false
 
-      # Keep test layers in BuildKit's cache without exporting a test image.
-      - name: Run tests, lint, format check and typecheck in Linux
-        run: docker build --progress=plain --build-arg DEBIAN_MIRROR --target test --output=type=cacheonly .
-
-      # Dockerfile `runtime` stage: vite build, prune to production deps, then load
-      # better-sqlite3 to prove the native module works in the runtime image.
-      - name: Build production image and verify SQLite native modules
-        run: docker build --progress=plain --build-arg DEBIAN_MIRROR --target runtime --output=type=cacheonly .
+      - name: Run checks, build and smoke-test the production server
+        run: docker build --progress=plain --build-arg DEBIAN_MIRROR --target ci --output=type=cacheonly .
