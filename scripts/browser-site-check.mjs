@@ -33,6 +33,7 @@ function getFreePort() {
 const PORT = await getFreePort();
 let grapeHref = "/articles/local-grape";
 let evalHref = "/articles/local-markdown-eval";
+let tocHref = "/articles/local-sidebar-toc-guide";
 let piHref = "/projects/local-pi-cli";
 let markdownArticleHref = `${grapeHref}?from=chat#article-content`;
 const markdownDeltas = [
@@ -186,11 +187,94 @@ async function seedContent() {
         "```",
       ].join("\n"),
     },
+    {
+      id: "sidebar-toc-guide",
+      title: "长文导航与左侧固定目录交互设计实践",
+      description: "用于校验文章详情桌面端左侧吸顶目录、滚动联动与移动端折叠目录的完整长文示例",
+      tags: ["前端架构", "交互设计"],
+      content: [
+        "在阅读长篇技术文档时，读者往往需要在宏观结构与局部细节之间频繁切换。合理的目录组件应当在不打断正文阅读的前提下，持续标示当前位置并支持一键定位。",
+        "",
+        "## 一、信息架构与左侧栏阅读心智模型（Information Architecture）",
+        "桌面端双栏布局天然形成了左侧上下文、右侧正文的稳定结构。将目录放置在作者卡片与标签卡片下方，能够延续既有视觉锚点，而无需压缩正文阅读宽度。",
+        "为了避免侧栏随页面滚动留下大面积空白，目录卡片需要在进入视口顶部后转为吸顶定位，并在高度上严格受限于当前视口可用空间，从而保证任何章节都触手可及。",
+        "",
+        "### 1.1 为什么不采用三栏布局而是复用左侧固定栏",
+        "三栏布局在 1280px 常见笔记本屏幕上会明显挤压正文容器宽度，导致代码块与数据表格过早出现横向滚动条。复用左侧栏则让正文保持舒适的每行字数与留白比例。",
+        "同时，目录与标签卡片共享同一套圆角、边框和背景令牌，读者进入文章详情页时不会感受到突兀的模块拼接。",
+        "",
+        "### 1.2 标题层级筛选策略：仅索引 H2 与 H3 节点",
+        "过深的 H4/H5 标题会让目录膨胀为难以扫视的树状列表。只提取二级与三级标题，并通过左内边距与字号区分层级，可以在信息密度与可读性之间取得平衡。",
+        "当文章正文不包含任何二级或三级标题时，左侧目录卡片与移动端折叠目录都应当完全缺席，不留空白占位卡片。",
+        "",
+        "## 二、粘性定位与视口高度约束（Sticky Layout & Viewport Budget）",
+        "在 1280×720 笔记本视口中，顶部预留 16px 呼吸间距后，目录卡片最大高度被约束在 calc(100dvh - 2rem)。这保证目录既不会顶到浏览器上沿，也不会伸出视口底端。",
+        "当目录条目较多时，标题栏固定在卡片顶部，仅由内部导航区域承担纵向滚动职责，避免出现双层滚动条干扰。",
+        "",
+        "### 2.1 标签卡片与目录卡片的垂直衔接关系",
+        "文章页存在目录时，取消标签卡片的吸顶属性，转而由目录卡片单独吸顶。这样随着页面向下滚动，标签卡片自然离开视口，目录卡片平滑接管顶部 16px 位置，永不重叠。",
+        "在无目录的首页或短文中，标签卡片仍保持原有吸顶行为，确保全站交互体验一致且可预期。",
+        "",
+        "### 2.2 与右下角回到顶部按钮及 AI 助手浮标的空间隔离",
+        "回到顶部按钮与访客 AI 助手浮标固定在视口右下角，而目录卡片锚定在左侧边栏列内。两者分处不同水平区域，即使在较窄的桌面断点下也完全互不遮挡。",
+        "在自动化巡检中，应当显式测量两者的屏幕边界矩形，防止未来样式调整无意破坏这一空间隔离契约。",
+        "",
+        "## 三、基于 useSyncExternalStore 的滚动高亮状态机",
+        "为了恪守项目零新增 useEffect 的架构约束，目录高亮追踪直接通过 useSyncExternalStore 订阅 window 的 scroll、resize 与 hashchange 事件。",
+        "服务端渲染阶段默认高亮首个标题，客户端水合完成后依据各标题相对视口顶部的位置实时计算当前激活章节，避免首屏闪烁与水合失配。",
+        "",
+        "### 3.1 激活阈值 offset 与触底回落规则",
+        "当标题顶部滚过 96px 激活线时，该标题成为当前高亮项；若页面滚动接近底部（距最大滚动距离 8px 以内），则自动回落至最后一个可见标题。",
+        "这一规则解决了文章末尾短章节永远无法滚动到视口顶部的问题，让读者滚到底部时总能看到末节被正确点亮。",
+        "",
+        "### 3.2 目录内部滚动容器自动跟随激活项（Auto-Reveal Active Link）",
+        "长文目录超出内部导航高度时，高亮项可能滚出目录自身的可视窗口。通过回调 ref 测量激活链接的 offsetTop 与导航区 scrollTop，可将其平滑维持在可视区内。",
+        "所有计算均发生在元素挂接或激活项变更瞬间，不额外引入副作用周期或全局定时器，保持渲染链路轻量可控。",
+        "",
+        "## 四、锚点跳转体验与平滑滚动校准（Anchor Navigation & Scroll Margin）",
+        "点击目录条目跳转至对应章节时，若缺乏上边距补偿，标题文字会紧贴视口顶边，视觉上显得局促。为正文标题统一设置 scroll-margin-top 可以留出恰当的阅读缓冲带。",
+        "配合文档根元素的平滑滚动设置，点击任意中后段章节链接后，目标标题既能准确落入顶部阅读带，又能立即同步更新 aria-current 状态。",
+        "",
+        "### 4.1 标题 ID 去重与中英文混排 Slug 生成机制",
+        "技术文章常同时包含中文说明、英文术语与标点符号，甚至在不同大节中出现同名小节。Markdown 渲染管线需要在构建阶段生成稳定且唯一的锚点 ID。",
+        "目录链接与正文标题共享同一份解析结果，从根源上杜绝点击目录后找不到目标锚点的问题。",
+        "",
+        "### 4.2 键盘焦点环与超长标题两行截断规范",
+        "每个目录链接均提供完整的 title 属性与清晰可见的 focus-visible 焦点环，同时通过 line-clamp-2 限制最多两行展示，防止超长标题把单个目录项撑得过高。",
+        "无论目录中存在多少条目，每个链接的高度都必须保持足够的点击热区，避免在 flex 布局中被意外压扁。",
+        "",
+        "## 五、深浅主题令牌同步与卡片表面一致性（Theme Tokens）",
+        "前台所有内容卡片均遵循 .public-surface 的扁平设计规范：移除冗余阴影、使用柔和的边框层次，并在深浅色主题切换时同步更新表面底色与高亮条颜色。",
+        "左侧栏自身不声明独立的 view-transition-name，以确保全站圆形扩散主题切换和页面级过渡动画期间不会出现侧栏错位或残影。",
+        "",
+        "### 5.1 浅色与深色模式下的高亮指示条对比度",
+        "激活目录项通过左侧垂直强调条与柔和底色双重标示当前位置。深色模式下通过 --public-accent 与 --public-accent-soft 令牌自动反相，确保弱光阅读依然清晰辨识。",
+        "主题切换后，无需重新加载页面即可立即呈现匹配深色表面的目录卡片底色与文字对比度。",
+        "",
+        "### 5.2 规避动画层叠上下文导致的吸顶失效陷阱",
+        "CSS 规范规定，若祖先节点存在 transform、filter 或特定的 overflow 裁剪，sticky 定位将失效。因此侧栏容器必须避免不必要的层叠上下文与视图过渡命名。",
+        "在巡检脚本中校验 aside 未设置 viewTransitionName，能够提前拦截破坏吸顶行为的布局回归。",
+        "",
+        "## 六、响应式断点切换与移动端折叠目录策略（Responsive Inline TOC）",
+        "在小屏移动设备（如 375×812）上，左侧栏会重排至正文下方。如果此时仍在侧栏渲染目录，读者必须翻完整篇文章才能看到目录，完全丧失导航价值。",
+        "因此桌面端与移动端采用互补显隐策略：大屏显示左侧吸顶卡片并隐藏正文顶部折叠目录；小屏隐藏侧栏目录卡片，只在正文上方展示原生 details 折叠目录。",
+        "",
+        "### 6.1 避免移动端底部重复渲染目录卡片",
+        "通过响应式工具类在 lg 断点以下直接隐藏侧栏目录卡片，保证移动端 DOM 视觉上仅存在正文上方一处目录入口，不拖长页尾滚动距离。",
+        "原生 details/summary 组件零依赖且天然支持键盘展开收起，点击目录项即可直接定位至对应章节。",
+        "",
+        "### 6.2 移动端横向溢出防线与排版留白验证",
+        "长英文术语、嵌套代码与宽屏公式在 375px 视口下最容易引发整页横向滚动。移动端目录与正文区域均需确保 scrollWidth 不超过 innerWidth。",
+        "结合真浏览器截图留档与像素级矩形断言，可以在每次提交前系统性地守住桌面浅色、桌面深色与移动端三套阅读体验。",
+      ].join("\n"),
+    },
   ]);
   const grapeRow = seededArticlesRes.articles?.find((item) => item.id === "grape");
   const evalRow = seededArticlesRes.articles?.find((item) => item.id === "markdown-eval");
+  const tocRow = seededArticlesRes.articles?.find((item) => item.id === "sidebar-toc-guide");
   if (grapeRow?.href) grapeHref = grapeRow.href;
   if (evalRow?.href) evalHref = evalRow.href;
+  if (tocRow?.href) tocHref = tocRow.href;
   markdownArticleHref = `${grapeHref}?from=chat#article-content`;
   markdownDeltas[2] = `\n\`\`\`\n\n记录完成。\n\n[阅读种植全文](${markdownArticleHref})`;
   markdownReply = markdownDeltas.join("");
@@ -680,6 +764,8 @@ try {
   await expectText("首页", "PI 终端助手");
   const headerCount = await page.locator("header").count();
   check("首页：顶栏 header 已移除", headerCount === 0, `header count=${headerCount}`);
+  const homeTocCount = await page.locator("[data-article-toc]").count();
+  check("首页：不渲染左侧文章目录卡片", homeTocCount === 0, `toc count=${homeTocCount}`);
 
   const dock = page.locator('[data-slot="public-dock"]');
   const dockVisible = await dock.isVisible();
@@ -1011,8 +1097,9 @@ try {
     "多数字编号链接：文章与项目均生成 YYYYMMDDNN 编号路径",
     /^\/articles\/\d{10,}$/.test(grapeHref) &&
       /^\/articles\/\d{10,}$/.test(evalHref) &&
+      /^\/articles\/\d{10,}$/.test(tocHref) &&
       /^\/projects\/\d{10,}$/.test(piHref),
-    `grape=${grapeHref}, eval=${evalHref}, pi=${piHref}`,
+    `grape=${grapeHref}, eval=${evalHref}, toc=${tocHref}, pi=${piHref}`,
   );
   const sidebarRssRemoved = await page.evaluate(() => ({
     hasRssLink: Boolean(document.querySelector('aside a[href="/rss.xml"]')),
@@ -1109,6 +1196,12 @@ try {
 
   await visit(grapeHref, "文章详情");
   await expectText("文章详情", "阳光充足");
+  const grapeTocCount = await page.locator("[data-article-toc]").count();
+  check(
+    "无标题文章详情：不渲染左侧文章目录卡片",
+    grapeTocCount === 0,
+    `toc count=${grapeTocCount}`,
+  );
   await visit("/articles/local-grape", "旧文章链接兼容");
   await expectText("旧文章链接兼容", "阳光充足");
 
@@ -1218,6 +1311,328 @@ try {
     JSON.stringify(mdMobile),
   );
   await page.screenshot({ path: "screenshots/site-markdown-渲染移动端.png", fullPage: true });
+  await page.setViewportSize({ width: 1280, height: 720 });
+
+  await visit(tocHref, "长文详情左侧目录");
+  await expectText("长文详情左侧目录", "长文导航与左侧固定目录交互设计实践");
+  const inlineTocVisibleDesktop = await page
+    .locator('[data-slot="article-inline-toc"]')
+    .isVisible();
+  const sidebarTocVisibleDesktop = await page.locator("[data-article-toc]").isVisible();
+  const tocDesktopInit = await page.evaluate(() => {
+    const tocEl = document.querySelector("[data-article-toc]");
+    const aside = document.querySelector("aside");
+    const tagsCard = Array.from(document.querySelectorAll('aside [data-slot="card"]')).find(
+      (el) => (el.querySelector("h2")?.textContent || "").trim() === "标签",
+    );
+    const tocRect = tocEl?.getBoundingClientRect() ?? null;
+    const tagsRect = tagsCard?.getBoundingClientRect() ?? null;
+    const tocLinks = Array.from(
+      document.querySelectorAll('[data-article-toc] nav[aria-label="文章目录"] a[href^="#"]'),
+    );
+    const h2Paddings = [];
+    const h3Paddings = [];
+    for (const link of tocLinks) {
+      const id = (link.getAttribute("href") || "").slice(1);
+      const target = id ? document.getElementById(id) : null;
+      const paddingLeft = Number.parseFloat(getComputedStyle(link).paddingLeft);
+      if (target?.tagName === "H2") h2Paddings.push(paddingLeft);
+      if (target?.tagName === "H3") h3Paddings.push(paddingLeft);
+    }
+    const firstHeading = document.querySelector(
+      "article#article-content h2, article#article-content h3",
+    );
+    const activeLinks = Array.from(
+      document.querySelectorAll('[data-article-toc] a[aria-current="location"]'),
+    );
+    return {
+      tocSlot: tocEl?.getAttribute("data-slot") ?? "",
+      boxShadow: tocEl ? getComputedStyle(tocEl).boxShadow : "",
+      backgroundColor: tocEl ? getComputedStyle(tocEl).backgroundColor : "",
+      title: (tocEl?.querySelector("h2")?.textContent || "").trim(),
+      tocRect: tocRect
+        ? {
+            left: Number(tocRect.left.toFixed(1)),
+            right: Number(tocRect.right.toFixed(1)),
+            top: Number(tocRect.top.toFixed(1)),
+            bottom: Number(tocRect.bottom.toFixed(1)),
+          }
+        : null,
+      tagsRect: tagsRect
+        ? {
+            left: Number(tagsRect.left.toFixed(1)),
+            right: Number(tagsRect.right.toFixed(1)),
+            top: Number(tagsRect.top.toFixed(1)),
+            bottom: Number(tagsRect.bottom.toFixed(1)),
+          }
+        : null,
+      linkCount: tocLinks.length,
+      maxH2PaddingLeft: h2Paddings.length > 0 ? Math.max(...h2Paddings) : -1,
+      minH3PaddingLeft: h3Paddings.length > 0 ? Math.min(...h3Paddings) : -1,
+      firstHeadingId: firstHeading?.id ?? "",
+      activeCount: activeLinks.length,
+      activeHref: activeLinks[0]?.getAttribute("href") ?? "",
+      asideInlineVtn: aside?.style.viewTransitionName ?? "",
+      asideComputedVtn: aside ? getComputedStyle(aside).viewTransitionName : "",
+    };
+  });
+  check(
+    "长文详情（1280×720 浅色）：桌面端隐藏折叠目录，显示左侧「目录」卡片且与标签卡片左右对齐、无阴影、H3 缩进更深且初始高亮首节",
+    !inlineTocVisibleDesktop &&
+      sidebarTocVisibleDesktop &&
+      tocDesktopInit.tocSlot === "card" &&
+      tocDesktopInit.boxShadow === "none" &&
+      tocDesktopInit.title === "目录" &&
+      tocDesktopInit.tocRect !== null &&
+      tocDesktopInit.tagsRect !== null &&
+      Math.abs(tocDesktopInit.tocRect.left - tocDesktopInit.tagsRect.left) <= 1 &&
+      Math.abs(tocDesktopInit.tocRect.right - tocDesktopInit.tagsRect.right) <= 1 &&
+      tocDesktopInit.tocRect.top > tocDesktopInit.tagsRect.bottom &&
+      tocDesktopInit.linkCount >= 16 &&
+      tocDesktopInit.maxH2PaddingLeft >= 0 &&
+      tocDesktopInit.minH3PaddingLeft > tocDesktopInit.maxH2PaddingLeft &&
+      tocDesktopInit.firstHeadingId.length > 0 &&
+      tocDesktopInit.activeCount === 1 &&
+      tocDesktopInit.activeHref === `#${tocDesktopInit.firstHeadingId}`,
+    JSON.stringify({ inlineTocVisibleDesktop, sidebarTocVisibleDesktop, ...tocDesktopInit }),
+  );
+  check(
+    "长文详情（1280×720）：左侧栏 aside 未设置 viewTransitionName 以保障吸顶正常",
+    (tocDesktopInit.asideInlineVtn === "" || tocDesktopInit.asideInlineVtn === "none") &&
+      (tocDesktopInit.asideComputedVtn === "" || tocDesktopInit.asideComputedVtn === "none"),
+    `inline=${JSON.stringify(tocDesktopInit.asideInlineVtn)}, computed=${JSON.stringify(tocDesktopInit.asideComputedVtn)}`,
+  );
+
+  await page.evaluate(() => {
+    window.scrollTo({ top: 900, behavior: "instant" });
+  });
+  await page.waitForFunction(
+    (firstId) => {
+      const tocEl = document.querySelector("[data-article-toc]");
+      const active = document.querySelector('[data-article-toc] a[aria-current="location"]');
+      if (!tocEl || !active) return false;
+      const top = tocEl.getBoundingClientRect().top;
+      return Math.abs(top - 16) <= 2 && active.getAttribute("href") !== `#${firstId}`;
+    },
+    tocDesktopInit.firstHeadingId,
+    { timeout: 4000 },
+  );
+  const tocMidScroll = await page.evaluate(() => {
+    const tocEl = document.querySelector("[data-article-toc]");
+    const navEl = tocEl?.querySelector('nav[aria-label="文章目录"]');
+    const tagsCard = Array.from(document.querySelectorAll('aside [data-slot="card"]')).find(
+      (el) => (el.querySelector("h2")?.textContent || "").trim() === "标签",
+    );
+    const backToTop = document.getElementById("back-to-top");
+    const chatFab = document.getElementById("agent-chat-fab");
+    const rectOf = (el) => {
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return {
+        left: Number(r.left.toFixed(1)),
+        right: Number(r.right.toFixed(1)),
+        top: Number(r.top.toFixed(1)),
+        bottom: Number(r.bottom.toFixed(1)),
+        width: Number(r.width.toFixed(1)),
+        height: Number(r.height.toFixed(1)),
+      };
+    };
+    const overlaps = (a, b) =>
+      Boolean(
+        a &&
+        b &&
+        a.width > 0 &&
+        a.height > 0 &&
+        b.width > 0 &&
+        b.height > 0 &&
+        !(a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom),
+      );
+    const tocRect = rectOf(tocEl);
+    const tagsRect = rectOf(tagsCard);
+    const backToTopRect =
+      backToTop && getComputedStyle(backToTop).opacity !== "0" ? rectOf(backToTop) : null;
+    const chatFabRect = rectOf(chatFab);
+    const linkHeights = Array.from(navEl?.querySelectorAll("a") ?? []).map((link) =>
+      Number(link.getBoundingClientRect().height.toFixed(1)),
+    );
+    const activeHref =
+      document
+        .querySelector('[data-article-toc] a[aria-current="location"]')
+        ?.getAttribute("href") ?? "";
+    return {
+      tocRect,
+      tagsRect,
+      innerHeight: window.innerHeight,
+      overlapsBackToTop: overlaps(tocRect, backToTopRect),
+      overlapsChatFab: overlaps(tocRect, chatFabRect),
+      activeHref,
+      navScrollHeight: navEl?.scrollHeight ?? 0,
+      navClientHeight: navEl?.clientHeight ?? 0,
+      minLinkHeight: linkHeights.length > 0 ? Math.min(...linkHeights) : 0,
+    };
+  });
+  check(
+    "长文详情（滚至 900px）：目录卡片吸顶 16px、不遮挡标签与右下角浮标、高亮同步更新且内部可滚无压扁",
+    tocMidScroll.tocRect !== null &&
+      tocMidScroll.tagsRect !== null &&
+      Math.abs(tocMidScroll.tocRect.top - 16) <= 2 &&
+      tocMidScroll.tagsRect.bottom <= tocMidScroll.tocRect.top + 1 &&
+      tocMidScroll.tocRect.bottom <= tocMidScroll.innerHeight + 1 &&
+      !tocMidScroll.overlapsBackToTop &&
+      !tocMidScroll.overlapsChatFab &&
+      tocMidScroll.activeHref.length > 1 &&
+      tocMidScroll.activeHref !== `#${tocDesktopInit.firstHeadingId}` &&
+      tocMidScroll.navScrollHeight > tocMidScroll.navClientHeight &&
+      tocMidScroll.minLinkHeight >= 24,
+    JSON.stringify(tocMidScroll),
+  );
+
+  const sixthTocLink = page
+    .locator('[data-article-toc] nav[aria-label="文章目录"] a[href^="#"]')
+    .nth(5);
+  const sixthHref = (await sixthTocLink.getAttribute("href")) ?? "";
+  const sixthHeadingId = sixthHref.replace(/^#/, "");
+  await sixthTocLink.click();
+  await page.waitForFunction(
+    (expectedId) => {
+      const heading = document.getElementById(expectedId);
+      const active = document.querySelector('[data-article-toc] a[aria-current="location"]');
+      if (!heading || !active) return false;
+      const top = heading.getBoundingClientRect().top;
+      return active.getAttribute("href") === `#${expectedId}` && top >= 10 && top <= 120;
+    },
+    sixthHeadingId,
+    { timeout: 5000 },
+  );
+  await page.waitForTimeout(300);
+  const tocAfterClick = await page.evaluate((expectedId) => {
+    const heading = document.getElementById(expectedId);
+    const active = document.querySelector('[data-article-toc] a[aria-current="location"]');
+    return {
+      headingTop: heading ? Number(heading.getBoundingClientRect().top.toFixed(1)) : -999,
+      activeHref: active?.getAttribute("href") ?? "",
+    };
+  }, sixthHeadingId);
+  check(
+    "长文详情（点击第 6 个目录项）：目标标题平滑落入顶部阅读带且高亮同步切换",
+    sixthHeadingId.length > 0 &&
+      tocAfterClick.headingTop >= 10 &&
+      tocAfterClick.headingTop <= 120 &&
+      tocAfterClick.activeHref === `#${sixthHeadingId}`,
+    JSON.stringify({ sixthHeadingId, ...tocAfterClick }),
+  );
+  await page.screenshot({ path: "screenshots/site-文章目录侧栏桌面.png" });
+
+  const tocLightTheme = await page.evaluate(() => {
+    const tocEl = document.querySelector("[data-article-toc]");
+    const activeLink = document.querySelector('[data-article-toc] a[aria-current="location"]');
+    return {
+      backgroundColor: tocEl ? getComputedStyle(tocEl).backgroundColor : "",
+      activeLinkColor: activeLink ? getComputedStyle(activeLink).color : "",
+    };
+  });
+  const tocLightBg = tocLightTheme.backgroundColor || tocDesktopInit.backgroundColor;
+  const lightActiveLinkColor = tocLightTheme.activeLinkColor;
+
+  await page.evaluate(() => document.documentElement.classList.add("dark"));
+  await page.waitForFunction(
+    ({ lightBg, lightColor }) => {
+      const tocEl = document.querySelector("[data-article-toc]");
+      const heading = document.querySelector("[data-article-toc] h2");
+      const activeLink = document.querySelector('[data-article-toc] a[aria-current="location"]');
+      const links = Array.from(document.querySelectorAll("[data-article-toc] a"));
+      if (!tocEl || !heading || !activeLink || links.length === 0) return false;
+      const darkBg = getComputedStyle(tocEl).backgroundColor;
+      const headingColor = getComputedStyle(heading).color;
+      const activeColor = getComputedStyle(activeLink).color;
+      const allTransitionsSettled = links.every((el) => el.getAnimations().length === 0);
+      return (
+        darkBg.length > 0 &&
+        darkBg !== lightBg &&
+        headingColor.length > 0 &&
+        activeColor === headingColor &&
+        activeColor !== lightColor &&
+        allTransitionsSettled
+      );
+    },
+    { lightBg: tocLightBg, lightColor: lightActiveLinkColor },
+    { timeout: 3000 },
+  );
+  const tocDarkTheme = await page.evaluate(() => {
+    const tocEl = document.querySelector("[data-article-toc]");
+    const heading = document.querySelector("[data-article-toc] h2");
+    const activeLink = document.querySelector('[data-article-toc] a[aria-current="location"]');
+    return {
+      darkBg: tocEl ? getComputedStyle(tocEl).backgroundColor : "",
+      darkHeadingColor: heading ? getComputedStyle(heading).color : "",
+      darkActiveLinkColor: activeLink ? getComputedStyle(activeLink).color : "",
+    };
+  });
+  const tocDarkBg = tocDarkTheme.darkBg;
+  const { darkHeadingColor, darkActiveLinkColor } = tocDarkTheme;
+  check(
+    "长文详情（1280×720 深色）：目录卡片底色与当前项文字颜色随深色令牌完成切换",
+    tocDarkBg.length > 0 &&
+      tocLightBg.length > 0 &&
+      tocDarkBg !== tocLightBg &&
+      darkActiveLinkColor.length > 0 &&
+      darkActiveLinkColor === darkHeadingColor &&
+      darkActiveLinkColor !== lightActiveLinkColor,
+    JSON.stringify({
+      tocLightBg,
+      tocDarkBg,
+      lightActiveLinkColor,
+      darkActiveLinkColor,
+      darkHeadingColor,
+    }),
+  );
+  await page.screenshot({ path: "screenshots/site-文章目录侧栏深色.png" });
+  await page.evaluate(() => document.documentElement.classList.remove("dark"));
+
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.evaluate(() => {
+    window.scrollTo({ top: 0, behavior: "instant" });
+  });
+  await page.waitForFunction(
+    () => {
+      const backToTop = document.getElementById("back-to-top");
+      if (!backToTop) return true;
+      const style = getComputedStyle(backToTop);
+      return (
+        style.display === "none" ||
+        style.visibility === "hidden" ||
+        Number.parseFloat(style.opacity) === 0
+      );
+    },
+    undefined,
+    { timeout: 3000 },
+  );
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => done())));
+  const sidebarTocVisibleMobile = await page.locator("[data-article-toc]").isVisible();
+  const inlineTocVisibleMobile = await page.locator('[data-slot="article-inline-toc"]').isVisible();
+  const tocMobileMetrics = await page.evaluate(() => {
+    const inlineEl = document.querySelector('[data-slot="article-inline-toc"]');
+    const contentEl = document.getElementById("article-content");
+    const inlineRect = inlineEl?.getBoundingClientRect() ?? null;
+    const contentRect = contentEl?.getBoundingClientRect() ?? null;
+    return {
+      inlineBottom: inlineRect ? Number(inlineRect.bottom.toFixed(1)) : -1,
+      contentTop: contentRect ? Number(contentRect.top.toFixed(1)) : -1,
+      docScrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+    };
+  });
+  check(
+    "长文详情（375×812 移动端）：隐藏侧栏目录卡片、正文上方显示折叠目录且零横向溢出",
+    !sidebarTocVisibleMobile &&
+      inlineTocVisibleMobile &&
+      tocMobileMetrics.inlineBottom >= 0 &&
+      tocMobileMetrics.contentTop >= 0 &&
+      tocMobileMetrics.inlineBottom <= tocMobileMetrics.contentTop + 1 &&
+      tocMobileMetrics.docScrollWidth <= tocMobileMetrics.innerWidth,
+    JSON.stringify({ sidebarTocVisibleMobile, inlineTocVisibleMobile, ...tocMobileMetrics }),
+  );
+  await page.screenshot({ path: "screenshots/site-文章目录移动端.png" });
   await page.setViewportSize({ width: 1280, height: 720 });
 
   await visit("/projects", "项目列表");
@@ -1773,7 +2188,7 @@ try {
   await expectText("后台总览", "内容发布节奏");
   await expectText("后台总览", "内容资产构成");
   await expectText("后台总览", "运行状态与健康度");
-  await expectText("后台总览", "葡萄种植指南");
+  await expectText("后台总览", "长文导航与左侧固定目录交互设计实践");
   check("后台总览（桌面）：页头和侧栏没有前台首页入口", (await homepageLink.count()) === 0);
   await page.setViewportSize({ width: 375, height: 812 });
   const sidebarTrigger = page.getByRole("button", { name: "切换导航栏" });
