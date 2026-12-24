@@ -352,6 +352,12 @@
 
 .prose.prose-coss :where(h2, h3, h4):not(:where([class~="not-prose"], [class~="not-prose"] *)) {
   letter-spacing: -0.015em;
+  scroll-margin-top: 1.5rem;
+}
+
+.toc-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
 }
 
 .prose.prose-coss :where(blockquote):not(:where([class~="not-prose"], [class~="not-prose"] *)) {
@@ -860,6 +866,10 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
   .gallery-caption-text,
   .gallery-card:hover .gallery-caption-text,
   .gallery-card:focus-visible .gallery-caption-text {

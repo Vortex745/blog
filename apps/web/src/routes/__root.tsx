@@ -26,6 +26,7 @@ import {
   SheetTrigger,
 } from "@blog/ui/ui/sheet";
 import { ArchiveIcon, HomeIcon, ImagesIcon, MenuIcon, SearchIcon, UserIcon } from "@blog/ui/icons";
+import { ArticleTocCard, type ArticleTocItem } from "../components/content/ArticleTocCard";
 import { NotFoundPage } from "../components/not-found";
 import { clearTransitionMarkers, markDockNavigation } from "../lib/route-transition";
 import { getPublicShellPayload, type PublicShellPayload } from "../lib/server/data";
@@ -196,11 +197,15 @@ function subscribeTheme(onStoreChange: () => void) {
   return () => window.removeEventListener("theme-change", onStoreChange);
 }
 
-function PublicSidebar({ shell }: Readonly<{ shell: PublicShellPayload }>) {
+function PublicSidebar({
+  shell,
+  toc,
+}: Readonly<{ shell: PublicShellPayload; toc: readonly ArticleTocItem[] }>) {
   const displayName = shell.profile.name.trim() || "子衿";
   const role = shell.profile.role.trim();
   const bio = shell.profile.bio.trim();
   const avatar = shell.profile.avatar.trim() || "/logo.jpg";
+  const hasToc = toc.length > 0;
 
   return (
     <aside className="order-2 flex w-full flex-col gap-3.5 lg:order-1 lg:self-stretch">
@@ -265,7 +270,7 @@ function PublicSidebar({ shell }: Readonly<{ shell: PublicShellPayload }>) {
       </Card>
 
       {shell.tags.length > 0 && (
-        <Card className="lg:sticky lg:top-4">
+        <Card className={hasToc ? undefined : "lg:sticky lg:top-4"}>
           <CardPanel className="flex flex-col gap-2.5 p-3.5">
             <h2 className="relative pl-3 font-heading text-sm font-semibold tracking-tight text-foreground before:absolute before:top-1/2 before:left-0 before:h-4 before:w-1 before:-translate-y-1/2 before:rounded-full before:bg-[var(--public-accent)]">
               标签
@@ -286,6 +291,8 @@ function PublicSidebar({ shell }: Readonly<{ shell: PublicShellPayload }>) {
           </CardPanel>
         </Card>
       )}
+
+      {hasToc && <ArticleTocCard items={toc} />}
     </aside>
   );
 }
@@ -327,6 +334,20 @@ function PublicDocument({
       title,
       path: pathname,
     };
+  })();
+  const articleToc: readonly ArticleTocItem[] = (() => {
+    if (!pathname.startsWith("/articles/") || isAuthoringScaffold) return [];
+    const match = matches.find((item) => item.routeId === "/articles/$slug");
+    const data = match?.loaderData as { toc?: unknown } | null | undefined;
+    if (!Array.isArray(data?.toc)) return [];
+    return data.toc.filter(
+      (item): item is ArticleTocItem =>
+        Boolean(item) &&
+        typeof item === "object" &&
+        typeof (item as { id?: unknown }).id === "string" &&
+        typeof (item as { text?: unknown }).text === "string" &&
+        typeof (item as { depth?: unknown }).depth === "number",
+    );
   })();
   const resolvedShell: PublicShellPayload = shell ?? {
     profile: { name: "子衿", role: "", avatar: "/logo.jpg", bio: "" },
@@ -373,7 +394,7 @@ function PublicDocument({
                   isDetailPage ? "pb-10" : "pb-24"
                 }`}
               >
-                <PublicSidebar shell={resolvedShell} />
+                <PublicSidebar shell={resolvedShell} toc={articleToc} />
                 <main
                   data-slot="public-main"
                   className="order-1 min-w-0 overflow-x-clip lg:order-2"

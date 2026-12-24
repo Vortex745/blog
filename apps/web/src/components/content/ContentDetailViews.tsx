@@ -121,7 +121,10 @@ export function ArticleDetailView({
         </header>
 
         {hasToc && (
-          <details className="rounded-xl border border-border bg-secondary/40 px-4 py-3 text-sm">
+          <details
+            data-slot="article-inline-toc"
+            className={`rounded-xl border border-border bg-secondary/40 px-4 py-3 text-sm${preview ? "" : " lg:hidden"}`}
+          >
             <summary className="cursor-pointer font-medium text-foreground select-none">
               文章目录（{detail.toc.length}）
             </summary>
